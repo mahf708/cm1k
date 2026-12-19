@@ -62,7 +62,7 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             git ca-certificates g++ cmake ninja-build ccache python3 python3-venv \
-            libopenmpi-dev openmpi-bin
+            libopenmpi-dev openmpi-bin libpnetcdf-dev
 
       - uses: actions/checkout@v4
 

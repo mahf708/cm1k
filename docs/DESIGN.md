@@ -29,6 +29,40 @@ should sit behind interfaces that do not depend on CM1's global state.
 order, time levels, the order of one step, which halo points are valid, the
 `Process` hooks, and the rules for kernels. Read it before porting a component.
 
+## Files: PnetCDF
+
+Parallel output goes through PnetCDF (`src/cm1k/io/cm1k_ncfile.hpp`). The build
+finds it through `cmake/FindPnetCDF.cmake`; `CM1K_ENABLE_PNETCDF` is on when MPI
+is on and the library is there (`module load cray-parallel-netcdf` on Perlmutter,
+`libpnetcdf-dev` on Ubuntu). Without it the model still builds, and opening a
+netCDF file throws.
+
+Why this library: the files are ordinary netCDF, so the tools that read CM1's
+output read cm1k's. Write rates on 16 Perlmutter CPU nodes (64 ranks, 56.6 GB in
+5 variables, 3 repeats, 19 Dec 2026, `$PSCRATCH/cm1port/io/bench`):
+
+| library | 16 Lustre stripes | 64 stripes |
+|---|---|---|
+| PnetCDF 1.12.3, one file | 10.8-11.2 GB/s | 15.4-15.7 GB/s |
+| netCDF-4 (parallel HDF5), one file | 11.0-11.5 | 15.9-16.2 |
+| ADIOS2 2.10.2 BP5, 16 or 64 subfiles | 10.8-11.0 | 38.7-39.5 |
+
+ADIOS2 is 2.5 times faster with many files, but every analysis script would need
+its reader, or a conversion that reads and writes everything again. netCDF-4 is
+as fast as PnetCDF, but brings HDF5 along, and a run killed while it writes can
+leave a file that does not open. So PnetCDF.
+
+Rules:
+- Collective calls only. The same test with independent writes did not finish in
+  10 minutes.
+- CDF-2 (64-bit offset) while one record of every variable is below 4 GiB, CDF-5
+  above. CDF-5 needs netCDF 4.4 or later to read.
+- One variable per call, through a small device buffer, so output needs little
+  GPU memory.
+- `NcFile::put` converts to double itself when the variable is double. Perlmutter's
+  PnetCDF 1.12.3.13 writes zeros there, without an error, if it has to convert
+  (found by the unit test). Do not call `ncmpi_put_*` directly.
+
 ## Changes from the earlier cm1k
 
 - The oracle is cm1-ucla (pinned submodule), not stock NCAR CM1.

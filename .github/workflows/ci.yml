@@ -27,12 +27,12 @@ jobs:
           # EKAT's Kokkos submodule uses an ssh URL; fetch it over https.
           git config --global url."https://github.com/".insteadOf git@github.com:
           git submodule update --init --recursive externals/ekat
-      - name: Install MPI
-        run: sudo apt-get update && sudo apt-get install -y libopenmpi-dev openmpi-bin
+      - name: Install MPI and PnetCDF
+        run: sudo apt-get update && sudo apt-get install -y libopenmpi-dev openmpi-bin libpnetcdf-dev
       - name: Configure
         run: |
           dp=ON; [ "${{ matrix.precision }}" = single ] && dp=OFF
-          cmake -S . -B build -DKokkos_ENABLE_SERIAL=ON -DCM1K_DOUBLE_PRECISION=$dp
+          cmake -S . -B build -DKokkos_ENABLE_SERIAL=ON -DCM1K_ENABLE_PNETCDF=ON -DCM1K_DOUBLE_PRECISION=$dp
       - name: Build
         run: cmake --build build -j 4
       - name: Test
