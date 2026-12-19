@@ -115,7 +115,11 @@ void Model::load_dump(const std::string& root, int nstep) {
                         m_g.v0, m_g.tauh, m_g.taus, m_g.tauf})
     load_column(r0, a.label(), a);
   for (const auto& a : {m_f.wprof, m_f.ufrc, m_f.vfrc, m_f.thfrc, m_f.qvfrc, m_f.ug, m_f.vg})
-    load_column(r.has(a.label()) ? r : r0, a.label(), a);
+  {
+    // CM1 has no forcing arrays without large-scale forcing
+    if (m_c.testcase == 0 && m_c.lspgrad == 0 && !r.has(a.label()) && !r0.has(a.label())) a.fill(0.0_r);
+    else load_column(r.has(a.label()) ? r : r0, a.label(), a);
+  }
   for (const char* n : {"ua", "va", "wa", "ppi", "tha", "rho", "prs"}) read_field(r, n, m_fields.f3[n].a, m_fields.f3[n].stag);
   for (const auto& q : m_c.qname) read_field(r, "qa_" + q, m_fields.f3["qa_" + q].a, Stagger::C);
   if (m_c.use_tke()) read_field(r, "tkea", m_s.tkea, Stagger::W);
@@ -175,7 +179,7 @@ void Model::write_dump(const std::string& root) const {
     p->restart_fields(r);
     if (!r.scalars().empty()) throw std::runtime_error("cm1k: dumps cannot hold the scalars of process '" + p->name() + "'; use write_restart()");
     for (const auto& x : r.carried()) {
-      if (m_fields.f2.count(x.name)) w.write<2>(x.name, m_fields.f2.at(x.name));
+      if (m_fields.f2.count(x.name)) w.write<3>(x.name, as_level(m_fields.f2.at(x.name)));   // as read_field expects
       else w.write<3>(x.name, m_fields.f3.at(x.name).a);
     }
   }

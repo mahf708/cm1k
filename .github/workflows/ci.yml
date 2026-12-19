@@ -32,7 +32,7 @@ jobs:
       - name: Configure
         run: |
           dp=ON; [ "${{ matrix.precision }}" = single ] && dp=OFF
-          cmake -S . -B build -DKokkos_ENABLE_SERIAL=ON -DCM1K_DOUBLE_PRECISION=$dp -DCM1K_ENABLE_PNETCDF=ON
+          cmake -S . -B build -DKokkos_ENABLE_SERIAL=ON -DCM1K_ENABLE_PNETCDF=ON -DCM1K_DOUBLE_PRECISION=$dp
       - name: Build
         run: cmake --build build -j 4
       - name: Test

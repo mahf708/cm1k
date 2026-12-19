@@ -12,9 +12,9 @@
 // verified on reading. Two restart files are equal if these attributes are:
 // compare the output of `ncmpidump -h`.
 
+#include "io/cm1k_ncfile.hpp"
 #include "share/cm1k_comm.hpp"
 
-#include <map>
 #include <string>
 #include <vector>
 
@@ -46,10 +46,6 @@ private:
   std::vector<std::string> m_derived;
   std::vector<std::pair<std::string, double*>> m_scalars;
 };
-
-// Name and value pairs for MPI-IO and PnetCDF, e.g. {"striping_factor", "64"}.
-// Those given here replace the defaults in cm1k_restart.cpp.
-using IoHints = std::map<std::string, std::string>;
 
 struct RestartStats {
   double bytes = 0;            // array data, all ranks

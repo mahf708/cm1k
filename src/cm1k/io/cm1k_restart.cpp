@@ -4,14 +4,11 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cinttypes>
 #include <cstdio>
 #include <cstring>
 #include <set>
 #include <stdexcept>
-
-#ifdef CM1K_HAVE_PNETCDF
-#include <pnetcdf.h>
-#endif
 
 namespace cm1k {
 
@@ -35,11 +32,6 @@ bool restart_files_available() { return true; }
 namespace {
 
 constexpr int kFormatVersion = 1;
-constexpr nc_type kReal = sizeof(Real) == 4 ? NC_FLOAT : NC_DOUBLE;
-
-void check(int err, const std::string& what) {
-  if (err != NC_NOERR) throw std::runtime_error("cm1k restart: " + what + ": " + ncmpi_strerror(err));
-}
 
 MPI_Comm comm_of(const Decomp& d) { return d.numprocs > 1 ? d.comm : MPI_COMM_SELF; }
 
@@ -115,8 +107,8 @@ std::vector<std::uint64_t> checksums(const Decomp& d, const std::vector<Item>& i
   return s;
 }
 
-// Hints for a new file of this size; measured on Perlmutter (docs/reports/05).
-IoHints default_restart_hints(double) { return {}; }
+// Lustre stripes of a new file of this size; measured on Perlmutter (docs/reports/05).
+int default_stripes(double) { return 0; }
 
 // Checksum of a column, the same on all ranks.
 std::uint64_t column_checksum(const FArray<1, HostSpace>& c) {
@@ -124,36 +116,15 @@ std::uint64_t column_checksum(const FArray<1, HostSpace>& c) {
   for (int k = c.lb(0); k <= c.ub(0); ++k) h = (h ^ Kokkos::bit_cast<std::uint64_t>(double(c(k))))*0x100000001B3ull;
   return h;
 }
-void put_checksum(int nc, int varid, const std::string& name, std::uint64_t sum) {
-  const unsigned long long s = sum;
-  check(ncmpi_put_att_ulonglong(nc, varid, "checksum", NC_UINT64, 1, &s), "checksum of " + name);
+void put_checksum(NcFile& f, int var, std::uint64_t sum) {
+  char s[17];
+  std::snprintf(s, sizeof s, "%016" PRIx64, sum);
+  f.att(var, "checksum", s);
 }
-std::uint64_t get_checksum(int nc, int varid, const std::string& name) {
-  unsigned long long s = 0;
-  check(ncmpi_get_att_ulonglong(nc, varid, "checksum", &s), "checksum of " + name);
-  return s;
-}
+std::uint64_t get_checksum(const NcFile& f, int var) { return std::stoull(f.att_text(var, "checksum"), nullptr, 16); }
 [[noreturn]] void damaged(const std::string& name) {
   throw std::runtime_error("cm1k restart: field " + name + " is damaged (its checksum does not match)");
 }
-
-struct Info {
-  MPI_Info info = MPI_INFO_NULL;
-  explicit Info(const IoHints& hints) {
-    MPI_Info_create(&info);
-    for (const auto& [k, v] : hints) MPI_Info_set(info, k.c_str(), v.c_str());
-  }
-  ~Info() { MPI_Info_free(&info); }
-  Info(const Info&) = delete;
-  Info& operator=(const Info&) = delete;
-};
-
-// Closes the file if an exception leaves it open.
-struct File {
-  int id = -1;
-  ~File() { if (id >= 0) ncmpi_abort(id); }
-  void close(const std::string& path) { const int i = id; id = -1; check(ncmpi_close(i), "closing " + path); }
-};
 
 struct Stopwatch {
   double& total;
@@ -162,30 +133,18 @@ struct Stopwatch {
   ~Stopwatch() { total += MPI_Wtime() - t0; }
 };
 
-double attribute(int nc, const std::string& name) {
-  double v = 0;
-  check(ncmpi_get_att_double(nc, NC_GLOBAL, name.c_str(), &v), "attribute " + name);
-  return v;
+// start or count of an array in the file, slowest dimension first
+std::vector<std::int64_t> extents(const Item& x, std::int64_t k, std::int64_t j, std::int64_t i) {
+  return x.flat ? std::vector<std::int64_t>{j, i} : std::vector<std::int64_t>{k, j, i};
 }
 
 // Collective: reads one array into owned points and verifies it.
-void read_item(int nc, const Decomp& d, Item& x, Buffer& buf, HostBuffer& host, RestartStats& st) {
-  check(ncmpi_inq_varid(nc, x.name.c_str(), &x.varid), "field " + x.name);
-  nc_type type;
-  int nd = 0;
-  check(ncmpi_inq_var(nc, x.varid, nullptr, &type, &nd, nullptr, nullptr), "field " + x.name);
-  std::vector<int> dims(std::size_t(nd) + 1);      // NC_MAX_VAR_DIMS can be 2^31 - 1: no fixed array
-  check(ncmpi_inq_vardimid(nc, x.varid, dims.data()), "field " + x.name);
-  if (type != kReal) throw std::runtime_error("cm1k restart: field " + x.name + " has another precision than this build");
-  const MPI_Offset want[3] = {x.nk, d.ny + (x.stag == Stagger::V), d.nx + (x.stag == Stagger::U)};
-  const int skip = x.flat ? 1 : 0;
-  bool same = nd == 3 - skip;
-  for (int n = 0; same && n < nd; ++n) {
-    MPI_Offset len = 0;
-    check(ncmpi_inq_dimlen(nc, dims[n], &len), "field " + x.name);
-    same = len == want[n + skip];
-  }
-  if (!same) throw std::runtime_error("cm1k restart: field " + x.name + " has another shape than in this run");
+void read_item(const NcFile& f, const Decomp& d, Item& x, Buffer& buf, HostBuffer& host, RestartStats& st) {
+  x.varid = f.var(x.name);
+  if (f.type(x.varid) != nctype_of<Real>())
+    throw std::runtime_error("cm1k restart: field " + x.name + " has another precision than this build");
+  const auto shape = extents(x, x.nk, d.ny + (x.stag == Stagger::V), d.nx + (x.stag == Stagger::U));
+  if (f.shape(x.varid) != shape) throw std::runtime_error("cm1k restart: field " + x.name + " has another shape than in this run");
 
   const Part p(d, x, true);
   if (int(buf.extent(0)) < p.size()) {
@@ -193,17 +152,17 @@ void read_item(int nc, const Decomp& d, Item& x, Buffer& buf, HostBuffer& host, 
     buf = Buffer(Kokkos::view_alloc("restart_buffer", Kokkos::WithoutInitializing), p.size());
     host = Kokkos::create_mirror_view(buf);
   }
-  const MPI_Offset start[3] = {0, d.myj1 - 1, d.myi1 - 1}, count[3] = {p.nk, p.nj, p.ni};
   {
     Stopwatch t(st.io_seconds);
-    check(ncmpi_get_vara_all(nc, x.varid, start + skip, count + skip, host.data(), p.size(), sizeof(Real) == 4 ? MPI_FLOAT : MPI_DOUBLE),
-          "reading " + x.name);
+    f.get(x.varid, extents(x, 0, d.myj1 - 1, d.myi1 - 1), extents(x, p.nk, p.nj, p.ni), host.data());
   }
   Kokkos::deep_copy(buf, host);
   unpack(x.a, p, buf);
-  x.sum = get_checksum(nc, x.varid, x.name);
+  x.sum = get_checksum(f, x.varid);
   if (checksums(d, {x})[0] != x.sum) damaged(x.name);
-  st.bytes += double(want[0])*double(want[1])*double(want[2])*sizeof(Real);
+  double n = sizeof(Real);
+  for (const auto len : shape) n *= double(len);
+  st.bytes += n;
 }
 
 void fill_halos(const Decomp& d, const std::vector<Item>& items) {
@@ -242,8 +201,7 @@ std::string scalar_name(const Process& p, const std::string& name) { return p.na
 } // namespace
 
 struct RestartReader {
-  File file;
-  std::string path;
+  NcFile file;
   RestartStats st;
   Buffer buf;
   HostBuffer host;
@@ -295,61 +253,44 @@ RestartStats Model::write_restart(const std::string& path, const IoHints& hints)
   for (const auto& x : items)
     st.bytes += double(x.nk)*double(m_d.ny + (x.stag == Stagger::V))*double(m_d.nx + (x.stag == Stagger::U))*sizeof(Real);
 
-  IoHints h = default_restart_hints(st.bytes);
-  for (const auto& [k, v] : hints) h[k] = v;
-  const Info info(h);
   const std::string tmp = path + ".tmp";       // renamed when it is complete
-  File f;
-  {
-    Stopwatch t(st.io_seconds);
-    check(ncmpi_create(comm, tmp.c_str(), NC_CLOBBER | NC_64BIT_DATA, info.info, &f.id), "creating " + tmp);
-    const int nc = f.id;
-    auto put_text = [&](const char* name, const std::string& v) {
-      check(ncmpi_put_att_text(nc, NC_GLOBAL, name, MPI_Offset(v.size()), v.c_str()), name);
-    };
-    auto put_int = [&](const char* name, int v) { check(ncmpi_put_att_int(nc, NC_GLOBAL, name, NC_INT, 1, &v), name); };
-    auto put_double = [&](const std::string& name, double v) {
-      check(ncmpi_put_att_double(nc, NC_GLOBAL, name.c_str(), NC_DOUBLE, 1, &v), name);
-    };
-    put_text("title", "cm1k restart file");
-    put_int("format_version", kFormatVersion);
-    put_int("nstep", m_nstep);
-    put_double("mtime", m_mtime);
-    put_double("mass1", m_dyn->mass1());
-    put_double("dtl", double(m_dt));
-    put_double("dx", double(m_c.dx)); put_double("dy", double(m_c.dy)); put_double("dz", double(m_c.dz));
-    put_int("ptype", m_c.ptype);
-    put_int("testcase", m_c.testcase);
-    put_int("written_by_ranks", m_d.numprocs);
-    for (const auto& [name, v] : scalars) put_double(name, v);
+  double t1 = MPI_Wtime();
+  NcFile f = NcFile::create(comm, tmp, NcFile::Format::Large, default_stripes(st.bytes), hints);
+  const int g = NcFile::global;
+  f.att(g, "title", "cm1k restart file");
+  f.att(g, "format_version", kFormatVersion);
+  f.att(g, "nstep", m_nstep);
+  f.att(g, "mtime", m_mtime);
+  f.att(g, "mass1", m_dyn->mass1());
+  f.att(g, "dtl", double(m_dt));
+  f.att(g, "dx", double(m_c.dx)); f.att(g, "dy", double(m_c.dy)); f.att(g, "dz", double(m_c.dz));
+  f.att(g, "ptype", m_c.ptype);
+  f.att(g, "testcase", m_c.testcase);
+  f.att(g, "written_by_ranks", m_d.numprocs);
+  for (const auto& [name, v] : scalars) f.att(g, name, v);
 
-    auto dim = [&](const char* name, int n) { int id; check(ncmpi_def_dim(nc, name, n, &id), name); return id; };
-    const int dx = dim("ni", m_d.nx), dy = dim("nj", m_d.ny), dz = dim("nk", m_c.nz);
-    const int dx1 = dim("nip1", m_d.nx + 1), dy1 = dim("njp1", m_d.ny + 1), dz1 = dim("nkp1", m_c.nz + 1);
-    const int dg = dim("nk_ghost", m_c.nz + 2), dg1 = dim("nkp1_ghost", m_c.nz + 3);   // k = 0..nk+1 and 0..nk+2
-    std::vector<int> column_id;
-    for (const auto& [name, a] : m_fields.f1) {
-      int id, d1 = a.extent(0) == m_c.nz + 2 ? dg : dg1;
-      check(ncmpi_def_var(nc, name.c_str(), kReal, 1, &d1, &id), "defining " + name);
-      put_checksum(nc, id, name, column_checksum(a.to_host()));
-      column_id.push_back(id);
-    }
-    for (auto& x : items) {
-      const int dims[3] = {x.stag == Stagger::W ? dz1 : dz, x.stag == Stagger::V ? dy1 : dy, x.stag == Stagger::U ? dx1 : dx};
-      const int skip = x.flat ? 1 : 0;
-      check(ncmpi_def_var(nc, x.name.c_str(), kReal, 3 - skip, dims + skip, &x.varid), "defining " + x.name);
-      put_checksum(nc, x.varid, x.name, x.sum);
-    }
-    check(ncmpi_enddef(nc), "writing the header of " + tmp);
-
-    std::size_t n = 0;
-    for (const auto& [name, a] : m_fields.f1) {     // columns: rank 0 writes them
-      const auto col = a.to_host();
-      const MPI_Offset start = 0, count = m_d.myid == 0 ? a.extent(0) : 0;
-      check(ncmpi_put_vara_all(nc, column_id[n++], &start, &count, col.data(), count, sizeof(Real) == 4 ? MPI_FLOAT : MPI_DOUBLE),
-            "writing " + name);
-    }
+  const int dx = f.def_dim("ni", m_d.nx), dy = f.def_dim("nj", m_d.ny), dz = f.def_dim("nk", m_c.nz);
+  const int dx1 = f.def_dim("nip1", m_d.nx + 1), dy1 = f.def_dim("njp1", m_d.ny + 1), dz1 = f.def_dim("nkp1", m_c.nz + 1);
+  const int dg = f.def_dim("nk_ghost", m_c.nz + 2), dg1 = f.def_dim("nkp1_ghost", m_c.nz + 3);   // k = 0..nk+1 and 0..nk+2
+  std::vector<int> column_id;
+  for (const auto& [name, a] : m_fields.f1) {
+    column_id.push_back(f.def_var(name, nctype_of<Real>(), {a.extent(0) == m_c.nz + 2 ? dg : dg1}));
+    put_checksum(f, column_id.back(), column_checksum(a.to_host()));
   }
+  for (auto& x : items) {
+    std::vector<int> dims{x.stag == Stagger::W ? dz1 : dz, x.stag == Stagger::V ? dy1 : dy, x.stag == Stagger::U ? dx1 : dx};
+    if (x.flat) dims.erase(dims.begin());
+    x.varid = f.def_var(x.name, nctype_of<Real>(), dims);
+    put_checksum(f, x.varid, x.sum);
+  }
+  f.enddef();
+
+  std::size_t n1 = 0;
+  for (const auto& [name, a] : m_fields.f1) {   // columns: rank 0 writes them
+    const auto col = a.to_host();
+    f.put(column_id[n1++], {0}, {m_d.myid == 0 ? a.extent(0) : 0}, col.data());
+  }
+  st.io_seconds += MPI_Wtime() - t1;
 
   int largest = 0;
   for (const auto& x : items) largest = std::max(largest, Part(m_d, x, false).size());
@@ -359,16 +300,13 @@ RestartStats Model::write_restart(const std::string& path, const IoHints& hints)
     const Part p(m_d, x, false);
     pack(x.a, p, buf);
     Kokkos::deep_copy(host, buf);
-    const int skip = x.flat ? 1 : 0;
-    const MPI_Offset start[3] = {0, m_d.myj1 - 1, m_d.myi1 - 1}, count[3] = {p.nk, p.nj, p.ni};
     Stopwatch t(st.io_seconds);
-    check(ncmpi_put_vara_all(f.id, x.varid, start + skip, count + skip, host.data(), p.size(), sizeof(Real) == 4 ? MPI_FLOAT : MPI_DOUBLE),
-          "writing " + x.name);
+    f.put(x.varid, extents(x, 0, m_d.myj1 - 1, m_d.myi1 - 1), extents(x, p.nk, p.nj, p.ni), host.data());
   }
   {
     Stopwatch t(st.io_seconds);
-    check(ncmpi_sync(f.id), "flushing " + tmp);
-    f.close(tmp);
+    f.sync();
+    f.close();
   }
   int err = 0;
   if (m_d.myid == 0 && std::rename(tmp.c_str(), path.c_str())) err = errno ? errno : 1;
@@ -383,53 +321,41 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
   const MPI_Comm comm = comm_of(m_d);
   MPI_Barrier(comm);
   const double t0 = MPI_Wtime();
-  auto r = std::make_shared<RestartReader>();
-  r->path = path;
-  const Info info(hints);
-  check(ncmpi_open(comm, path.c_str(), NC_NOWRITE, info.info, &r->file.id), "opening " + path);
-  const int nc = r->file.id;
-  if (int(attribute(nc, "format_version")) != kFormatVersion)
+  auto r = std::make_shared<RestartReader>(RestartReader{NcFile::open(comm, path, false, hints), {}, {}, {}, {}});
+  NcFile& f = r->file;
+  auto number = [&](const char* name) { return f.att_double(NcFile::global, name); };
+  if (int(number("format_version")) != kFormatVersion)
     throw std::runtime_error("cm1k restart: " + path + " has another format version");
   const std::pair<const char*, double> same[] = {{"dx", double(m_c.dx)}, {"dy", double(m_c.dy)}, {"dz", double(m_c.dz)},
                                                  {"ptype", double(m_c.ptype)}, {"testcase", double(m_c.testcase)}};
   for (const auto& s : same)
-    if (attribute(nc, s.first) != s.second)
+    if (number(s.first) != s.second)
       throw std::runtime_error("cm1k restart: " + path + " was written with another " + s.first);
 
   for (const auto& [name, a] : m_fields.f1) {
-    int id;
-    check(ncmpi_inq_varid(nc, name.c_str(), &id), "column " + name);
-    int d1;
-    MPI_Offset len = 0;
-    check(ncmpi_inq_vardimid(nc, id, &d1), "column " + name);
-    check(ncmpi_inq_dimlen(nc, d1, &len), "column " + name);
-    if (len != a.extent(0)) throw std::runtime_error("cm1k restart: " + path + " has another number of levels");
+    const int id = f.var(name);
+    if (f.type(id) != nctype_of<Real>()) throw std::runtime_error("cm1k restart: " + path + " has another precision than this build");
+    if (f.shape(id) != std::vector<std::int64_t>{a.extent(0)}) throw std::runtime_error("cm1k restart: " + path + " has another number of levels");
     auto col = a.to_host();
-    const MPI_Offset start = 0;
-    check(ncmpi_get_vara_all(nc, id, &start, &len, col.data(), len, sizeof(Real) == 4 ? MPI_FLOAT : MPI_DOUBLE), "reading " + name);
-    if (column_checksum(col) != get_checksum(nc, id, name)) damaged(name);
+    f.get(id, {0}, {a.extent(0)}, col.data());
+    if (column_checksum(col) != get_checksum(f, id)) damaged(name);
     a.deep_copy_from(col);
     r->used.insert(name);
   }
-  for (auto& x : core_items(m_c, m_fields)) { read_item(nc, m_d, x, r->buf, r->host, r->st); r->used.insert(x.name); }
+  for (auto& x : core_items(m_c, m_fields)) { read_item(f, m_d, x, r->buf, r->host, r->st); r->used.insert(x.name); }
 
   m_restart.reset();
   m_reader = r;                                // start() restores each process after initializing it
-  try { start(int(attribute(nc, "nstep")), attribute(nc, "mtime"), attribute(nc, "mass1")); }
+  try { start(int(number("nstep")), number("mtime"), number("mass1")); }
   catch (...) { m_reader.reset(); throw; }
   m_reader.reset();
   m_from_restart = true;
 
   // A field that nobody reads means that the options differ.
-  int nvars = 0;
-  check(ncmpi_inq_nvars(nc, &nvars), path);
-  for (int n = 0; n < nvars; ++n) {
-    char name[NC_MAX_NAME + 1];
-    check(ncmpi_inq_varname(nc, n, name), path);
+  for (const auto& name : f.var_names())
     if (!r->used.count(name))
       throw std::runtime_error("cm1k restart: " + path + " holds '" + name + "', which no component of this run reads");
-  }
-  r->file.close(path);
+  f.close();
   auto st = r->st;
   Kokkos::fence();
   MPI_Barrier(comm);
@@ -442,8 +368,8 @@ void Model::restore_process(Process& p) {
   RestartFields f;
   p.restart_fields(f);
   auto items = process_items(p.name(), f, m_fields, m_c.nz);
-  for (auto& x : items) { read_item(m_reader->file.id, m_d, x, m_reader->buf, m_reader->host, m_reader->st); m_reader->used.insert(x.name); }
-  for (const auto& [name, v] : f.scalars()) *v = attribute(m_reader->file.id, scalar_name(p, name));
+  for (auto& x : items) { read_item(m_reader->file, m_d, x, m_reader->buf, m_reader->host, m_reader->st); m_reader->used.insert(x.name); }
+  for (const auto& [name, v] : f.scalars()) *v = m_reader->file.att_double(NcFile::global, scalar_name(p, name));
   fill_halos(m_d, items);
 }
 
