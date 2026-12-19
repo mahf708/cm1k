@@ -21,13 +21,16 @@ Two kinds of test, both one call from the Fortran's own input:
 |---|---|---|
 | RICO, steps 2881, 2890, 2930, 2980 (4 h) | 128 x 128 x 100 | clouds and rain from the full Fortran run |
 | BOMEX, steps 1201, 1210, 1300 | 64 x 64 x 75 | clouds, little rain, from the full Fortran run |
+| Supercell, steps 225, 300, 600, 900 (up to 1.5 h) | 120 x 120 x 40 | deep storm with ice, snow, graupel and heavy rain, from the full Fortran run |
 | 8 synthetic cases | 48 x 32 x 64 each | random columns with cloud, rain, ice, snow, graupel or hail, also negative and tiny values; time steps 1 to 60 s |
 
-**The reference runs contain no ice.** Ice is tested only on the synthetic
-columns, whose inputs are made by `tests/microphysics/tools/make_morrison_inputs.py`
-and whose answers come from the original Fortran routine
-(`oracle/replay/replay_morrison.F`). Random columns reach many branches but are
-not realistic; a deep-convection reference run is still needed.
+Ice is tested in two ways. The supercell is a real storm from the full Fortran
+run, with up to 2.4 g/kg of cloud ice, 1.0 g/kg of snow and 11.7 g/kg of graupel,
+part of it melting. It covers graupel with Khairoutdinov-Kogan rain
+(`ihail = 0`, `irain = 0`). Hail, Seifert-Beheng rain and `eqtset = 1` are tested
+on ice only with the synthetic columns, whose inputs come from
+`tests/microphysics/tools/make_morrison_inputs.py` and whose answers come from the
+original Fortran routine (`oracle/replay/replay_morrison.F`).
 
 ## Results (measured)
 
@@ -35,6 +38,8 @@ not realistic; a deep-convection reference run is still needed.
 |---|---|---|---|---|
 | Scheme alone, 8 ice cases | identical | identical | identical | round-off |
 | Scheme alone, RICO, 4 steps | identical | identical | identical | round-off |
+| Scheme alone, supercell, 4 steps | identical | identical | identical | round-off |
+| Whole step, supercell, 4 steps | 56 of 56 fields identical | 56 of 56 | 56 of 56 | round-off |
 | Whole step, BOMEX, 3 steps | 42 of 42 fields identical | 42 of 42 | 42 of 42 | round-off |
 | Whole step, RICO, 3 steps | 42 of 42 fields identical (64 ranks) | 42 of 42 (16 ranks) | not run (no one-rank dump) | not run |
 
@@ -47,7 +52,12 @@ port carries glibc's algorithms (`cm1k_libm.hpp`). Compared with glibc 2.38 over
 all 2^32 floats, `exp` differs for 2 values and `log` for none; `pow` differs for
 5 of 4.9e9 pairs; all in the last bit.
 
-**Verdict: pass** for warm clouds; pass for ice on synthetic columns only.
+In the supercell the dynamics stages and the end of the step were compared as
+well: 220 of 220 comparisons are identical in single and double precision on CPU
+and in single precision on the A100.
+
+**Verdict: pass** for warm clouds and for ice with graupel. Hail and
+Seifert-Beheng rain with ice: pass on synthetic columns only.
 
 There is no figure: the single-precision differences are zero everywhere.
 
@@ -56,6 +66,8 @@ Speed of `MP_GRAUPEL` on one A100 (measured, pool node, best of 5):
 | Columns | Precision | Million points/s |
 |---|---|---|
 | raining RICO, 512 x 512 x 100 | single | 354 |
+| supercell, 480 x 480 x 40 | single | 248 |
+| same | double | 219 |
 | ice everywhere (hail_sb), 480 x 320 x 64 | single | 174 |
 | same | double | 123 |
 
@@ -96,7 +108,7 @@ RICO, SS11 and LBA set-ups. Restarting the rain total waits for restart I/O.
 
 ## Open problems and follow-ups
 
-- A reference run with deep convection, for ice in a real state.
+- A reference run with ice for `irain = 1`, which the SS11 and LBA set-ups use.
 - Less work space and skipping clear columns, for tall domains.
 
 ## Where the files are
@@ -105,4 +117,5 @@ RICO, SS11 and LBA set-ups. Restarting the rain total waits for restart I/O.
 (`mkcpu.sh`, `mkgpu.sh`), synthetic cases `synth_{sp,dp}`, logs `log2_*`,
 reviews `t/codex.out`, `t/agy3.out`. Fortran dumps: `W/runs/routine`. CPU task
 `80-micro-validate-b.sh` (job 63493515); GPU pool tasks `75-cm1k-morrison-a` to
-`-e`.
+`-e`. Supercell: dumps in `W/runs/cloudy_ref/supercell_{sp,dp}`, logs `log3_*`, GPU
+pool task `75-cm1k-morrison-ice`.
