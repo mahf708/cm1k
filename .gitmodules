@@ -1,0 +1,6 @@
+[submodule "externals/ekat"]
+	path = externals/ekat
+	url = https://github.com/E3SM-Project/EKAT
+[submodule "externals/cm1-ucla"]
+	path = externals/cm1-ucla
+	url = https://github.com/mchinita/cm1-ucla

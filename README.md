@@ -1,2 +1,54 @@
 # cm1k
-CM1 in C++/Kokkos for GPU giga-LES (port of mchinita/cm1-ucla)
+
+CM1 in C++/Kokkos for GPU giga-LES. This is a port of the UCLA version of CM1
+([mchinita/cm1-ucla](https://github.com/mchinita/cm1-ucla), Fortran, r21.0 plus
+UCLA changes) by Maria Chinita and Naser Mahfouz. The goal is LES of the MAGPIE
+campaign (trade-wind cumulus near Barbados, August 2023) on domains above 100 km
+at 40 m or finer, on DOE GPUs.
+
+**Status (19 Dec 2026):** scaffold only. The build, the `FArray` container and
+the precision switch are in place and tested. No CM1 component is ported yet.
+
+## Where things are
+
+Start with [docs/LOCATIONS.md](docs/LOCATIONS.md). It lists every work folder
+on Perlmutter (oracle builds, reference dumps, logs, the CPU pool), the plan,
+and the work log.
+
+| Document | What it is |
+|---|---|
+| [docs/PLAN.md](docs/PLAN.md) | End-to-end plan (phases, exit criteria) and the decisions made so far |
+| [docs/DESIGN.md](docs/DESIGN.md) | Code design and porting conventions |
+| [docs/LOCATIONS.md](docs/LOCATIONS.md) | Paths of builds, dumps, logs and pools on NERSC |
+| [docs/worklog/](docs/worklog/) | Dated work log, one file per day |
+| [docs/reports/](docs/reports/) | One page per test, in the format of the port brief |
+
+## The oracle
+
+`externals/cm1-ucla` is the Fortran model, pinned as a git submodule. Every
+test compares against the commit pinned there; moving the pin is a deliberate,
+logged change. The current pin is `78c10fc` (19 Dec 2026).
+
+## Build
+
+```bash
+git clone https://github.com/mahf708/cm1k && cd cm1k
+git config --global url."https://github.com/".insteadOf git@github.com:  # EKAT's Kokkos uses ssh
+git submodule update --init --recursive externals/ekat   # EKAT and its Kokkos
+git submodule update --init externals/cm1-ucla           # private: needs access
+
+cmake -S . -B build -DKokkos_ENABLE_SERIAL=ON            # add -DCM1K_DOUBLE_PRECISION=OFF for float
+cmake --build build -j
+cd build && ctest --output-on-failure
+```
+
+EKAT needs MPI at configure time. For CUDA on Perlmutter add
+`-DKokkos_ENABLE_CUDA=ON -DKokkos_ARCH_AMPERE80=ON` (recipe to follow in
+`docs/DESIGN.md` once tested).
+
+## Licence
+
+CM1 r21.0 is MIT (UCAR, 2022). Ported files keep the licence notices of their
+Fortran sources (`lfoice.F` is LGPL 2.1; the random-number generator in
+RRTMG's longwave code is BSD). The licence for this repository's own code is
+still to be chosen.
