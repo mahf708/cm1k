@@ -54,7 +54,10 @@ EKAT needs MPI at configure time.
   job summary). It needs the Actions secrets `MODAL_TOKEN_ID` and
   `MODAL_TOKEN_SECRET` (`modal token new`, or Settings > API tokens on
   modal.com); without them the CUDA build still runs and the GPU step is
-  skipped with a notice. Pick another GPU (L4, A10G, A100, H100) with the
+  skipped with a notice. To save metered Actions minutes it runs on pushes to
+  `main` that touch code or the build, on a PR only while it carries the `gpu`
+  label, and by hand (Actions > gpu > Run workflow). `ci.yml` skips docs-only
+  changes. Pick another GPU (L4, A10G, A100, H100) with the
   `gpu` input of a manual run. On any machine with a GPU,
   `scripts/gpu/gpu_check.sh build gpu_out` runs the same check. For CUDA on Perlmutter add
 `-DKokkos_ENABLE_CUDA=ON -DKokkos_ARCH_AMPERE80=ON` (recipe to follow in

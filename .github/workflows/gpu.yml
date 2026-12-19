@@ -8,10 +8,21 @@
 # is skipped with a notice. Same pattern as mahf708/CM1's crosscheck.yml.
 name: gpu
 
+# Actions minutes are metered, so this runs only when it matters: on pushes to
+# main that touch code or the build, on a PR only while it has the `gpu`
+# label, and by hand (Actions > gpu > Run workflow).
 on:
   push:
     branches: [main]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "CMakeLists.txt"
+      - "externals/**"
+      - "scripts/gpu/**"
+      - ".github/workflows/gpu.yml"
   pull_request:
+    types: [labeled, synchronize]
   workflow_dispatch:
     inputs:
       gpu:
@@ -29,6 +40,7 @@ concurrency:
 jobs:
   cuda:
     name: CUDA build, ctest on a Modal GPU (${{ matrix.precision }})
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'gpu')
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     container:
