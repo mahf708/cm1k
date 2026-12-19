@@ -6,8 +6,11 @@ UCLA changes) by Maria Chinita and Naser Mahfouz. The goal is LES of the MAGPIE
 campaign (trade-wind cumulus near Barbados, August 2023) on domains above 100 km
 at 40 m or finer, on DOE GPUs.
 
-**Status (19 Dec 2026):** scaffold only. The build, the `FArray` container and
-the precision switch are in place and tested. No CM1 component is ported yet.
+**Status (19 Dec 2026):** the dynamical core is ported and reproduces the
+Fortran bit for bit in single precision, on CPU and on A100
+([report](docs/reports/01_dynamics_core.md)). Microphysics, turbulence, surface,
+radiation, initialization and production I/O are not ported yet, so cm1k cannot
+run a case by itself.
 
 ## Where things are
 
@@ -61,9 +64,28 @@ EKAT needs MPI at configure time.
   label, and by hand (Actions > gpu > Run workflow). `ci.yml` skips docs-only
   changes. Pick another GPU (L4, A10G, A100, H100) with the
   `gpu` input of a manual run. On any machine with a GPU,
-  `scripts/gpu/gpu_check.sh build gpu_out` runs the same check. For CUDA on Perlmutter add
-`-DKokkos_ENABLE_CUDA=ON -DKokkos_ARCH_AMPERE80=ON` (recipe to follow in
-`docs/DESIGN.md` once tested).
+  `scripts/gpu/gpu_check.sh build gpu_out` runs the same check.
+
+### Perlmutter GPU nodes
+
+```bash
+source /pscratch/sd/m/mahf708/cm1port/env_gpu.sh   # PrgEnv-gnu, cudatoolkit 13.2, CC as nvcc_wrapper's host compiler
+cmake -S . -B build-cuda -DCMAKE_C_COMPILER=cc \
+  -DCMAKE_CXX_COMPILER=$PWD/externals/ekat/extern/kokkos/bin/nvcc_wrapper \
+  -DMPI_H=$MPICH_DIR/include/mpi.h -DKokkos_ENABLE_SERIAL=ON -DKokkos_ENABLE_CUDA=ON \
+  -DKokkos_ARCH_AMPERE80=ON -DKokkos_ARCH_ZEN3=ON -DCM1K_DOUBLE_PRECISION=OFF -DCM1K_GPU_AWARE_MPI=ON
+cmake --build build-cuda -j 12
+```
+
+`MPI_H` is needed because EKAT cannot find `mpi.h` behind `nvcc_wrapper` there.
+
+### Comparison with the Fortran
+
+```bash
+R=/pscratch/sd/m/mahf708/cm1port/runs/stage_dump
+srun -n 1 build-cuda/tests/validation/cm1k_validate $R/bomex_sp_n1 stages 1 2 10 100
+srun -n 4 --gpus-per-node=4 build-cuda/tests/validation/cm1k_validate $R/dyn_sp_n1 run 1 10 100
+```
 
 ## Licence
 

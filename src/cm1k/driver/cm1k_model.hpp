@@ -1,0 +1,101 @@
+#ifndef CM1K_MODEL_HPP
+#define CM1K_MODEL_HPP
+
+#include "driver/cm1k_process.hpp"
+#include "dynamics/cm1k_dyncore.hpp"
+#include "share/cm1k_dump_io.hpp"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace cm1k {
+
+// Owns the state and runs the time loop.
+class Model {
+public:
+  Model(const Config& c, const Decomp& d);
+  Model(const Model&) = delete;
+  Model& operator=(const Model&) = delete;
+
+  // Start (or restart) from whatever has been written to grid(), forcing() and
+  // the "a" arrays, rho, prs and ppx of state() on owned points: fills halos
+  // and derived fields and initializes the processes. mass1 is the dry mass at
+  // t = 0 that the mass correction restores; 0 takes it from the state.
+  void start(int nstep = 0, double mtime = 0.0, double mass1 = 0.0);
+
+  // Grid, base state, forcing and state from a cm1dump directory. The dump may
+  // come from one rank (each cm1k rank reads its part) or from the same
+  // decomposition as this run.
+  void load_dump(const std::string& root, int nstep);
+  // Copies one field of a dump (stage "" or "s1", "s2", "mp") into `a` on owned
+  // points and whatever halo the dump holds for this rank.
+  void read_field(const DumpReader& r, const std::string& dump_name, const FArray3& a, Stagger s) const;
+  std::string dump_dir(const std::string& root, int nstep, const std::string& stage = "") const;
+
+  // Processes run in the order they are added. One added after start() is
+  // initialized at once.
+  void add(std::unique_ptr<Process> p);
+  // Large-scale forcing (testcase >= 1) and the moisture fix of ptype = 0.
+  void add_default_processes();
+  // Throws if the options ask for physics that no process provides; the first
+  // step() checks this.
+  void require_complete() const;
+
+  void step();
+
+  const Config& config() const { return m_c; }
+  const Constants& constants() const { return m_k; }
+  const Decomp& decomp() const { return m_d; }
+  const Grid& grid() const { return m_g; }
+  const Forcing& forcing() const { return m_f; }
+  const State& state() const { return m_s; }
+  const Tendencies& ten() const { return m_t; }
+  Dyncore& dyn() { return *m_dyn; }
+  FieldRegistry& fields() { return m_fields; }
+
+  int nstep() const { return m_nstep; }
+  double mtime() const { return m_mtime; }
+  Real dt() const { return m_dt; }
+  int nsound() const { return m_nsound; }
+
+private:
+  void register_fields();
+  void load_column(const DumpReader& r, const std::string& name, const FArray1& a) const;
+
+  Config m_c;
+  Constants m_k;
+  Decomp m_d;
+  Grid m_g;
+  Forcing m_f;
+  State m_s;
+  Tendencies m_t;
+  FieldRegistry m_fields;
+  std::unique_ptr<Dyncore> m_dyn;
+  std::vector<std::unique_ptr<Process>> m_proc;
+  int m_nstep = 0, m_nsound = 0;
+  double m_mtime = 0;
+  bool m_started = false, m_complete = false;
+  Real m_dt = 0;
+};
+
+// testcase_simple_phys.F: adds the prescribed large-scale tendencies ufrc,
+// vfrc, thfrc, qvfrc.
+class LargeScaleForcing : public Process {
+public:
+  std::string name() const override { return "large_scale_forcing"; }
+  void add_tendencies(Model& m) override;
+};
+
+// ptype = 0: remove negative water vapour while conserving column mass
+// (misclibs.F, pdefq).
+class PositiveVapor : public Process {
+public:
+  std::string name() const override { return "positive_vapor"; }
+  std::string role() const override { return "microphysics"; }
+  void adjust(Model& m) override;
+};
+
+} // namespace cm1k
+
+#endif
