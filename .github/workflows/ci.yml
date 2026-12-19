@@ -1,0 +1,29 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        precision: [double, single]
+    steps:
+      - uses: actions/checkout@v4
+      # cm1-ucla is private and not needed to build; fetch EKAT only.
+      - name: Fetch EKAT and Kokkos
+        run: git submodule update --init --recursive externals/ekat
+      - name: Install MPI
+        run: sudo apt-get update && sudo apt-get install -y libopenmpi-dev openmpi-bin
+      - name: Configure
+        run: |
+          dp=ON; [ "${{ matrix.precision }}" = single ] && dp=OFF
+          cmake -S . -B build -DKokkos_ENABLE_SERIAL=ON -DCM1K_DOUBLE_PRECISION=$dp
+      - name: Build
+        run: cmake --build build -j 4
+      - name: Test
+        run: cd build && ctest --output-on-failure
