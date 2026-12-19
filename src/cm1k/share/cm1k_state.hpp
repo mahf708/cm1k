@@ -66,11 +66,9 @@ struct Tendencies {
   void allocate(const Config& c, const Bounds& b);
 };
 
-// One species of a 4-d array as a 3-d array with the same bounds.
-inline FArray3 species(const FArray4& q, int n) {
-  return FArray3(Kokkos::subview(q.view(), Kokkos::ALL, Kokkos::ALL, Kokkos::ALL, n - q.lb(3)),
-                 {q.lb(0), q.lb(1), q.lb(2)});
-}
+// One species of a 4-d array as a 3-d array with the same bounds (shares the
+// data; the 4-d array must outlive it).
+inline FArray3 species(const FArray4& q, int n) { return q.slice(n); }
 
 // Fields by their Fortran name, for I/O, restarts and tests. Species are
 // registered one by one, e.g. "qa_qv".

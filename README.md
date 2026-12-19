@@ -9,9 +9,10 @@ at 40 m or finer, on DOE GPUs.
 **Status (19 Dec 2026):** the dynamical core is ported and reproduces the
 Fortran bit for bit in single precision, on CPU and on A100
 ([report](docs/reports/01_dynamics_core.md)). So does the Morrison microphysics
-([report](docs/reports/02_morrison.md)). Turbulence, surface, radiation,
-initialization and production I/O are not ported yet, so cm1k cannot
-run a case by itself.
+([report](docs/reports/02_morrison.md)). `cm1k_run` runs dry BOMEX from its own
+initial state on 1 to 32 GPUs with the same bits
+([report](docs/reports/03_driver.md)). Turbulence, surface, radiation and
+production I/O are not ported yet, so full BOMEX does not run.
 
 ## Where things are
 
@@ -79,6 +80,17 @@ cmake --build build-cuda -j 12
 ```
 
 `MPI_H` is needed because EKAT cannot find `mpi.h` behind `nvcc_wrapper` there.
+
+### Run a case
+
+```bash
+N=/pscratch/sd/m/mahf708/cm1port/runs/stage_dump/dyn_sp_n1/namelist.input   # BOMEX, dynamics only
+srun -n 4 --gpus-per-node=4 build-cuda/src/cm1k_run $N --out out --set nx=768 --set ny=768 --steps 100
+```
+
+It writes `out/stats.txt` and `out/profiles_*.txt`. `--dump` adds full states and
+`--restart DIR N` continues from one. An option that is not ported stops the run
+with a message.
 
 ### Comparison with the Fortran
 

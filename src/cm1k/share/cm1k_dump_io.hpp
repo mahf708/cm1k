@@ -39,6 +39,9 @@ public:
   // dry-air mass at the start and at this step (apmasscon = 1)
   double mass1() const { return m_mass1; }
   double mass2() const { return m_mass2; }
+  // the "#decomp" line of a dump from several ranks: nodex nodey myi myj myi1
+  // myi2 myj1 myj2; empty if there is none
+  const std::vector<int>& decomp() const { return m_decomp; }
   const DumpEntry& entry(const std::string& name) const;
   std::vector<std::string> names() const;
   int kind(const std::string& name) const { return entry(name).kind; }
@@ -60,19 +63,22 @@ private:
   int m_nstep = 0;
   double m_mtime = 0;
   double m_mass1 = 0, m_mass2 = 0;
+  std::vector<int> m_decomp;
   std::map<std::string, DumpEntry> m_entries;
 };
 
 class DumpWriter {
 public:
   DumpWriter(const std::string& step_dir, int nstep, double mtime);
-  ~DumpWriter();
   template <int Rank> void write(const std::string& name, const FArray<Rank>& a);
   // an extra "#..." line of index.txt (call before the first write)
   void comment(const std::string& line);
+  // Writes index.txt, after all arrays: a dump without it is incomplete and
+  // cannot be read. write() and close() throw if the file system fails.
+  void close();
 private:
   std::string m_dir;
-  void* m_index = nullptr;
+  std::string m_index;
 };
 
 // Max abs and max relative (to max |ref|) differences between two host arrays.

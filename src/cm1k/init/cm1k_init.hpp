@@ -1,0 +1,34 @@
+#ifndef CM1K_INIT_HPP
+#define CM1K_INIT_HPP
+
+#include "driver/cm1k_model.hpp"
+
+#include <string>
+#include <vector>
+
+namespace cm1k {
+
+// Options that only the initial state needs, named as in the namelist.
+// from_namelist throws on values that are not ported.
+struct InitConfig {
+  int isnd = 0, iwnd = 0, iinit = 0, irandp = 0, iorigin = 2, stretch_z = 0;
+  Real ztop = 0, str_bot = 0, str_top = 0, dz_bot = 0, dz_top = 0;
+  std::vector<Real> levels;   // stretch_z = 3 or 4: contents of input_grid_z
+  static InitConfig from_namelist(const Namelist& nl, const Config& c);
+};
+
+// The parts of CM1's setup, in the order of cm1.F. Each writes what its
+// Fortran counterpart does, with the same operations, so the result has the
+// Fortran's bits (checked against step-0 dumps, docs/reports/02).
+void init_vertical_grid(const InitConfig& ic, Grid& g);                                       // param.F
+void init_damping(const Config& c, Grid& g);                                                  // param.F
+void init_base_state(const InitConfig& ic, const Config& c, const Constants& k, Grid& g);     // base.F, isnd and iwnd
+void init_forcing(const Config& c, const Grid& g, Forcing& f);                                // base.F, by testcase
+void init_fields(const InitConfig& ic, const Config& c, const Constants& k, const Decomp& d, const Grid& g, State& s);   // init3d.F
+
+// All of the above, then Model::start().
+void initialize_case(Model& m, const InitConfig& ic);
+
+} // namespace cm1k
+
+#endif

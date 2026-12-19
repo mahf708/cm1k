@@ -35,6 +35,7 @@ DumpReader::DumpReader(const std::string& step_dir) : m_dir(step_dir) {
     if (!(is >> name)) continue;
     if (name == "#step_time") { is >> m_nstep >> m_mtime; continue; }
     if (name == "#mass") { is >> m_mass1 >> m_mass2; continue; }
+    if (name == "#decomp") { for (int v; is >> v;) m_decomp.push_back(v); continue; }
     if (name[0] == '#') continue;   // other comment lines
     DumpEntry e;
     e.name = name;
@@ -103,28 +104,34 @@ void DumpReader::read_into(const std::string& name, const FArray<Rank>& dst) con
 
 DumpWriter::DumpWriter(const std::string& step_dir, int nstep, double mtime) : m_dir(step_dir) {
   fs::create_directories(step_dir);
-  auto* f = new std::ofstream(fs::path(step_dir) / "index.txt");
+  fs::remove(fs::path(step_dir) / "index.txt");   // an older dump of this step is being replaced
   char buf[128];
   std::snprintf(buf, sizeof(buf), "#step_time %10d %24.16e\n", nstep, mtime);
-  *f << buf;
-  m_index = f;
+  m_index = buf;
 }
 
-void DumpWriter::comment(const std::string& line) {
-  *static_cast<std::ofstream*>(m_index) << line << "\n";
-}
-
-DumpWriter::~DumpWriter() { delete static_cast<std::ofstream*>(m_index); }
+void DumpWriter::comment(const std::string& line) { m_index += line + "\n"; }
 
 template <int Rank>
 void DumpWriter::write(const std::string& name, const FArray<Rank>& a) {
   auto h = a.to_host();
-  std::ofstream f(fs::path(m_dir) / (name + ".bin"), std::ios::binary);
+  const auto path = fs::path(m_dir) / (name + ".bin");
+  std::ofstream f(path, std::ios::binary);
   f.write(reinterpret_cast<const char*>(h.data()), std::streamsize(h.size() * sizeof(Real)));
-  auto& idx = *static_cast<std::ofstream*>(m_index);
-  idx << name << " " << sizeof(Real) << " " << Rank;
-  for (int d = 0; d < Rank; ++d) idx << " " << a.lb(d) << " " << a.ub(d);
-  idx << "\n";
+  f.close();
+  if (!f) throw std::runtime_error("cm1k: cannot write " + path.string());
+  std::ostringstream line;
+  line << name << " " << sizeof(Real) << " " << Rank;
+  for (int d = 0; d < Rank; ++d) line << " " << a.lb(d) << " " << a.ub(d);
+  comment(line.str());
+}
+
+void DumpWriter::close() {
+  const auto path = fs::path(m_dir) / "index.txt";
+  std::ofstream f(path);
+  f << m_index;
+  f.close();
+  if (!f) throw std::runtime_error("cm1k: cannot write " + path.string());
 }
 
 template <int Rank>

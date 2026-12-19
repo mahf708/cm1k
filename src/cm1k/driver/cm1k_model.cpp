@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <stdexcept>
 
 namespace cm1k {
@@ -100,7 +101,11 @@ void Model::load_column(const DumpReader& r, const std::string& name, const FArr
 
 void Model::load_dump(const std::string& root, int nstep) {
   const DumpReader r(dump_dir(root, nstep));
-  const DumpReader r0(dump_dir(root, 0));        // columns are dumped at step 0 only
+  // read_field cannot tell part of a larger run from a small periodic domain
+  if (DumpReader::multi_rank(root) &&
+      r.decomp() != std::vector<int>{m_d.nodex, m_d.nodey, m_d.myi, m_d.myj, m_d.myi1, m_d.myi2, m_d.myj1, m_d.myj2})
+    throw std::runtime_error("cm1k: the dump in '" + root + "' is from several ranks; it can only be read with the same decomposition");
+  const DumpReader r0(dump_dir(root, r.has("zh") ? nstep : 0));   // the Fortran dumps columns at step 0 only
   for (const auto& a : {m_g.zh, m_g.mh, m_g.rmh, m_g.c1, m_g.c2, m_g.zf, m_g.mf, m_g.rmf, m_g.pi0, m_g.th0, m_g.rho0,
                         m_g.prs0, m_g.thv0, m_g.rth0, m_g.qv0, m_g.qc0, m_g.qi0, m_g.rr0, m_g.rf0, m_g.rrf0, m_g.u0,
                         m_g.v0, m_g.tauh, m_g.taus, m_g.tauf})
@@ -119,6 +124,26 @@ void Model::load_dump(const std::string& root, int nstep) {
       else m_fields.f3[n].a.fill(0.0_r);
     }
   start(r.nstep(), r.mtime(), nstep == 0 ? 0.0 : r.mass1());
+}
+
+void Model::write_dump(const std::string& root) const {
+  char rank[32];
+  std::snprintf(rank, sizeof rank, "/rank_%04d", m_d.myid);
+  DumpWriter w(DumpReader::step_dir(m_d.numprocs > 1 ? root + rank : root, m_nstep), m_nstep, m_mtime);
+  char mass[96];
+  std::snprintf(mass, sizeof mass, "#mass %.17g %.17g", m_dyn->mass1(), m_dyn->mass2());
+  w.comment(mass);
+  if (m_d.numprocs > 1) {
+    std::string line = "#decomp";
+    for (int v : {m_d.nodex, m_d.nodey, m_d.myi, m_d.myj, m_d.myi1, m_d.myi2, m_d.myj1, m_d.myj2}) line += " " + std::to_string(v);
+    w.comment(line);
+  }
+  for (const auto& [n, a] : m_fields.f1) w.write<1>(n, a);
+  for (const char* n : {"ua", "va", "wa", "ppi", "tha", "rho", "prs", "ppx"}) w.write<3>(n, m_fields.f3.at(n).a);
+  for (const auto& q : m_c.qname) w.write<3>("qa_" + q, m_fields.f3.at("qa_" + q).a);
+  if (m_c.use_tke()) w.write<3>("tkea", m_s.tkea);
+  if (m_c.ptype >= 1) for (const char* n : {"qpten", "qtten", "qvten", "qcten"}) w.write<3>(n, m_fields.f3.at(n).a);
+  w.close();
 }
 
 void Model::start(int nstep, double mtime, double mass1) {
@@ -172,6 +197,32 @@ void Model::step() {
   m_dyn->finish(m_dt);
   m_mtime += double(m_dt);
   for (auto& p : m_proc) p->diagnose(*this);
+}
+
+std::uint64_t Model::checksum() const {
+  std::vector<std::string> names{"ua", "va", "wa", "ppi", "tha", "rho", "prs"};
+  for (const auto& q : m_c.qname) names.push_back("qa_" + q);
+  if (m_c.use_tke()) names.push_back("tkea");
+  const auto& b = m_g.b;
+  std::uint64_t total = 0, seed = 0;
+  for (const auto& n : names) {
+    const auto a = m_fields.f3.at(n).a;
+    const int i0 = m_d.myi1 - 1, j0 = m_d.myj1 - 1;
+    const std::uint64_t nx = m_d.nx, ny = m_d.ny, s0 = ++seed << 40;
+    std::uint64_t h = 0;
+    Kokkos::parallel_reduce("checksum", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k, std::uint64_t& sum) {
+      std::uint64_t x = Kokkos::bit_cast<std::uint64_t>(double(a(i, j, k)));
+      x ^= (s0 + std::uint64_t(i0 + i) + nx * (std::uint64_t(j0 + j) + ny * std::uint64_t(k))) * 0x9E3779B97F4A7C15ull;
+      x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;   // splitmix64
+      x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+      sum += x ^ (x >> 31);
+    }, h);
+    total += h;
+  }
+#ifdef CM1K_HAVE_MPI
+  if (m_d.numprocs > 1) MPI_Allreduce(MPI_IN_PLACE, &total, 1, MPI_UINT64_T, MPI_SUM, m_d.comm);
+#endif
+  return total;
 }
 
 //---------------------------------------------------------------------------

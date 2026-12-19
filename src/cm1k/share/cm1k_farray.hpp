@@ -3,7 +3,10 @@
 
 #include "cm1k_types.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
+#include <stdexcept>
 #include <string>
 
 namespace cm1k {
@@ -22,6 +25,12 @@ template <typename T> struct AddPtr<T, 0> { using type = T; };
 //
 // FArray is a lightweight handle (copies share data, like Kokkos::View), so
 // capture it by value in lambdas.
+//
+// Kokkos indexes device Views with 32 bits, and one of more than 2^31 elements
+// fails on a GPU with an illegal memory access. A rank-4 array (species) can be
+// that large, so its offset is computed here: 32 bits within a species, 64 bits
+// between species. Do not index view() of a rank-4 array or take a subview of
+// it; use operator() and slice(). Larger arrays of lower rank throw.
 template <int Rank, typename Space = Device>
 class FArray {
 public:
@@ -50,12 +59,28 @@ public:
   KOKKOS_FORCEINLINE_FUNCTION Real& operator()(int i, int j, int k) const
     requires(Rank == 3) { return m_view(i - m_lb[0], j - m_lb[1], k - m_lb[2]); }
   KOKKOS_FORCEINLINE_FUNCTION Real& operator()(int i, int j, int k, int n) const
-    requires(Rank == 4) { return m_view(i - m_lb[0], j - m_lb[1], k - m_lb[2], n - m_lb[3]); }
+    requires(Rank == 4) {
+      return m_view.data()[(i - m_lb[0]) + extent(0)*((j - m_lb[1]) + extent(1)*(k - m_lb[2]))
+                           + stride3()*(n - m_lb[3])]; }
 
   KOKKOS_FORCEINLINE_FUNCTION int lb(int d) const { return m_lb[d]; }
   KOKKOS_FORCEINLINE_FUNCTION int ub(int d) const { return m_ub[d]; }
   KOKKOS_FORCEINLINE_FUNCTION int extent(int d) const { return m_ub[d] - m_lb[d] + 1; }
-  size_t size() const { return m_view.size(); }
+  // elements per species of a rank-4 array
+  KOKKOS_FORCEINLINE_FUNCTION std::int64_t stride3() const
+    requires(Rank == 4) { return std::int64_t(extent(0)) * extent(1) * extent(2); }
+  // All of a(:,:,:,n), sharing the data but not the ownership: the rank-4 array
+  // must outlive it.
+  FArray<3, Space> slice(int n) const requires(Rank == 4) {
+    using V = typename FArray<3, Space>::view_type;
+    return FArray<3, Space>(V(m_view.data() + stride3()*(n - m_lb[3]), extent(0), extent(1), extent(2)),
+                            {m_lb[0], m_lb[1], m_lb[2]});
+  }
+  size_t size() const {
+    size_t n = 1;
+    for (int d = 0; d < Rank; ++d) n *= size_t(std::max(extent(d), 0));
+    return is_allocated() ? n : 0;
+  }
   bool is_allocated() const { return m_view.is_allocated(); }
   std::string label() const { return m_view.label(); }
   Real* data() const { return m_view.data(); }
@@ -77,6 +102,9 @@ public:
 
 private:
   void alloc(const std::string& name) {
+    size_t n = 1;   // a(:,:,:,n) of a rank-4 array
+    for (int d = 0; d < (Rank < 3 ? Rank : 3); ++d) n *= size_t(std::max(extent(d), 0));
+    if (n > 2147483647u) throw std::runtime_error("cm1k: array '" + name + "' has more than 2^31 - 1 points; use more ranks");
     if constexpr (Rank == 1) m_view = view_type(name, extent(0));
     if constexpr (Rank == 2) m_view = view_type(name, extent(0), extent(1));
     if constexpr (Rank == 3) m_view = view_type(name, extent(0), extent(1), extent(2));
