@@ -5,6 +5,7 @@
 
 namespace cm1k {
 
+class DumpWriter;
 class Model;
 
 // A component that plugs into the time step (sub-grid turbulence, surface
@@ -26,7 +27,9 @@ class Model;
 // exchange reconciles them: compute uten1 and vten1 there on both ranks, from
 // the same inputs, so that the two copies stay identical.
 //
-// initialize runs once after the state has been set, before the first step.
+// initialize runs once after the state has been set, before the first step. If
+// model.restart_dump() is not null the run continues from that dump: read back
+// there what write_restart has written, so that a restart gives the same bits.
 class Process {
 public:
   virtual ~Process() = default;
@@ -37,6 +40,7 @@ public:
   virtual void add_tendencies(Model&) {}
   virtual void adjust(Model&) {}
   virtual void diagnose(Model&) {}
+  virtual void write_restart(DumpWriter&) const {}
 };
 
 } // namespace cm1k

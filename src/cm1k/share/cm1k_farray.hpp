@@ -120,6 +120,12 @@ using FArray2 = FArray<2>;
 using FArray3 = FArray<3>;
 using FArray4 = FArray<4>;
 
+// A 2-d (surface) array as a 3-d array with the single level k = 1, sharing
+// its data: what HaloExchange and the dump reader take. `a` must outlive it.
+inline FArray3 as_level(const FArray2& a) {
+  return FArray3(FArray3::view_type(a.data(), a.extent(0), a.extent(1), 1), {a.lb(0), a.lb(1), 1});
+}
+
 } // namespace cm1k
 
 #endif
