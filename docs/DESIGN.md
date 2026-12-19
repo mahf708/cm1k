@@ -47,3 +47,6 @@ should sit behind interfaces that do not depend on CM1's global state.
    compare every prognostic array at the dumped steps.
 3. **Statistical tests:** C++ run inside the spread of a Fortran seed ensemble
    (brief tests 3, 4, 6, 8).
+
+Where tests run: Perlmutter for anything substantial (see `CONTRIBUTING.md`);
+GitHub CI builds and runs the fast tests only.

@@ -29,4 +29,5 @@ Extreme scaling comes last.
 | cm1x | Set aside: the goal is performance, not backend flexibility. |
 | Design | Take cues from E3SM/EAMxx with Kokkos, without following it to the letter, so pieces can later move into E3SM. |
 | Repo | This repo, with cm1-ucla pinned as a submodule. |
+| Testing | Full tests for substantial features run on Perlmutter (debug and interactive queues, used freely) before a PR; GitHub CI is a quick check only. Minor changes go straight to main; agents merge their own PRs when ready. See `CONTRIBUTING.md`. |
 | Precision | `Real` is a build option; validate double against a double oracle and float against the production single-precision oracle. |

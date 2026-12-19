@@ -17,6 +17,7 @@ and the work log.
 
 | Document | What it is |
 |---|---|
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to test (Perlmutter first) and when to open a PR |
 | [docs/PLAN.md](docs/PLAN.md) | End-to-end plan (phases, exit criteria) and the decisions made so far |
 | [docs/DESIGN.md](docs/DESIGN.md) | Code design and porting conventions |
 | [docs/LOCATIONS.md](docs/LOCATIONS.md) | Paths of builds, dumps, logs and pools on NERSC |
