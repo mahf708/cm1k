@@ -5,6 +5,7 @@
 #include "dynamics/cm1k_dyncore.hpp"
 #include "share/cm1k_dump_io.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,6 +32,11 @@ public:
   // Copies one field of a dump (stage "" or "s1", "s2", "mp") into `a` on owned
   // points and whatever halo the dump holds for this rank.
   void read_field(const DumpReader& r, const std::string& dump_name, const FArray3& a, Stagger s) const;
+  // Writes everything that load_dump needs to continue from here with the same
+  // bits: columns, the "a" arrays, rho, prs, ppx, microphysics history and the
+  // initial dry mass, one tree per rank, at working precision. Collective only
+  // in that every rank writes.
+  void write_dump(const std::string& root) const;
   std::string dump_dir(const std::string& root, int nstep, const std::string& stage = "") const;
 
   // Processes run in the order they are added. One added after start() is
@@ -44,6 +50,11 @@ public:
   void require_complete() const;
 
   void step();
+
+  // Checksum of the prognostic fields on owned points. It depends on every bit
+  // and every point's global position, but not on the decomposition or the
+  // execution space: equal checksums mean equal states. Collective.
+  std::uint64_t checksum() const;
 
   const Config& config() const { return m_c; }
   const Constants& constants() const { return m_k; }

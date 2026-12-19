@@ -15,6 +15,7 @@ Config Config::from_namelist(const Namelist& nl) {
   c.nx = nl.geti("nx"); c.ny = nl.geti("ny"); c.nz = nl.geti("nz");
   c.dx = nl.getr("dx"); c.dy = nl.getr("dy"); c.dz = nl.getr("dz");
   c.dtl = nl.getr("dtl");
+  if (!(c.dx > 0 && c.dy > 0 && c.dz > 0 && c.dtl > 0)) throw std::runtime_error("cm1k: dx, dy, dz and dtl must be positive");
   c.cm1setup = nl.geti("cm1setup");
   c.testcase = nl.geti("testcase");
   c.sgsmodel = nl.geti("sgsmodel");

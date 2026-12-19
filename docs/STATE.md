@@ -20,9 +20,11 @@ For a rank that owns `ni x nj x nk` points: `ib = -2`, `ie = ni+3`, `jb = -2`,
 | W (lower face) | `wa`, `tkea` | `ib:ie, jb:je, kb:ke+1` | `1:ni, 1:nj, 1:nk+1` |
 
 Water species are the last index of one 4-d array, `q(i,j,k,n)`,
-`n = 1..numq`. `Config` holds `nqv`, `nqc`, the liquid range `nql1:nql2`, the
+`n = 1..numq`. These arrays may pass 2^31 elements: index them with `q(i,j,k,n)`
+or take one species, never `Kokkos::subview` or `q.view()(...)` (Kokkos indexes
+GPU views with 32 bits; see report 03). `Config` holds `nqv`, `nqc`, the liquid range `nql1:nql2`, the
 ice range `nqs1:nqs2` and the names. `species(q, n)` gives one species as an
-`FArray3`.
+`FArray3`; it shares the data and must not outlive `q`.
 
 | `ptype` | Species, in order |
 |---|---|
@@ -137,11 +139,26 @@ floating-point numbers do, and must not feed back on the solution.
 - FMA contraction is off on the host and the device (`CM1K_DEVICE_FMA` turns it
   on). Measured on an A100: it would make the dynamics less than 1% faster.
 
+## Initial state, driver and restart
+
+`initialize_case(model, InitConfig::from_namelist(nl, cfg))` (`src/cm1k/init/`)
+fills the grid, base state, forcing and all "a" arrays, including the initial
+`tkea`, then calls `Model::start`. `src/app/cm1k_run.cpp` is the time loop: a new
+`Process` goes into `Model::add_default_processes` and needs no change there.
+
+`Model::write_dump` and `load_dump` save and restore the dynamics, TKE and
+the microphysics tendencies. **A process's own memory (accumulated rain, surface
+fields, radiation tendencies) is not in the dump yet**: a component that has some
+must add it, or a restart will not be exact. A dump from several ranks can only be
+read on the same decomposition.
+
 ## Testing against the Fortran
 
 `cm1k_validate` (in `tests/validation/`) reads `cm1dump` directories:
 `stages N...` checks each part of a step from the Fortran's own input, `run
-N...` integrates from step 0, `time N` measures speed, and `--tile X Y` repeats
+N...` integrates from step 0, `init` compares cm1k's own initial state (`--init`
+starts `run` from it), `halos N...` compares halo points with a dump of the same
+decomposition, `time N` measures speed, and `--tile X Y` repeats
 a small case over a larger domain. It prints a state checksum that is equal if
 and only if (for practical purposes) all bits are equal, on any number of ranks.
 

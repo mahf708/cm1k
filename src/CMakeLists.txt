@@ -16,3 +16,7 @@ if (CM1K_ENABLE_MPI)
     target_compile_definitions(cm1k PUBLIC CM1K_GPU_AWARE_MPI)
   endif()
 endif()
+
+# the model: cm1k_run <namelist.input> (options in app/cm1k_run.cpp)
+add_executable(cm1k_run app/cm1k_run.cpp)
+target_link_libraries(cm1k_run PRIVATE cm1k)

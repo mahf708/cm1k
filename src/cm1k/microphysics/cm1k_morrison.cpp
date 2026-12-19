@@ -1662,8 +1662,8 @@ Morrison::Morrison(const Options& o, int ni, int nj, int nk, int ncol_block)
     const size_t column = size_t(NWORK) * size_t(nk + 1) * sizeof(Real);
     ncol_block = std::is_same_v<MemSpace, Kokkos::HostSpace> ? ni : int(std::min<size_t>(1500000000 / column, 131072));
   }
-  // Fewer than 2^31 elements: a larger work array crashed on an A100 (Kokkos
-  // indexes device views with 32 bits).
+  // Fewer than 2^31 elements: Kokkos indexes device views with 32 bits, and a
+  // larger one crashes on a GPU (tests/core/big_array_tests.cpp).
   ncol_block = int(std::min<size_t>(ncol_block, 2147483647 / (size_t(NWORK) * size_t(nk + 1))));
   m_njb = std::clamp(ncol_block / ni, 1, nj);
   m_wk = Kokkos::View<Real***, Device>(Kokkos::view_alloc("morrison_wk", Kokkos::WithoutInitializing), ni * m_njb,

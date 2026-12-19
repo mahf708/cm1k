@@ -1,0 +1,221 @@
+// The model: reads a CM1 namelist, builds the initial state, runs the time
+// loop and writes simple text output.
+//
+//   cm1k_run <namelist.input> [options]
+//     --out DIR          output directory (default: output)
+//     --set name=value   override a namelist variable (repeatable)
+//     --steps N          stop after step N (default: timax, or run_time if > 0)
+//     --dump             write the full state every tapfrq seconds and at the
+//                        end (DIR/dump, cm1dump format, one tree per rank)
+//     --restart DIR N    start from step N of such a dump instead of t = 0
+//     --checksum         print the state checksum with every statistics line
+//
+// Output, with the namelist's intervals:
+//   DIR/stats.txt               every statfrq s: extremes, Courant number, mass
+//   DIR/profiles_NNNNNN.txt     every diagfrq s: horizontal means and variances
+//   DIR/dump/...                with --dump
+// Both text files start with a header line that names the columns.
+
+#include "driver/cm1k_diag.hpp"
+#include "init/cm1k_init.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <stdexcept>
+
+using namespace cm1k;
+
+namespace {
+
+// Times at which something is due, as in cm1.F: within 0.1 dt of a multiple of
+// the interval; never if the interval is zero.
+class Clock {
+public:
+  Clock(double every, double now, double dt) : m_every(every), m_dt(dt) { if (every > 0) set_next(now); }
+  bool due(double now) {
+    if (!(m_every > 0) || now < m_next - 0.1*m_dt) return false;
+    set_next(now);
+    return true;
+  }
+private:
+  void set_next(double now) { m_next = (std::floor((now + 0.1*m_dt) / m_every) + 1.0) * m_every; }
+  double m_every, m_dt, m_next = 0;
+};
+
+struct File {
+  FILE* f = nullptr;
+  File(const std::string& path, const char* mode) : f(std::fopen(path.c_str(), mode)) {
+    if (!f) throw std::runtime_error("cm1k_run: cannot write " + path);
+  }
+  ~File() { if (std::fclose(f)) std::fprintf(stderr, "cm1k_run: write error in a text output file\n"); }
+  File(const File&) = delete;
+  File& operator=(const File&) = delete;
+};
+
+void write_profiles(const Model& m, const std::string& dir) {
+  const Profiles p = horizontal_profiles(m);   // collective
+  if (m.decomp().myid != 0) return;
+  char name[64];
+  std::snprintf(name, sizeof name, "/profiles_%06d.txt", m.nstep());
+  File out(dir + name, "w");
+  std::fprintf(out.f, "# step %d time %.6f s; from wpwp_zf on at zf, the others at zh\n", m.nstep(), m.mtime());
+  std::fprintf(out.f, "# k zh zf u v th qv prs rho upup_zh vpvp_zh wpwp_zf upwp_lin vpwp_lin wpthp_lin wpqvp_lin\n");
+  const auto zh = m.grid().zh.to_host(), zf = m.grid().zf.to_host();
+  for (int k = 1; k <= m.config().nz; ++k) {
+    std::fprintf(out.f, "%d %.6g %.6g", k, double(zh(k)), double(zf(k)));
+    for (const auto* a : {&p.u, &p.v, &p.th, &p.qv, &p.prs, &p.rho, &p.upup_zh, &p.vpvp_zh, &p.wpwp_zf, &p.upwp_lin, &p.vpwp_lin,
+                          &p.wpthp_lin, &p.wpqvp_lin})
+      std::fprintf(out.f, " %.10e", (*a)[k - 1]);
+    std::fprintf(out.f, "\n");
+  }
+}
+
+// cm1.F stops at a Courant number of 1.5; a NaN gives infinity.
+void check_courant(const Model& m, double c) {
+  if (!(c < 1.5)) throw std::runtime_error("cm1k_run: stopped, Courant number " + std::to_string(c) + " at step " + std::to_string(m.nstep()));
+}
+
+int run(int argc, char** argv) {
+  std::string nml, out = "output", restart;
+  std::vector<std::pair<std::string, std::string>> sets;
+  int last_step = -1, restart_step = 0;
+  bool dump = false, sums = false;
+  for (int n = 1; n < argc; ++n) {
+    const std::string a = argv[n];
+    auto next = [&]() -> std::string {
+      if (n + 1 >= argc) throw std::runtime_error("cm1k_run: " + a + " needs a value");
+      return argv[++n];
+    };
+    if (a == "--out") out = next();
+    else if (a == "--steps") last_step = std::stoi(next());
+    else if (a == "--dump") dump = true;
+    else if (a == "--checksum") sums = true;
+    else if (a == "--restart") { restart = next(); restart_step = std::stoi(next()); }
+    else if (a == "--set") {
+      const std::string kv = next();
+      const auto eq = kv.find('=');
+      if (eq == std::string::npos) throw std::runtime_error("cm1k_run: --set needs name=value");
+      sets.emplace_back(kv.substr(0, eq), kv.substr(eq + 1));
+    } else if (a.rfind("--", 0) == 0 || !nml.empty()) throw std::runtime_error("cm1k_run: unknown argument " + a);
+    else nml = a;
+  }
+  if (nml.empty()) throw std::runtime_error("usage: cm1k_run <namelist.input> [--out DIR] [--set name=value] [--steps N] [--dump] [--restart DIR N] [--checksum]");
+
+  Namelist nl = Namelist::from_file(nml);
+  for (const auto& [k, v] : sets) {
+    if (!nl.has(k)) throw std::runtime_error("cm1k_run: --set " + k + ": the namelist has no such variable");
+    nl.set(k, v);
+  }
+  const Config cfg = Config::from_namelist(nl);
+#ifdef CM1K_HAVE_MPI
+  const Decomp d = Decomp::make(MPI_COMM_WORLD, cfg.nx, cfg.ny);
+#else
+  const Decomp d = Decomp::serial(cfg.nx, cfg.ny);
+#endif
+  const bool root = d.myid == 0;
+  if (root) {
+    std::printf("cm1k: %d x %d x %d points, dx %g dy %g dz %g m, dt %g s; %d x %d ranks, %d-byte reals, %s\n", cfg.nx, cfg.ny, cfg.nz,
+                double(cfg.dx), double(cfg.dy), double(cfg.dz), double(cfg.dtl), d.nodex, d.nodey, int(sizeof(Real)), ExeSpace::name());
+    std::filesystem::create_directories(out);
+  }
+
+  Kokkos::Timer clock;
+  Model m(cfg, d);
+  m.add_default_processes();
+  m.require_complete();   // before the work of building a state that cannot be run
+  if (restart.empty()) initialize_case(m, InitConfig::from_namelist(nl, cfg));
+  else m.load_dump(restart, restart_step);
+  Kokkos::fence();
+  if (root) std::printf("initial state in %.2f s; dry mass %.17g kg/m2 x points; %d acoustic steps\n", clock.seconds(), m.dyn().mass1(), m.nsound());
+
+  const double dt = m.dt(), run_time = nl.getr("run_time", -999.0_r);
+  const double timax = run_time > 0 ? m.mtime() + run_time : double(nl.getr("timax"));
+  Clock stat(nl.getr("statfrq", 0.0_r), m.mtime(), dt), diag(nl.getr("diagfrq", 0.0_r), m.mtime(), dt), tape(nl.getr("tapfrq", 0.0_r), m.mtime(), dt);
+
+  if (root && (restart.empty() || !std::filesystem::exists(out + "/stats.txt"))) {
+    File f(out + "/stats.txt", "w");
+    std::fprintf(f.f, "# step time umax umin vmax vmin wmax wmin thpmax thpmin ppimax ppimin qvmax qvmin cflmax dry_mass_error\n");
+  }
+  double step_seconds = 0;   // since the last statistics line
+  int steps = 0;
+  double total = 0;
+  long long total_steps = 0;
+  auto statistics = [&] {
+    const Stats s = domain_stats(m);
+    const std::uint64_t sum = sums ? m.checksum() : 0;
+    if (root) {
+      File f(out + "/stats.txt", "a");
+      std::fprintf(f.f, "%d %.6f", m.nstep(), m.mtime());
+      for (double x : {s.umax, s.umin, s.vmax, s.vmin, s.wmax, s.wmin, s.thpmax, s.thpmin, s.ppimax, s.ppimin, s.qvmax, s.qvmin, s.cflmax, s.mass_error})
+        std::fprintf(f.f, " %.9e", x);
+      std::fprintf(f.f, "\n");
+      std::printf("step %7d  time %10.2f s  cfl %.3f  w %+.3f %+.3f m/s  th' %+.3f %+.3f K  mass %+.1e", m.nstep(), m.mtime(), s.cflmax, s.wmin, s.wmax,
+                  s.thpmin, s.thpmax, s.mass_error);
+      if (steps) std::printf("  %.4f s/step", step_seconds / steps);
+      if (sums) std::printf("  checksum %016llx", (unsigned long long)sum);
+      std::printf("\n");
+      std::fflush(stdout);
+    }
+    total += step_seconds; total_steps += steps;
+    step_seconds = 0; steps = 0;
+    check_courant(m, s.cflmax);
+  };
+
+  int last_dump = restart.empty() ? -1 : restart_step;
+  auto write_dump = [&] { m.write_dump(out + "/dump"); last_dump = m.nstep(); };
+  if (restart.empty()) {
+    statistics();
+    if (nl.getr("diagfrq", 0.0_r) > 0) write_profiles(m, out);
+    if (dump) write_dump();
+  }
+  bool fresh = true;   // statistics for this step written
+  while (last_step >= 0 ? m.nstep() < last_step : m.mtime() < timax) {
+    Kokkos::fence();
+    Kokkos::Timer t;
+    m.step();
+    Kokkos::fence();
+    step_seconds += t.seconds();
+    ++steps;
+    fresh = false;
+    const bool do_dump = dump && tape.due(m.mtime());
+    if (stat.due(m.mtime())) { statistics(); fresh = true; }
+    else if (do_dump || m.nstep() % 10 == 0) check_courant(m, m.dyn().courant(m.dt()));
+    if (diag.due(m.mtime())) write_profiles(m, out);
+    if (do_dump) write_dump();
+  }
+  if (!fresh) statistics();
+  if (dump && last_dump != m.nstep()) write_dump();
+  if (root)
+    std::printf("cm1k: finished at step %d, %.2f s; %lld steps in %.2f s (%.4f s/step, %.3e point-steps/s), %.2f s in all\n", m.nstep(), m.mtime(),
+                total_steps, total, total_steps ? total / double(total_steps) : 0.0,
+                total > 0 ? double(cfg.nx) * cfg.ny * cfg.nz * double(total_steps) / total : 0.0, clock.seconds());
+  return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+#ifdef CM1K_HAVE_MPI
+  MPI_Init(&argc, &argv);
+#endif
+  int rc = 1;
+  {
+    Kokkos::ScopeGuard guard(argc, argv);
+    try {
+      rc = run(argc, argv);
+    } catch (const std::exception& e) {
+      std::fflush(stdout);
+      std::fprintf(stderr, "%s\n", e.what());
+#ifdef CM1K_HAVE_MPI
+      MPI_Abort(MPI_COMM_WORLD, 1);
+#endif
+    }
+  }
+#ifdef CM1K_HAVE_MPI
+  MPI_Finalize();
+#endif
+  return rc;
+}

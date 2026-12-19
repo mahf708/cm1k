@@ -3,11 +3,18 @@
 //   cm1k_validate <case dir> stages N...   one step at a time
 //   cm1k_validate <case dir> run N...      free run from step 0 to each N
 //   cm1k_validate <case dir> time N        N steps from step 0, timing only
+//   cm1k_validate <case dir> init          cm1k's own initial state vs step 0:
+//                                          grid, base state, forcing, fields
+//   cm1k_validate <case dir> halos N...    halo points after an exchange vs the
+//                                          halos in the dump of the same
+//                                          decomposition
 // options (after the numbers): --tol X     largest allowed difference relative
 //                                          to the field's maximum; 0: same bits
 //                              --tile X Y  repeat the case's periodic domain
 //                                          X by Y times (needs a one-rank dump)
 //                              --write D   write the state at each N to D
+//                              --init      run/time: start from cm1k's own
+//                                          initial state instead of the dump
 //
 // <case dir> holds namelist.input and dump/ (cm1dump format). `stages` needs
 // the dumps step_N.s1, .s2, .mp (after solve1, solve2 and the microphysics),
@@ -22,6 +29,7 @@
 // Differences are over owned points. Exit status 1 if any exceeds the tolerance.
 
 #include "driver/cm1k_model.hpp"
+#include "init/cm1k_init.hpp"
 #include "microphysics/cm1k_morrison_process.hpp"
 
 #include <cmath>
@@ -45,36 +53,6 @@ struct Cmp {
   double maxdiff = 0, refmax = 0;
   double ndiff = 0;
 };
-
-// Checksum of the owned prognostic fields that depends on every bit and every
-// point's global position, but not on the decomposition or the execution space:
-// equal checksums mean equal states.
-std::uint64_t checksum(Model& m) {
-  std::vector<std::string> names{"ua", "va", "wa", "ppi", "tha", "rho", "prs"};
-  for (const auto& q : m.config().qname) names.push_back("qa_" + q);
-  if (m.config().use_tke()) names.push_back("tkea");
-  const auto& b = m.grid().b;
-  const auto& d = m.decomp();
-  std::uint64_t total = 0, seed = 0;
-  for (const auto& n : names) {
-    const auto a = m.fields().f3.at(n).a;
-    const int i0 = d.myi1 - 1, j0 = d.myj1 - 1;
-    const std::uint64_t nx = d.nx, ny = d.ny, s0 = ++seed << 40;
-    std::uint64_t h = 0;
-    Kokkos::parallel_reduce("checksum", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k, std::uint64_t& sum) {
-      std::uint64_t x = Kokkos::bit_cast<std::uint64_t>(double(a(i, j, k)));
-      x ^= (s0 + std::uint64_t(i0 + i) + nx * (std::uint64_t(j0 + j) + ny * std::uint64_t(k))) * 0x9E3779B97F4A7C15ull;
-      x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;   // splitmix64
-      x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
-      sum += x ^ (x >> 31);
-    }, h);
-    total += h;
-  }
-#ifdef CM1K_HAVE_MPI
-  MPI_Allreduce(MPI_IN_PLACE, &total, 1, MPI_UINT64_T, MPI_SUM, d.comm);
-#endif
-  return total;
-}
 
 void compare(Model& m, const std::string& field, const DumpReader& r, const std::string& ref_name, const char* label) {
   if (!r.has(ref_name)) return;
@@ -187,27 +165,110 @@ void check_stages(Model& m, MorrisonProcess& morrison, const std::string& root, 
   }
 }
 
-void write_state(Model& m, const std::string& dir) {
-  DumpWriter w(DumpReader::step_dir(dir, m.nstep()), m.nstep(), m.mtime());
-  for (const char* n : {"ua", "va", "wa", "ppi", "tha", "rho", "prs"}) w.write<3>(n, m.fields().f3.at(n).a);
-  for (const auto& q : m.config().qname) w.write<3>("qa_" + q, m.fields().f3.at("qa_" + q).a);
+// Columns (grid metrics, base state, damping, forcing) over all their levels.
+void compare_columns(Model& m, const DumpReader& r) {
+  for (const auto& [name, a] : m.fields().f1) {
+    if (!r.has(name)) continue;
+    std::vector<double> ref(size_t(a.extent(0)));
+    if (r.entry(name).lb.size() == 3) {
+      const auto h = r.read_host<3>(name);
+      for (int k = a.lb(0); k <= a.ub(0); ++k) ref[k - a.lb(0)] = h(1, 1, k);
+    } else {
+      const auto h = r.read_host<1>(name);
+      for (int k = a.lb(0); k <= a.ub(0); ++k) ref[k - a.lb(0)] = h(k);
+    }
+    const auto h = a.to_host();
+    Cmp c;
+    int where = 0;
+    for (int k = a.lb(0); k <= a.ub(0); ++k) {
+      const double y = ref[k - a.lb(0)];
+      double ad = std::fabs(double(h(k)) - y);
+      if (ad != ad) ad = 1.0e300;
+      if (ad > c.maxdiff) { c.maxdiff = ad; where = k; }
+      c.refmax = std::max(c.refmax, std::fabs(y));
+      c.ndiff += ad != 0.0;
+    }
+    const double rel = c.refmax > 0 ? c.maxdiff / c.refmax : c.maxdiff;
+    const bool bad = !(rel <= g_tol);
+    g_bad += bad;
+    if (g_rank == 0) {
+      std::printf("  %-10s %-12s max|ref| %10.3e  max|diff| %10.3e  rel %9.2e  levels %9.0f", "column", name.c_str(), c.refmax, c.maxdiff, rel, c.ndiff);
+      if (c.maxdiff == 0) std::printf("  identical\n");
+      else std::printf("  at k = %d%s\n", where, bad ? "  <-- FAIL" : "");
+    }
+  }
+}
+
+// Wipes the halos of a dumped state, exchanges them, and compares them with
+// the dump's own halos. The dump must come from this decomposition.
+void check_halos(Model& m, const std::string& root, int step) {
+  const DumpReader r(m.dump_dir(root, step));
+  struct F { const char* name; int width; bool corners; };
+  // The Fortran exchanges three layers of the "a" arrays at the start; after a
+  // step only their first layer is current (the others are left from before).
+  const int w3 = step == 0 ? 3 : 1;
+  std::vector<F> list{{"ua", w3, false}, {"va", w3, false}, {"wa", w3, false}, {"ppi", 1, false}, {"tha", w3, false}, {"rho", 1, true}};
+  std::vector<std::string> q;
+  for (const auto& n : m.config().qname) q.push_back("qa_" + n);
+  for (const auto& n : q) list.push_back({n.c_str(), w3, false});
+  if (m.config().use_tke()) list.push_back({"tkea", w3, false});
+  const auto& b = m.grid().b;
+  auto& f3 = m.fields().f3;
+  for (const auto& f : list) {
+    const auto& e = f3.at(f.name);
+    m.read_field(r, f.name, e.a, e.stag);
+    const auto a = e.a;
+    const int i2 = b.ni + (e.stag == Stagger::U), j2 = b.nj + (e.stag == Stagger::V);
+    Kokkos::parallel_for("wipe", box3(a.lb(0), a.ub(0), a.lb(1), a.ub(1), a.lb(2), a.ub(2)), KOKKOS_LAMBDA(int i, int j, int k) {
+      if (i < 1 || i > i2 || j < 1 || j > j2) a(i, j, k) = 1.0e30_r;
+    });
+  }
+  m.dyn().initialize(false);
+  if (g_rank == 0) std::printf("step %d\n", step);
+  for (const auto& f : list) {
+    const auto& e = f3.at(f.name);
+    const auto a = e.a;
+    FArray3 ref("ref", {a.lb(0), a.lb(1), a.lb(2)}, {a.ub(0), a.ub(1), a.ub(2)});
+    m.read_field(r, f.name, ref, e.stag);
+    const int i2 = b.ni + (e.stag == Stagger::U), j2 = b.nj + (e.stag == Stagger::V), w = f.width;
+    const int wc = f.corners ? 1 : 0, k1 = e.stag == Stagger::W ? 2 : 1;
+    double nd = 0, n = 0;
+    Kokkos::parallel_reduce("halo", box3(1 - w, i2 + w, 1 - w, j2 + w, k1, b.nk), KOKKOS_LAMBDA(int i, int j, int k, double& d, double& c) {
+      const bool oi = i < 1 || i > i2, oj = j < 1 || j > j2;
+      if (!(oi || oj)) return;
+      if (oi && oj && !(i >= 1 - wc && i <= i2 + wc && j >= 1 - wc && j <= j2 + wc)) return;
+      c += 1.0;
+      if (!(a(i, j, k) == ref(i, j, k))) d += 1.0;
+    }, Kokkos::Sum<double>(nd), Kokkos::Sum<double>(n));
+#ifdef CM1K_HAVE_MPI
+    MPI_Allreduce(MPI_IN_PLACE, &nd, 1, MPI_DOUBLE, MPI_SUM, m.decomp().comm);
+    MPI_Allreduce(MPI_IN_PLACE, &n, 1, MPI_DOUBLE, MPI_SUM, m.decomp().comm);
+#endif
+    g_bad += nd > 0;
+    if (g_rank == 0)
+      std::printf("  %-10s %-12s width %d%s  halo points %9.0f  different %9.0f%s\n", "halo", f.name, w, f.corners ? "+corners" : "", n, nd,
+                  nd == 0 ? "  identical" : "  <-- FAIL");
+  }
 }
 
 int run(int argc, char** argv) {
-  if (argc < 4) { std::fprintf(stderr, "usage: cm1k_validate <case dir> stages|run|time N... [--tol X] [--tile X Y] [--write D]\n"); return 2; }
+  if (argc < 3) { std::fprintf(stderr, "usage: cm1k_validate <case dir> stages|run|time|init|halos N... [--tol X] [--tile X Y] [--write D] [--init]\n"); return 2; }
   const std::string dir = argv[1], mode = argv[2];
   std::vector<int> steps;
   std::string write_dir;
   int tx = 1, ty = 1;
+  bool own_init = mode == "init";
   // default: round-off accumulated over one step (stages)
   g_tol = sizeof(Real) == 4 ? 2.0e-4 : 2.0e-10;
   for (int n = 3; n < argc; ++n) {
     if (!std::strcmp(argv[n], "--tol") && n + 1 < argc) g_tol = std::atof(argv[++n]);
     else if (!std::strcmp(argv[n], "--tile") && n + 2 < argc) { tx = std::atoi(argv[++n]); ty = std::atoi(argv[++n]); }
     else if (!std::strcmp(argv[n], "--write") && n + 1 < argc) write_dir = argv[++n];
+    else if (!std::strcmp(argv[n], "--init")) own_init = true;
     else steps.push_back(std::atoi(argv[n]));
   }
-  Config cfg = Config::from_namelist(Namelist::from_file(dir + "/namelist.input"));
+  const Namelist nl = Namelist::from_file(dir + "/namelist.input");
+  Config cfg = Config::from_namelist(nl);
   cfg.nx *= tx;
   cfg.ny *= ty;
 #ifdef CM1K_HAVE_MPI
@@ -218,7 +279,8 @@ int run(int argc, char** argv) {
   g_rank = d.myid;
   const std::string root = dir + "/dump";
   Model m(cfg, d);
-  m.load_dump(root, 0);
+  if (own_init) initialize_case(m, InitConfig::from_namelist(nl, cfg));
+  else m.load_dump(root, 0);
   const DumpReader r0(m.dump_dir(root, 0));
   if (g_rank == 0)
     std::printf("%s: %d x %d x %d on %d x %d ranks, Real %d bytes, %s, nsound %d\n", dir.c_str(), cfg.nx, cfg.ny, cfg.nz,
@@ -226,7 +288,16 @@ int run(int argc, char** argv) {
   if (g_rank == 0)
     std::printf("  mass1 %.17g  ref %.17g  diff %.2e\n", m.dyn().mass1(), r0.mass1(), m.dyn().mass1() / r0.mass1() - 1.0);
 
-  if (mode == "stages") {
+  if (mode == "init") {
+    compare_columns(m, r0);
+    for (const char* v : {"ua", "va", "wa", "ppi", "tha", "rho", "prs"}) compare(m, v, r0, v, "init");
+    for (const auto& q : cfg.qname) compare(m, "qa_" + q, r0, "qa_" + q, "init");
+    if (cfg.use_tke()) compare(m, "tkea", r0, "tkea", "init");
+    const std::uint64_t sum = m.checksum();
+    if (g_rank == 0) std::printf("  state checksum %016llx\n", (unsigned long long)sum);
+  } else if (mode == "halos") {
+    for (int n : steps) check_halos(m, root, n);
+  } else if (mode == "stages") {
     MorrisonProcess morrison;
     for (int n : steps) check_stages(m, morrison, root, n);
   } else if (mode == "run" || mode == "time") {
@@ -245,18 +316,14 @@ int run(int argc, char** argv) {
       if (g_rank == 0)
         std::printf("step %d: %.4f s per step, %.3e point-steps/s, courant %.3f, dry mass/initial - 1 = %.2e\n", n,
                     sec / (n - n0), double(cfg.nx) * cfg.ny * cfg.nz * (n - n0) / sec, cour, dmass);
-      const std::uint64_t sum = checksum(m);
+      const std::uint64_t sum = m.checksum();
       if (g_rank == 0) std::printf("  state checksum %016llx\n", (unsigned long long)sum);
       if (mode == "run") {
         const DumpReader r(m.dump_dir(root, n));
         for (const char* v : {"ua", "va", "wa", "ppi", "tha", "rho", "prs"}) compare(m, v, r, v, "run");
         for (const auto& q : cfg.qname) compare(m, "qa_" + q, r, "qa_" + q, "run");
       }
-      if (!write_dir.empty()) {
-        char sub[32];
-        std::snprintf(sub, sizeof sub, "/rank_%04d", d.myid);
-        write_state(m, d.numprocs > 1 ? write_dir + sub : write_dir);
-      }
+      if (!write_dir.empty()) m.write_dump(write_dir);
     }
   } else {
     std::fprintf(stderr, "unknown mode %s\n", mode.c_str());
