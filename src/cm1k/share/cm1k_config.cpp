@@ -73,6 +73,11 @@ Config Config::from_namelist(const Namelist& nl) {
       c.numq = 10; c.nqc = 2; c.nql1 = 2; c.nql2 = 3; c.nqs1 = 4; c.nqs2 = 6;
       c.qname = {"qv", "qc", "qr", "qi", "qs", "qg", "nci", "ncs", "ncr", "ncg"};
       c.qmag = {m, m, m, m, m, m, n, n, n, n};
+      c.ihail = nl.geti("ihail");
+      c.irain = nl.geti("irain", 0);
+      c.ndcnst = nl.getr("ndcnst");
+      if (nl.geti("efall") != 0) unported("efall = 1");
+      if (nl.getb("do_subcloud_homog", false)) unported("do_subcloud_homog = .true.");
       break;
     default:
       unported("ptype = " + std::to_string(c.ptype));

@@ -4,7 +4,7 @@
 //   cm1k_validate <case dir> run N...      free run from step 0 to each N
 //   cm1k_validate <case dir> time N        N steps from step 0, timing only
 // options (after the numbers): --tol X     largest allowed difference relative
-//                                          to the field's maximum
+//                                          to the field's maximum; 0: same bits
 //                              --tile X Y  repeat the case's periodic domain
 //                                          X by Y times (needs a one-rank dump)
 //                              --write D   write the state at each N to D
@@ -17,10 +17,12 @@
 //            (only without sub-grid turbulence, whose tendencies are included)
 //   solve2   step_N.s1                  -> RK3 stages    vs step_N.s2
 //   pdefq    step_N.s2                  -> positive qv   vs step_N.mp (ptype = 0)
+//   morrison step_N.s2                  -> microphysics  vs step_N.mp (ptype = 5)
 //   solve3   step_N.mp                  -> end of step   vs step_N
 // Differences are over owned points. Exit status 1 if any exceeds the tolerance.
 
 #include "driver/cm1k_model.hpp"
+#include "microphysics/cm1k_morrison_process.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -105,7 +107,7 @@ void compare(Model& m, const std::string& field, const DumpReader& r, const std:
   // round-off of 1, however small the perturbation itself is.
   const bool exner = field == "ppi" || field == "pp3d" || field == "ppx";
   const double eps = std::numeric_limits<Real>::epsilon();
-  const double floor = exner ? 4 * eps : field == "ppten" ? 4 * eps / m.dt() : 0.0;
+  const double floor = g_tol == 0 ? 0.0 : exner ? 4 * eps : field == "ppten" ? 4 * eps / m.dt() : 0.0;
   const bool bad = !(rel <= g_tol || c.maxdiff <= floor);
   g_bad += bad;
   if (g_rank == 0)
@@ -132,7 +134,7 @@ std::vector<std::string> new_fields(const Model& m, bool diabatic) {
   return v;
 }
 
-void check_stages(Model& m, const std::string& root, int step) {
+void check_stages(Model& m, MorrisonProcess& morrison, const std::string& root, int step) {
   const DumpReader s1(m.dump_dir(root, step, "s1")), s2(m.dump_dir(root, step, "s2")), mp(m.dump_dir(root, step, "mp")),
       end(m.dump_dir(root, step));
   auto& f = m.fields().f3;
@@ -161,6 +163,13 @@ void check_stages(Model& m, const std::string& root, int step) {
     for (const auto& n : new_fields(m, true)) m.read_field(s2, n, f.at(n).a, f.at(n).stag);
     PositiveVapor().adjust(m);
     compare(m, "q3d_qv", mp, "q3d_qv", "pdefq");
+  }
+  if (cfg.ptype == 5) {
+    for (const auto& n : new_fields(m, true)) m.read_field(s2, n, f.at(n).a, f.at(n).stag);
+    morrison.initialize(m);   // acts once
+    morrison.adjust(m);
+    for (const char* n : {"th3d", "pp3d", "rho", "prs"}) compare(m, n, mp, n, "morrison");
+    for (const auto& q : cfg.qname) compare(m, "q3d_" + q, mp, "q3d_" + q, "morrison");
   }
 
   for (const auto& n : new_fields(m, true)) m.read_field(mp, n, f.at(n).a, f.at(n).stag);
@@ -218,7 +227,8 @@ int run(int argc, char** argv) {
     std::printf("  mass1 %.17g  ref %.17g  diff %.2e\n", m.dyn().mass1(), r0.mass1(), m.dyn().mass1() / r0.mass1() - 1.0);
 
   if (mode == "stages") {
-    for (int n : steps) check_stages(m, root, n);
+    MorrisonProcess morrison;
+    for (int n : steps) check_stages(m, morrison, root, n);
   } else if (mode == "run" || mode == "time") {
     m.add_default_processes();
     m.require_complete();

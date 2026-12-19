@@ -1,5 +1,7 @@
 #include "driver/cm1k_model.hpp"
 
+#include "microphysics/cm1k_morrison_process.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -111,8 +113,11 @@ void Model::load_dump(const std::string& root, int nstep) {
   if (r.has("ppx")) read_field(r, "ppx", m_s.ppx, Stagger::C);
   else if (nstep == 0) m_s.ppx.deep_copy_from(m_s.ppi);
   else throw std::runtime_error("cm1k: cannot start from step " + std::to_string(nstep) + ": the dump has no ppx");
-  if (m_c.ptype >= 1 && nstep > 0)   // history of the microphysics, used by the next step
-    for (const char* n : {"qpten", "qtten", "qvten", "qcten"}) read_field(r, n, m_fields.f3[n].a, Stagger::C);
+  if (m_c.ptype >= 1)   // history of the microphysics, used by the next step
+    for (const char* n : {"qpten", "qtten", "qvten", "qcten"}) {
+      if (nstep > 0) read_field(r, n, m_fields.f3[n].a, Stagger::C);
+      else m_fields.f3[n].a.fill(0.0_r);
+    }
   start(r.nstep(), r.mtime(), nstep == 0 ? 0.0 : r.mass1());
 }
 
@@ -140,6 +145,7 @@ void Model::add(std::unique_ptr<Process> p) {
 void Model::add_default_processes() {
   if (m_c.testcase >= 1) add(std::make_unique<LargeScaleForcing>());
   if (m_c.ptype == 0) add(std::make_unique<PositiveVapor>());
+  if (m_c.ptype == 5) add(std::make_unique<MorrisonProcess>());
 }
 
 void Model::require_complete() const {

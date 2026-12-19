@@ -131,8 +131,9 @@ floating-point numbers do, and must not feed back on the solution.
 - Keep the Fortran's operation order and parentheses, and its precision: a
   `double precision` local stays `double` in single-precision builds. `x**2` is
   `x*x`. `a**b` with real b is `pow_pos(a, b)` from `share/cm1k_math.hpp` if a is
-  always positive: it gives glibc's bits on the GPU too. `exp` and `log` still
-  differ in the last bit between CPU and GPU.
+  always positive. It and `libm::exp`, `libm::log`, `libm::pow`
+  (`share/cm1k_libm.hpp`) give glibc's single-precision bits on the GPU too;
+  `Kokkos::exp` and `Kokkos::log` do not.
 - FMA contraction is off on the host and the device (`CM1K_DEVICE_FMA` turns it
   on). Measured on an A100: it would make the dynamics less than 1% faster.
 

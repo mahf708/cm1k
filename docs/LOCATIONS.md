@@ -24,6 +24,7 @@ W = `/pscratch/sd/m/mahf708/cm1port` (scratch), C = `/global/cfs/cdirs/m5451/mah
 | `W/env_cpu.sh` | Modules for the GNU CPU builds | small | yes |
 | `W/pool-cpu/` | CPU task pool; protocol in its `OPERATING.md`; Slurm job 63493515 (24 nodes, 48 h, m5451) | 164 KB | yes |
 | `W/dyncore/` | Dynamics port: `oracle/` (stage dumps), `build/` (`mk_cuda.sh`), `validate/` and `gpu/` (logs), `review/` | 0.7 GB | yes |
+| `W/micro/` | Morrison port: `build/` (`mkcpu.sh`, `mkgpu.sh`), synthetic ice columns `synth_{sp,dp}`, test logs `log2_*`, reviews in `t/` | a few GB | yes |
 | `W/runs/stage_dump/` | Fortran dumps after each part of a step, used by `cm1k_validate`; `case.sh` makes them | 35 GB | yes |
 | `W/env_gpu.sh` | Modules for the CUDA builds | small | yes |
 | `W/cm1-ucla/` | Unmodified clone of cm1-ucla (78c10fc) | 162 MB | yes |

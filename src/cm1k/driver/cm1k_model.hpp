@@ -36,7 +36,8 @@ public:
   // Processes run in the order they are added. One added after start() is
   // initialized at once.
   void add(std::unique_ptr<Process> p);
-  // Large-scale forcing (testcase >= 1) and the moisture fix of ptype = 0.
+  // Large-scale forcing (testcase >= 1) and the microphysics: the
+  // moisture fix of ptype = 0, or Morrison (ptype = 5).
   void add_default_processes();
   // Throws if the options ask for physics that no process provides; the first
   // step() checks this.

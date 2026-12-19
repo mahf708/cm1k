@@ -8,8 +8,9 @@ at 40 m or finer, on DOE GPUs.
 
 **Status (19 Dec 2026):** the dynamical core is ported and reproduces the
 Fortran bit for bit in single precision, on CPU and on A100
-([report](docs/reports/01_dynamics_core.md)). Microphysics, turbulence, surface,
-radiation, initialization and production I/O are not ported yet, so cm1k cannot
+([report](docs/reports/01_dynamics_core.md)). So does the Morrison microphysics
+([report](docs/reports/02_morrison.md)). Turbulence, surface, radiation,
+initialization and production I/O are not ported yet, so cm1k cannot
 run a case by itself.
 
 ## Where things are
