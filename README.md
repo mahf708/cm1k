@@ -33,6 +33,7 @@ logged change. The current pin is `78c10fc` (19 Dec 2026).
 
 ```bash
 git clone https://github.com/mahf708/cm1k && cd cm1k
+git config --global url."https://github.com/".insteadOf git@github.com:  # EKAT's Kokkos uses ssh
 git submodule update --init --recursive externals/ekat   # EKAT and its Kokkos
 git submodule update --init externals/cm1-ucla           # private: needs access
 

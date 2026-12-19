@@ -16,7 +16,10 @@ jobs:
       - uses: actions/checkout@v4
       # cm1-ucla is private and not needed to build; fetch EKAT only.
       - name: Fetch EKAT and Kokkos
-        run: git submodule update --init --recursive externals/ekat
+        run: |
+          # EKAT's Kokkos submodule uses an ssh URL; fetch it over https.
+          git config --global url."https://github.com/".insteadOf git@github.com:
+          git submodule update --init --recursive externals/ekat
       - name: Install MPI
         run: sudo apt-get update && sudo apt-get install -y libopenmpi-dev openmpi-bin
       - name: Configure
