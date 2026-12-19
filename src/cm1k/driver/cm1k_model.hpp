@@ -37,8 +37,8 @@ public:
   // points and whatever halo the dump holds for this rank.
   void read_field(const DumpReader& r, const std::string& dump_name, const FArray3& a, Stagger s) const;
   // Writes everything that load_dump needs to continue from here with the same
-  // bits: columns, the "a" arrays, rho, prs, ppx, microphysics history and the
-  // initial dry mass, one tree per rank, at working precision. Collective only
+  // bits: columns, the "a" arrays, rho, prs, ppx, microphysics history, the
+  // initial dry mass and what the processes add, one tree per rank, at working precision. Collective only
   // in that every rank writes.
   void write_dump(const std::string& root) const;
   std::string dump_dir(const std::string& root, int nstep, const std::string& stage = "") const;
@@ -52,14 +52,19 @@ public:
   RestartStats load_restart(const std::string& path, const IoHints& hints = {});
   // Checksum of every array that write_restart stores, by name. Collective.
   std::map<std::string, std::uint64_t> restart_checksums();
-  // true while load_restart initializes the processes
-  bool restoring() const { return m_reader != nullptr; }
+  // true while processes are initialized for a run that continues from a restart
+  // file or from cm1k's own dump (not from the Fortran's)
+  bool restoring() const { return m_reader || (m_restart && m_restart->after_diagnose()); }
+  // Dump that load_dump(root, nstep > 0) started from, otherwise null. If it
+  // is the Fortran's, a Process reads the state it carries in initialize().
+  const DumpReader* restart_dump() const { return m_restart.get(); }
 
   // Processes run in the order they are added. One added after start() is
   // initialized at once.
   void add(std::unique_ptr<Process> p);
-  // Large-scale forcing (testcase >= 1) and the microphysics: the
-  // moisture fix of ptype = 0, or Morrison (ptype = 5).
+  // Surface layer (bbc = 3), sub-grid turbulence (sgsmodel = 1), large-scale
+  // forcing (testcase >= 1) and the microphysics: the moisture fix of
+  // ptype = 0, or Morrison (ptype = 5).
   void add_default_processes();
   // Throws if the options ask for physics that no process provides; the first
   // step() checks this.
@@ -106,6 +111,7 @@ private:
   std::vector<std::vector<std::string>> m_owned;   // 2-d and 3-d fields that each process registered
   std::shared_ptr<RestartReader> m_reader;         // only inside load_restart
   bool m_from_restart = false;
+  std::unique_ptr<DumpReader> m_restart;
   int m_nstep = 0, m_nsound = 0;
   double m_mtime = 0;
   bool m_started = false, m_complete = false;

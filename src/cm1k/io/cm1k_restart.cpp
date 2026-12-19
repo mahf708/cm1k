@@ -413,6 +413,7 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
   }
   for (auto& x : core_items(m_c, m_fields)) { read_item(nc, m_d, x, r->buf, r->host, r->st); r->used.insert(x.name); }
 
+  m_restart.reset();
   m_reader = r;                                // start() restores each process after initializing it
   try { start(int(attribute(nc, "nstep")), attribute(nc, "mtime"), attribute(nc, "mass1")); }
   catch (...) { m_reader.reset(); throw; }

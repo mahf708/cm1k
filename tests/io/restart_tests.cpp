@@ -27,6 +27,17 @@ Namelist bomex(int nx, int ny, int nz) {
   return nl;
 }
 
+// with the surface layer and sub-grid turbulence
+void add_turbulence(Namelist& nl, const char* sfcmodel, const char* tconfig) {
+  const char* kv[][2] = {
+    {"cm1setup", "1"}, {"sgsmodel", "1"}, {"tconfig", tconfig}, {"ramp_sgs", "0"}, {"ramp_time", "1800.0"}, {"doimpl", "1"},
+    {"bcturbs", "1"}, {"horizturb", "0"}, {"bbc", "3"}, {"sfcmodel", sfcmodel}, {"isfcflx", "1"}, {"cecd", "3"},
+    {"set_flx", "0"}, {"set_znt", "0"}, {"set_ust", "0"}, {"cnstcd", "0.001"}, {"cnstce", "0.001"},
+    {"cnst_shflx", "0.008"}, {"cnst_lhflx", "5.2e-5"}, {"cnst_znt", "2.0e-4"}, {"cnst_ust", "0.28"}, {"isftcflx", "0"},
+    {"tsk0", "303.0"}, {"initsfc", "1"}, {"oceanmodel", "1"}, {"lu0", "16"}, {"pertflx", "0"}, {"xland0", "2.0"}};
+  for (const auto& x : kv) nl.set(x[0], x[1]);
+}
+
 // Has every kind of memory, and feeds it back on the solution, so that a
 // restart which loses any of it changes the checksums: a 2-d sum, a 3-d field
 // on w levels used with its halo, a field that is recomputed, and a counter.
@@ -94,8 +105,13 @@ void barrier() { MPI_Barrier(MPI_COMM_WORLD); }
 } // namespace
 
 TEST_CASE("Restart continues with the same bits on any decomposition", "[restart]") {
-  const Config c = Config::from_namelist(bomex(18, 16, 60));
-  const InitConfig ic = InitConfig::from_namelist(bomex(18, 16, 60), c);
+  const int option = GENERATE(0, 1, 2);          // dynamics; with turbulence and either surface scheme
+  CAPTURE(option);
+  Namelist nl = bomex(18, 16, 60);
+  if (option == 1) add_turbulence(nl, "1", "1");
+  if (option == 2) add_turbulence(nl, "3", "2");
+  const Config c = Config::from_namelist(nl);
+  const InitConfig ic = InitConfig::from_namelist(nl, c);
   const Decomp d = testing::decomp(c.nx, c.ny), s = Decomp::serial(c.nx, c.ny);
   const std::string many = file_name("many", d), single = file_name("single", d);
 
@@ -107,12 +123,15 @@ TEST_CASE("Restart continues with the same bits on any decomposition", "[restart
   }
   REQUIRE(m.restart_checksums() == one.restart_checksums());
   REQUIRE(m.restart_checksums().count("mem_w") == 1);
+  REQUIRE(m.restart_checksums().count("ust") == (option > 0));
+  const auto middle = m.restart_checksums();
   REQUIRE(m.write_restart(many).bytes > 0);
   if (d.myid == 0) one.write_restart(single);      // the same state from one rank
   barrier();
   for (Model* x : {&m, &one}) for (int n = 4; n <= 8; ++n) x->step();
   const auto end = m.restart_checksums();
   REQUIRE(end == one.restart_checksums());
+  for (const char* n : {"ua", "va", "wa", "tha", "qa_qv", "ppx", "mem_sum"}) REQUIRE(end.at(n) != middle.at(n));
 
   // many ranks or one, each from the file of many ranks and of one
   for (const auto& path : {many, single})

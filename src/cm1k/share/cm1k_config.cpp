@@ -8,6 +8,60 @@ namespace {
 [[noreturn]] void unported(const std::string& what) {
   throw std::runtime_error("cm1k: not ported: " + what);
 }
+
+void require(const Namelist& nl, const char* name, int value) {
+  if (nl.geti(name) != value)
+    unported(std::string(name) + " = " + std::to_string(nl.geti(name)) + " (only " + std::to_string(value) + ")");
+}
+void require_01(const char* name, int value) {
+  if (value != 0 && value != 1) unported(std::string(name) + " = " + std::to_string(value));
+}
+
+Config::Sgs read_sgs(const Config& c, const Namelist& nl) {
+  Config::Sgs s;
+  s.tconfig = nl.geti("tconfig");
+  s.ramp_sgs = nl.geti("ramp_sgs");
+  s.ramp_time = nl.getr("ramp_time");
+  if (s.tconfig != 1 && s.tconfig != 2) unported("tconfig = " + std::to_string(s.tconfig));
+  require_01("ramp_sgs", s.ramp_sgs);
+  if (s.ramp_sgs == 1 && !(s.ramp_time > 0.0_r)) unported("ramp_sgs = 1 with ramp_time <= 0");
+  require(nl, "doimpl", 1);
+  require(nl, "bcturbs", 1);
+  require(nl, "horizturb", 0);
+  if (c.bbc != 1 && c.bbc != 3) unported("bbc = " + std::to_string(c.bbc) + " with sub-grid turbulence");
+  if (c.tbc != 1) unported("tbc = " + std::to_string(c.tbc) + " with sub-grid turbulence");
+  return s;
+}
+
+Config::Surface read_surface(const Config& c, const Namelist& nl) {
+  Config::Surface s;
+  s.sfcmodel = nl.geti("sfcmodel");
+  if (s.sfcmodel != 1 && s.sfcmodel != 3) unported("sfcmodel = " + std::to_string(s.sfcmodel));
+  s.isfcflx = nl.geti("isfcflx"); s.set_znt = nl.geti("set_znt"); s.cnst_znt = nl.getr("cnst_znt");
+  s.tsk0 = nl.getr("tsk0");
+  require_01("isfcflx", s.isfcflx); require_01("set_znt", s.set_znt);
+  // uniform water with a prescribed temperature: no land, slab or ocean model
+  require(nl, "initsfc", 1);
+  require(nl, "oceanmodel", 1);
+  require(nl, "lu0", 16);
+  require(nl, "pertflx", 0);
+  if (nl.getr("xland0") != 2.0_r) unported("xland0 /= 2 (land)");
+  if (s.tsk0 < 100.0_r) throw std::runtime_error("cm1k: tsk0 is less than 100 K");
+  if (s.sfcmodel == 1) {
+    s.cecd = nl.geti("cecd");
+    s.set_flx = nl.geti("set_flx"); s.set_ust = nl.geti("set_ust");
+    s.cnstcd = nl.getr("cnstcd"); s.cnstce = nl.getr("cnstce");
+    s.cnst_shflx = nl.getr("cnst_shflx"); s.cnst_lhflx = nl.getr("cnst_lhflx"); s.cnst_ust = nl.getr("cnst_ust");
+    require_01("set_flx", s.set_flx); require_01("set_ust", s.set_ust);
+    if (s.cecd < 1 || s.cecd > 3) unported("cecd = " + std::to_string(s.cecd));
+    // param.F: use_avg_sfc, fluxes from domain-mean winds
+    for (int t : {1, 2, 9, 11, 14})
+      if (c.testcase == t) unported("sfcmodel = 1 with testcase = " + std::to_string(t));
+  } else {
+    require(nl, "isftcflx", 0);
+  }
+  return s;
+}
 } // namespace
 
 Config Config::from_namelist(const Namelist& nl) {
@@ -58,6 +112,12 @@ Config Config::from_namelist(const Namelist& nl) {
   // nudges theta and qv with domain means, 14 and 16 have time-dependent forcing
   if (c.testcase == 4 || c.testcase == 5 || c.testcase == 10 || c.testcase == 14 || c.testcase == 16) unported("testcase = " + std::to_string(c.testcase));
   if (c.irdamp == 0) c.rdalpha = 0.0_r;   // param.F
+
+  // the drag and the surface fluxes enter through the sub-grid scheme
+  if (c.bbc == 3 && !c.use_tke()) unported("bbc = 3 without sgsmodel = 1");
+  if (c.testcase == 13) unported("testcase = 13 (roughness that varies in x)");
+  if (c.use_tke()) c.sgs = read_sgs(c, nl);
+  if (c.bbc == 3) c.surface = read_surface(c, nl);
 
   c.dolsw = (c.testcase >= 3 && c.testcase <= 7);
 

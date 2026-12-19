@@ -33,6 +33,8 @@ class RestartFields;
 // io/cm1k_restart.hpp). On a restart the model calls initialize, which must
 // allocate and register the fields, and then fills those declared as carried.
 // Model::restoring() is true meanwhile: do not advance or reset them there.
+// Processes are restored one after the other, so initialize may recompute
+// derived fields from the state and from processes that were added before.
 class Process {
 public:
   virtual ~Process() = default;

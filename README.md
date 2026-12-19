@@ -9,10 +9,11 @@ at 40 m or finer, on DOE GPUs.
 **Status (19 Dec 2026):** the dynamical core is ported and reproduces the
 Fortran bit for bit in single precision, on CPU and on A100
 ([report](docs/reports/01_dynamics_core.md)). So does the Morrison microphysics
-([report](docs/reports/02_morrison.md)). `cm1k_run` runs dry BOMEX from its own
-initial state on 1 to 32 GPUs with the same bits
-([report](docs/reports/03_driver.md)). Turbulence, surface, radiation and
-production I/O are not ported yet, so full BOMEX does not run.
+([report](docs/reports/02_morrison.md)), the sub-grid turbulence and the surface
+layer over water ([report](docs/reports/04_turbulence_surface.md)). `cm1k_run`
+runs BOMEX from its own initial state with all of this physics
+([driver report](docs/reports/03_driver.md)). Radiation and production I/O are
+not ported yet.
 
 ## Where things are
 
