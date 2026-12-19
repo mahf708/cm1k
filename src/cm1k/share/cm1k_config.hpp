@@ -33,6 +33,20 @@ struct Config {
   std::vector<std::string> qname;   // qname[n-1]
   std::vector<Real> qmag;           // likely largest value, scales the WENO epsilon
 
+  // Sub-grid turbulence (turbulence/cm1k_sgs.hpp); read if use_tke()
+  struct Sgs {
+    int tconfig = 1;          // 1: one length scale; 2: horizontal and vertical ones
+    int ramp_sgs = 0;         // 1: model constants grow from ~0 over the first ramp_time seconds
+    Real ramp_time = 0;
+  } sgs;
+  // Surface layer over water (surface/cm1k_surface.hpp); read if bbc = 3
+  struct Surface {
+    int sfcmodel = 0;         // 1: CM1's neutral bulk scheme; 3: revised WRF MM5 (SFCLAYREV)
+    int isfcflx = 0, cecd = 0, set_flx = 0, set_znt = 0, set_ust = 0;
+    Real cnstcd = 0, cnstce = 0, cnst_shflx = 0, cnst_lhflx = 0, cnst_znt = 0, cnst_ust = 0;
+    Real tsk0 = 0;            // sea-surface temperature
+  } surface;
+
   static Config from_namelist(const Namelist& nl);
 };
 
