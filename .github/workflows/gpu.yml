@@ -1,0 +1,139 @@
+# cm1k built for CUDA and tested on a real GPU through Modal (modal.com).
+#
+# GitHub-hosted runners have no GPU, so the build happens here in the
+# nvidia/cuda container and only ctest runs on a Modal GPU
+# (scripts/gpu/modal_ctest.py -> scripts/gpu/gpu_check.sh), one run per
+# precision. Needs the repository secrets MODAL_TOKEN_ID and
+# MODAL_TOKEN_SECRET; without them the CUDA build still runs and the GPU step
+# is skipped with a notice. Same pattern as mahf708/CM1's crosscheck.yml.
+name: gpu
+
+# Actions minutes are metered, so this runs only when it matters: on pushes to
+# main that touch code or the build, on a PR only while it has the `gpu`
+# label, and by hand (Actions > gpu > Run workflow).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "CMakeLists.txt"
+      - "externals/**"
+      - "scripts/gpu/**"
+      - ".github/workflows/gpu.yml"
+  pull_request:
+    types: [labeled, synchronize]
+  workflow_dispatch:
+    inputs:
+      gpu:
+        description: "Modal GPU type (T4, L4, A10G, A100, H100)"
+        required: false
+        default: T4
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpu-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cuda:
+    name: CUDA build, ctest on a Modal GPU (${{ matrix.precision }})
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'gpu')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container:
+      image: nvidia/cuda:12.6.3-devel-ubuntu24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        precision: [double, single]
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+      CCACHE_COMPRESS: "true"
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      CM1K_MODAL_GPU: ${{ inputs.gpu || 'T4' }}
+    steps:
+      - name: Install toolchain
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git ca-certificates g++ cmake ninja-build ccache python3 python3-venv \
+            libopenmpi-dev openmpi-bin
+
+      - uses: actions/checkout@v4
+
+      # cm1-ucla is private and not needed to build; fetch EKAT only.
+      - name: Fetch EKAT and Kokkos
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          # EKAT's Kokkos submodule uses an ssh URL; fetch it over https.
+          git config --global url."https://github.com/".insteadOf git@github.com:
+          git submodule update --init --recursive --depth 1 externals/ekat
+
+      - name: Kokkos architecture of the GPU
+        run: |
+          case "$CM1K_MODAL_GPU" in
+            T4) arch=TURING75 ;;
+            L4) arch=ADA89 ;;
+            A10G) arch=AMPERE86 ;;
+            A100*) arch=AMPERE80 ;;
+            H100) arch=HOPPER90 ;;
+            *) echo "unknown GPU $CM1K_MODAL_GPU" >&2; exit 1 ;;
+          esac
+          echo "KOKKOS_ARCH=$arch" >> "$GITHUB_ENV"
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-cuda-${{ env.KOKKOS_ARCH }}-${{ matrix.precision }}-${{ github.sha }}
+          restore-keys: |
+            ccache-cuda-${{ env.KOKKOS_ARCH }}-${{ matrix.precision }}-
+
+      - name: Configure (CUDA)
+        run: |
+          dp=ON; [ "${{ matrix.precision }}" = single ] && dp=OFF
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER="$GITHUB_WORKSPACE/externals/ekat/extern/kokkos/bin/nvcc_wrapper" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DKokkos_ENABLE_SERIAL=ON \
+            -DKokkos_ENABLE_CUDA=ON \
+            -DKokkos_ARCH_${KOKKOS_ARCH}=ON \
+            -DCM1K_DOUBLE_PRECISION=$dp
+
+      - name: Build
+        run: |
+          ccache -z
+          cmake --build build -j4
+          ccache -s
+
+      - name: Run ctest on a Modal GPU
+        if: env.MODAL_TOKEN_ID != '' && env.MODAL_TOKEN_SECRET != ''
+        run: |
+          python3 -m venv "$RUNNER_TEMP/modal"
+          "$RUNNER_TEMP/modal/bin/pip" install -q modal
+          set +e
+          "$RUNNER_TEMP/modal/bin/modal" run scripts/gpu/modal_ctest.py --build build --out gpu_out
+          rc=$?
+          [ -f gpu_out/report.md ] && cat gpu_out/report.md >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+
+      - name: No GPU credentials
+        if: env.MODAL_TOKEN_ID == '' || env.MODAL_TOKEN_SECRET == ''
+        run: |
+          echo "::notice title=GPU run skipped::Add the repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET (modal.com) to run the tests on a GPU; the CUDA build above was still checked."
+          echo "GPU run skipped: no MODAL_TOKEN_ID / MODAL_TOKEN_SECRET secrets." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpu-report-${{ matrix.precision }}
+          path: gpu_out
+          if-no-files-found: ignore
+          retention-days: 30

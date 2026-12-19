@@ -42,7 +42,24 @@ cmake --build build -j
 cd build && ctest --output-on-failure
 ```
 
-EKAT needs MPI at configure time. For CUDA on Perlmutter add
+EKAT needs MPI at configure time.
+
+## CI
+
+- `ci.yml`: CPU build (Kokkos Serial, GCC) and ctest, double and single precision.
+- `gpu.yml`: CUDA build (nvcc_wrapper, `nvidia/cuda:12.6.3` container) and
+  ctest on a real GPU through [Modal](https://modal.com), double and single
+  precision. The runner builds; `scripts/gpu/modal_ctest.py` uploads the build
+  tree to a Modal T4 and runs `scripts/gpu/gpu_check.sh` there (report in the
+  job summary). It needs the Actions secrets `MODAL_TOKEN_ID` and
+  `MODAL_TOKEN_SECRET` (`modal token new`, or Settings > API tokens on
+  modal.com); without them the CUDA build still runs and the GPU step is
+  skipped with a notice. To save metered Actions minutes it runs on pushes to
+  `main` that touch code or the build, on a PR only while it carries the `gpu`
+  label, and by hand (Actions > gpu > Run workflow). `ci.yml` skips docs-only
+  changes. Pick another GPU (L4, A10G, A100, H100) with the
+  `gpu` input of a manual run. On any machine with a GPU,
+  `scripts/gpu/gpu_check.sh build gpu_out` runs the same check. For CUDA on Perlmutter add
 `-DKokkos_ENABLE_CUDA=ON -DKokkos_ARCH_AMPERE80=ON` (recipe to follow in
 `docs/DESIGN.md` once tested).
 

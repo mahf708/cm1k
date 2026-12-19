@@ -25,6 +25,10 @@ set(CM1K_REF_DIR "" CACHE PATH "Directory with Fortran reference dumps (cm1dump 
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|IntelLLVM")
   add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-ffp-contract=off>)
 endif()
+# The same for device code: nvcc contracts a*b+c into FMA by default.
+if (Kokkos_ENABLE_CUDA)
+  add_compile_options($<$<COMPILE_LANGUAGE:CXX>:--fmad=false>)
+endif()
 
 add_compile_definitions(OMPI_SKIP_MPICXX=1 MPICH_SKIP_MPICXX=1)
 
