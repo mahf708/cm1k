@@ -8,6 +8,8 @@
 
 #include <cmath>
 #include <filesystem>
+#include <utility>
+#include <vector>
 
 using namespace cm1k;
 
@@ -15,7 +17,7 @@ namespace {
 // BOMEX sounding and forcing, dynamics only, warm bubble and random numbers.
 Namelist bomex(int nx, int ny, int nz) {
   Namelist nl = testing::dry_case(nx, ny, nz);
-  for (const auto& [k, v] : {std::pair<const char*, const char*>{"testcase", "3"}, {"isnd", "19"}, {"iwnd", "9"}, {"iinit", "1"},
+  for (const auto& [k, v] : std::vector<std::pair<const char*, const char*>>{{"testcase", "3"}, {"isnd", "19"}, {"iwnd", "9"}, {"iinit", "1"},
                              {"irandp", "1"}, {"iorigin", "2"}, {"ibalance", "0"}, {"stretch_z", "0"}, {"icor", "1"}, {"lspgrad", "2"}, {"fcor", "0.376e-4"}})
     nl.set(k, v);
   return nl;
@@ -42,7 +44,7 @@ TEST_CASE("Random numbers are gfortran's", "[init]") {
 
 TEST_CASE("Stretched grid reaches its top and checks its options", "[init]") {
   Namelist nl = bomex(8, 8, 56);
-  for (const auto& [k, v] : {std::pair<const char*, const char*>{"stretch_z", "1"}, {"ztop", "2980.0"}, {"str_bot", "1000.0"}, {"str_top", "2500.0"},
+  for (const auto& [k, v] : std::vector<std::pair<const char*, const char*>>{{"stretch_z", "1"}, {"ztop", "2980.0"}, {"str_bot", "1000.0"}, {"str_top", "2500.0"},
                              {"dz_bot", "40.0"}, {"dz_top", "80.0"}})
     nl.set(k, v);
   const Config c = Config::from_namelist(nl);
