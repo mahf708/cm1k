@@ -1,0 +1,126 @@
+#ifndef CM1K_COMM_HPP
+#define CM1K_COMM_HPP
+
+// Domain decomposition and periodic halo exchange.
+//
+// Decomp reproduces CM1's layout (cm1.F: nodex, nodey and the round-robin
+// split of nx, ny; comm.F: nabor), so a cm1k rank owns the same points as the
+// Fortran rank with the same id.
+//
+// HaloExchange is one exchange of one or more fields ("plan"): the fields are
+// packed into one message per neighbour, buffers are allocated once, and
+// start()/end() let the caller compute while messages are in flight. It fills
+// the halo points that comm.F fills (west/east halos for owned j, south/north
+// halos for owned i, optionally the four corner columns). Directions whose
+// neighbour is this rank (always, on one rank) are copied locally, which is
+// the periodic boundary condition of bc.F; there is no separate serial path.
+//
+// Only doubly periodic domains are supported (wbc = ebc = sbc = nbc = 1).
+
+#include "cm1k_farray.hpp"
+
+#ifdef CM1K_HAVE_MPI
+#include <mpi.h>
+#endif
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace cm1k {
+
+struct Decomp {
+  int numprocs = 1, myid = 0;
+  int nx = 0, ny = 0;
+  int nodex = 1, nodey = 1, myi = 1, myj = 1;
+  int ni = 0, nj = 0;                            // owned scalar points of this rank
+  int myi1 = 1, myi2 = 0, myj1 = 1, myj2 = 0;    // their global index range
+#ifdef CM1K_HAVE_MPI
+  MPI_Comm comm = MPI_COMM_NULL;
+  static Decomp make(MPI_Comm comm, int nx, int ny);
+#endif
+  static Decomp serial(int nx, int ny);
+
+  // The layout of rank `myid` of `numprocs` (no communication).
+  static Decomp layout(int numprocs, int myid, int nx, int ny);
+  // Rank at offset (di,dj) from this one, periodic (comm.F: nabor).
+  int neighbour(int di, int dj) const;
+};
+
+// Where a field lives on the C grid; u has one more owned point in i, v in j.
+enum class Stagger { C, U, V, W };
+
+enum HaloFaces : unsigned { kWE = 1, kSN = 2, kCorners = 4, kFaces = kWE | kSN, kAll = 7 };
+
+struct HaloField {
+  FArray3 a;
+  Stagger stag = Stagger::C;
+  int width = 1;               // number of halo points
+  unsigned faces = kFaces;     // corners (one point each) only on request
+  int k1 = 1, k2 = 0;          // levels
+};
+
+class HaloExchange {
+public:
+  HaloExchange() = default;
+  HaloExchange(const std::string& name, const Decomp& d, std::vector<HaloField> fields);
+  HaloExchange(const HaloExchange&) = delete;
+  HaloExchange& operator=(const HaloExchange&) = delete;
+  HaloExchange(HaloExchange&&) = default;
+  HaloExchange& operator=(HaloExchange&&) = default;
+
+  void start();                       // pack and send; do not write the fields' owned points near the edge until end()
+  void end();                         // wait and unpack; throws if not started
+  void finish() { if (m_active) end(); }
+  void exchange() { start(); end(); }
+  bool active() const { return m_active; }
+  // bytes sent to other ranks per exchange
+  std::size_t bytes() const;
+
+private:
+  struct Box { int i1, i2, j1, j2, k1, k2; int size() const { return (i2-i1+1)*(j2-j1+1)*(k2-k1+1); } };
+  struct Part { FArray3 a; Box send, recv; int offset; };
+  struct Dir {
+    int rank = -1; bool self = true; int size = 0;
+    std::vector<Part> parts;
+    Kokkos::View<Real*, Device> dsend, drecv;
+    Kokkos::View<Real*, Device>::host_mirror_type hsend, hrecv;
+  };
+  std::string m_name;
+  Decomp m_d;
+  std::array<Dir, 8> m_dir;           // W E S N SW SE NW NE
+  bool m_active = false;
+#ifdef CM1K_HAVE_MPI
+  std::vector<MPI_Request> m_rreq, m_sreq;
+  int m_tag = 0;
+#endif
+};
+
+// Order-independent sum. Each term v (0 <= v < 2^7) is split exactly into a
+// 24-bit and a 36-bit fixed-point part and the parts are summed as integers,
+// so the result does not depend on the loop order, the number of ranks or the
+// execution space. Resolution 2^-60. The integers cannot overflow with up to
+// 2^27 terms per rank and a global sum below 2^39 (2e10 points of density or
+// Exner function are 2e10 < 5e11); check_terms enforces the first limit.
+struct ExactSum {
+  std::int64_t hi = 0, lo = 0;
+  static constexpr double hi_scale = 16777216.0;        // 2^24
+  static constexpr double lo_scale = 68719476736.0;     // 2^36
+  KOKKOS_INLINE_FUNCTION static void add(double v, std::int64_t& hi, std::int64_t& lo) {
+    const double s = v * hi_scale;
+    const double f = Kokkos::floor(s);
+    hi += std::int64_t(f);
+    lo += std::int64_t((s - f) * lo_scale);
+  }
+  double value() const;
+  static void check_terms(std::int64_t terms_on_this_rank);
+};
+// Combine over ranks.
+void allreduce(const Decomp& d, std::vector<ExactSum>& s);
+// MPI_MAX over ranks
+double allreduce_max(const Decomp& d, double v);
+
+} // namespace cm1k
+
+#endif

@@ -18,6 +18,9 @@ endif()
 
 option(CM1K_ENABLE_TESTS      "Build cm1k tests" ON)
 option(CM1K_DOUBLE_PRECISION  "Real = double (ON) or float (OFF). Production CM1 runs in single precision." ON)
+option(CM1K_ENABLE_MPI        "Domain decomposition with MPI" ON)
+option(CM1K_GPU_AWARE_MPI     "Pass device buffers to MPI (needs a GPU-aware MPI)" OFF)
+option(CM1K_DEVICE_FMA        "Let nvcc fuse multiply-adds in device code (faster, but no longer comparable bit for bit)" OFF)
 set(CM1K_REF_DIR "" CACHE PATH "Directory with Fortran reference dumps (cm1dump format)")
 
 # Value-safe floating point: we compare against the Fortran bit for bit or to
@@ -26,7 +29,7 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|IntelLLVM")
   add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-ffp-contract=off>)
 endif()
 # The same for device code: nvcc contracts a*b+c into FMA by default.
-if (Kokkos_ENABLE_CUDA)
+if (Kokkos_ENABLE_CUDA AND NOT CM1K_DEVICE_FMA)
   add_compile_options($<$<COMPILE_LANGUAGE:CXX>:--fmad=false>)
 endif()
 
@@ -44,6 +47,10 @@ set(EKAT_ENABLE_KOKKOS  ON  CACHE BOOL "")
 set(EKAT_ENABLE_PACK    ON  CACHE BOOL "")
 set(EKAT_ENABLE_ALGORITHM ON CACHE BOOL "")
 set(EKAT_DISABLE_TPL_WARNINGS ON CACHE BOOL "")
+# How ctest starts MPI tests: EKAT's defaults bind each rank to a core of its
+# own, which fails on machines with fewer cores than ranks.
+set(EKAT_MPI_NP_FLAG "-n" CACHE STRING "mpirun flag for the number of ranks")
+set(EKAT_MPI_EXTRA_ARGS "" CACHE STRING "other mpirun options")
 add_subdirectory(externals/ekat ${CMAKE_BINARY_DIR}/externals/ekat)
 list(APPEND CMAKE_MODULE_PATH ${EKAT_CMAKE_PATH})
 

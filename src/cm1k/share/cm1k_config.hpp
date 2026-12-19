@@ -1,0 +1,45 @@
+#ifndef CM1K_CONFIG_HPP
+#define CM1K_CONFIG_HPP
+
+#include "cm1k_comm.hpp"
+#include "cm1k_namelist.hpp"
+
+#include <string>
+#include <vector>
+
+namespace cm1k {
+
+// Run options that more than one component needs, named as in the namelist.
+// from_namelist throws on any value that is not ported, so a run never
+// silently uses a different scheme.
+struct Config {
+  int nx = 0, ny = 0, nz = 0;
+  Real dx = 0, dy = 0, dz = 0, dtl = 0;
+  int cm1setup = 1, testcase = 0, sgsmodel = 1, ptype = 0, radopt = 0;
+  int apmasscon = 1, irdamp = 0, icor = 0, lspgrad = 0, bbc = 1, tbc = 1;
+  int advwenos = 2, advwenov = 2;
+  Real fcor = 0, kdiv = 0, alph = 0, rdalpha = 0, zd = 0, umove = 0, vmove = 0;
+
+  bool use_tke() const { return cm1setup == 1 && sgsmodel == 1; }
+  bool dolsw = false;       // large-scale subsidence (param.F, by testcase)
+
+  // water species (param.F): q(:,:,:,n), n = 1..numq; liquid nql1..nql2, ice nqs1..nqs2
+  int numq = 1, nqv = 1, nqc = 0, nql1 = 0, nql2 = -1, nqs1 = 0, nqs2 = -1;
+  std::vector<std::string> qname;   // qname[n-1]
+  std::vector<Real> qmag;           // likely largest value, scales the WENO epsilon
+
+  static Config from_namelist(const Namelist& nl);
+};
+
+// Index bounds, named as in CM1's `input` module. Arrays are allocated as in
+// cm1.F, e.g. ua(ib:ie+1,jb:je,kb:ke), wa(ib:ie,jb:je,kb:ke+1).
+struct Bounds {
+  int ni = 0, nj = 0, nk = 0;
+  int ngxy = 3, ngz = 1;
+  int ib = 0, ie = 0, jb = 0, je = 0, kb = 0, ke = 0;
+  static Bounds make(const Decomp& d, int nz);
+};
+
+} // namespace cm1k
+
+#endif

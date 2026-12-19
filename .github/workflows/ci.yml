@@ -36,4 +36,6 @@ jobs:
       - name: Build
         run: cmake --build build -j 4
       - name: Test
+        env:   # tests use up to 4 ranks; the runner has fewer slots
+          OMPI_MCA_rmaps_base_oversubscribe: "1"
         run: cd build && ctest --output-on-failure

@@ -15,6 +15,11 @@ using Real = double;
 using Real = float;
 #endif
 
+// Real literals at working precision, e.g. 0.6_r: Fortran's `0.6` is a
+// default real, so a plain C++ double literal would promote a single-precision
+// expression to double and change its round-off.
+consteval Real operator""_r(long double v) { return Real(v); }
+
 // Domain sums that CM1 does in double even in a single-precision build
 // (e.g. the dry-mass correction, apmasscon = 1) use this type.
 using SumReal = double;
