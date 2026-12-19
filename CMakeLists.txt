@@ -20,6 +20,7 @@ option(CM1K_ENABLE_TESTS      "Build cm1k tests" ON)
 option(CM1K_DOUBLE_PRECISION  "Real = double (ON) or float (OFF). Production CM1 runs in single precision." ON)
 option(CM1K_ENABLE_MPI        "Domain decomposition with MPI" ON)
 option(CM1K_GPU_AWARE_MPI     "Pass device buffers to MPI (needs a GPU-aware MPI)" OFF)
+option(CM1K_ENABLE_PNETCDF     "Restart files, through PnetCDF (needs CM1K_ENABLE_MPI; set PNETCDF_DIR if it is not found)" OFF)
 option(CM1K_DEVICE_FMA        "Let nvcc fuse multiply-adds in device code (faster, but no longer comparable bit for bit)" OFF)
 set(CM1K_REF_DIR "" CACHE PATH "Directory with Fortran reference dumps (cm1dump format)")
 
@@ -52,7 +53,7 @@ set(EKAT_DISABLE_TPL_WARNINGS ON CACHE BOOL "")
 set(EKAT_MPI_NP_FLAG "-n" CACHE STRING "mpirun flag for the number of ranks")
 set(EKAT_MPI_EXTRA_ARGS "" CACHE STRING "other mpirun options")
 add_subdirectory(externals/ekat ${CMAKE_BINARY_DIR}/externals/ekat)
-list(APPEND CMAKE_MODULE_PATH ${EKAT_CMAKE_PATH})
+list(APPEND CMAKE_MODULE_PATH ${EKAT_CMAKE_PATH} ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 
 add_subdirectory(src)
 

@@ -3,14 +3,18 @@
 
 #include "driver/cm1k_process.hpp"
 #include "dynamics/cm1k_dyncore.hpp"
+#include "io/cm1k_restart.hpp"
 #include "share/cm1k_dump_io.hpp"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace cm1k {
+
+struct RestartReader;
 
 // Owns the state and runs the time loop.
 class Model {
@@ -38,6 +42,18 @@ public:
   // in that every rank writes.
   void write_dump(const std::string& root) const;
   std::string dump_dir(const std::string& root, int nstep, const std::string& stage = "") const;
+
+  // Restart file (io/cm1k_restart.hpp), for production: one file, readable on
+  // any number of ranks, continues with the same bits. Collective. Writing
+  // goes to <path>.tmp first, so a file called <path> is complete. Add all
+  // processes before reading. Both throw on any error, and reading throws if
+  // the file does not match this run's grid, precision or set of fields.
+  RestartStats write_restart(const std::string& path, const IoHints& hints = {});
+  RestartStats load_restart(const std::string& path, const IoHints& hints = {});
+  // Checksum of every array that write_restart stores, by name. Collective.
+  std::map<std::string, std::uint64_t> restart_checksums();
+  // true while load_restart initializes the processes
+  bool restoring() const { return m_reader != nullptr; }
 
   // Processes run in the order they are added. One added after start() is
   // initialized at once.
@@ -73,6 +89,8 @@ public:
 
 private:
   void register_fields();
+  void initialize_process(std::size_t n);
+  void restore_process(Process& p);
   void load_column(const DumpReader& r, const std::string& name, const FArray1& a) const;
 
   Config m_c;
@@ -85,6 +103,9 @@ private:
   FieldRegistry m_fields;
   std::unique_ptr<Dyncore> m_dyn;
   std::vector<std::unique_ptr<Process>> m_proc;
+  std::vector<std::vector<std::string>> m_owned;   // 2-d and 3-d fields that each process registered
+  std::shared_ptr<RestartReader> m_reader;         // only inside load_restart
+  bool m_from_restart = false;
   int m_nstep = 0, m_nsound = 0;
   double m_mtime = 0;
   bool m_started = false, m_complete = false;

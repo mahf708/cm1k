@@ -40,6 +40,15 @@ void MorrisonProcess::initialize(Model& m) {
   }
 }
 
+// prate and the effective radii are set anew in every step, but output and
+// radiation may read them before that.
+void MorrisonProcess::restart_fields(RestartFields& r) {
+  r.carry("rain");
+  r.carry("prate");
+  for (const auto* a : {&m_out.effc, &m_out.effi, &m_out.effs, &m_out.effr, &m_out.effg, &m_out.effis})
+    if (a->is_allocated()) r.carry(a->label());
+}
+
 void MorrisonProcess::adjust(Model& m) {
   const auto& s = m.state();
   m_scheme->driver(m.dt(), m.grid().pi0, m.grid().th0, m_dzq, s.rho, s.prs, s.pp3d, s.th3d, s.q3d, m_out);

@@ -8,11 +8,15 @@
 //     --dump             write the full state every tapfrq seconds and at the
 //                        end (DIR/dump, cm1dump format, one tree per rank)
 //     --restart DIR N    start from step N of such a dump instead of t = 0
+//     --restart-file F   continue from restart file F, on any number of ranks
+//     --io-hint K=V      MPI-IO or PnetCDF hint for restart files (repeatable)
 //     --checksum         print the state checksum with every statistics line
 //
 // Output, with the namelist's intervals:
 //   DIR/stats.txt               every statfrq s: extremes, Courant number, mass
 //   DIR/profiles_NNNNNN.txt     every diagfrq s: horizontal means and variances
+//   DIR/restart_NNNNNNNN.nc     every rstfrq s and at the end if rstfrq > 0
+//                               (needs a build with CM1K_ENABLE_PNETCDF)
 //   DIR/dump/...                with --dump
 // Both text files start with a header line that names the columns.
 
@@ -79,7 +83,8 @@ void check_courant(const Model& m, double c) {
 }
 
 int run(int argc, char** argv) {
-  std::string nml, out = "output", restart;
+  std::string nml, out = "output", restart, restart_file;
+  IoHints hints;
   std::vector<std::pair<std::string, std::string>> sets;
   int last_step = -1, restart_step = 0;
   bool dump = false, sums = false;
@@ -94,6 +99,13 @@ int run(int argc, char** argv) {
     else if (a == "--dump") dump = true;
     else if (a == "--checksum") sums = true;
     else if (a == "--restart") { restart = next(); restart_step = std::stoi(next()); }
+    else if (a == "--restart-file") restart_file = next();
+    else if (a == "--io-hint") {
+      const std::string kv = next();
+      const auto eq = kv.find('=');
+      if (eq == std::string::npos) throw std::runtime_error("cm1k_run: --io-hint needs name=value");
+      hints[kv.substr(0, eq)] = kv.substr(eq + 1);
+    }
     else if (a == "--set") {
       const std::string kv = next();
       const auto eq = kv.find('=');
@@ -102,7 +114,10 @@ int run(int argc, char** argv) {
     } else if (a.rfind("--", 0) == 0 || !nml.empty()) throw std::runtime_error("cm1k_run: unknown argument " + a);
     else nml = a;
   }
-  if (nml.empty()) throw std::runtime_error("usage: cm1k_run <namelist.input> [--out DIR] [--set name=value] [--steps N] [--dump] [--restart DIR N] [--checksum]");
+  if (nml.empty()) throw std::runtime_error("usage: cm1k_run <namelist.input> [--out DIR] [--set name=value] [--steps N] [--dump] [--restart DIR N | --restart-file F] [--io-hint K=V] [--checksum]");
+
+  if (!restart.empty() && !restart_file.empty()) throw std::runtime_error("cm1k_run: --restart and --restart-file exclude each other");
+  const bool cold = restart.empty() && restart_file.empty();
 
   Namelist nl = Namelist::from_file(nml);
   for (const auto& [k, v] : sets) {
@@ -126,7 +141,12 @@ int run(int argc, char** argv) {
   Model m(cfg, d);
   m.add_default_processes();
   m.require_complete();   // before the work of building a state that cannot be run
-  if (restart.empty()) initialize_case(m, InitConfig::from_namelist(nl, cfg));
+  auto report = [&](const char* what, const std::string& path, const RestartStats& s) {
+    if (root) std::printf("%s %s: %.3f GB in %.2f s (%.2f GB/s), %.2f s in the I/O library (%.2f GB/s)\n", what, path.c_str(), s.bytes*1e-9, s.seconds,
+                          s.bytes*1e-9/s.seconds, s.io_seconds, s.bytes*1e-9/s.io_seconds);
+  };
+  if (cold) initialize_case(m, InitConfig::from_namelist(nl, cfg));
+  else if (!restart_file.empty()) report("read", restart_file, m.load_restart(restart_file, hints));
   else m.load_dump(restart, restart_step);
   Kokkos::fence();
   if (root) std::printf("initial state in %.2f s; dry mass %.17g kg/m2 x points; %d acoustic steps\n", clock.seconds(), m.dyn().mass1(), m.nsound());
@@ -134,8 +154,14 @@ int run(int argc, char** argv) {
   const double dt = m.dt(), run_time = nl.getr("run_time", -999.0_r);
   const double timax = run_time > 0 ? m.mtime() + run_time : double(nl.getr("timax"));
   Clock stat(nl.getr("statfrq", 0.0_r), m.mtime(), dt), diag(nl.getr("diagfrq", 0.0_r), m.mtime(), dt), tape(nl.getr("tapfrq", 0.0_r), m.mtime(), dt);
+  double rstfrq = nl.getr("rstfrq", 0.0_r);
+  if (rstfrq > 0 && !restart_files_available()) {
+    if (root) std::printf("cm1k_run: WARNING: rstfrq = %g, but this build cannot write restart files (CM1K_ENABLE_PNETCDF)\n", rstfrq);
+    rstfrq = 0;
+  }
+  Clock rst(rstfrq, m.mtime(), dt);
 
-  if (root && (restart.empty() || !std::filesystem::exists(out + "/stats.txt"))) {
+  if (root && (cold || !std::filesystem::exists(out + "/stats.txt"))) {
     File f(out + "/stats.txt", "w");
     std::fprintf(f.f, "# step time umax umin vmax vmin wmax wmin thpmax thpmin ppimax ppimin qvmax qvmin cflmax dry_mass_error\n");
   }
@@ -164,9 +190,17 @@ int run(int argc, char** argv) {
     check_courant(m, s.cflmax);
   };
 
+  int last_restart = m.nstep();
+  auto write_restart = [&] {
+    char name[64];
+    std::snprintf(name, sizeof name, "/restart_%08d.nc", m.nstep());
+    const auto s = m.write_restart(out + name, hints);
+    report("wrote", out + name, s);
+    last_restart = m.nstep();
+  };
   int last_dump = restart.empty() ? -1 : restart_step;
   auto write_dump = [&] { m.write_dump(out + "/dump"); last_dump = m.nstep(); };
-  if (restart.empty()) {
+  if (cold) {
     statistics();
     if (nl.getr("diagfrq", 0.0_r) > 0) write_profiles(m, out);
     if (dump) write_dump();
@@ -180,14 +214,16 @@ int run(int argc, char** argv) {
     step_seconds += t.seconds();
     ++steps;
     fresh = false;
-    const bool do_dump = dump && tape.due(m.mtime());
+    const bool do_dump = dump && tape.due(m.mtime()), do_restart = rst.due(m.mtime());
     if (stat.due(m.mtime())) { statistics(); fresh = true; }
-    else if (do_dump || m.nstep() % 10 == 0) check_courant(m, m.dyn().courant(m.dt()));
+    else if (do_dump || do_restart || m.nstep() % 10 == 0) check_courant(m, m.dyn().courant(m.dt()));
     if (diag.due(m.mtime())) write_profiles(m, out);
     if (do_dump) write_dump();
+    if (do_restart) write_restart();
   }
   if (!fresh) statistics();
   if (dump && last_dump != m.nstep()) write_dump();
+  if (rstfrq > 0 && last_restart != m.nstep()) write_restart();
   if (root)
     std::printf("cm1k: finished at step %d, %.2f s; %lld steps in %.2f s (%.4f s/step, %.3e point-steps/s), %.2f s in all\n", m.nstep(), m.mtime(),
                 total_steps, total, total_steps ? total / double(total_steps) : 0.0,

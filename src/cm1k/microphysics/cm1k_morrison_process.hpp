@@ -18,6 +18,7 @@ public:
   std::string role() const override { return "microphysics"; }
   void initialize(Model& m) override;
   void adjust(Model& m) override;
+  void restart_fields(RestartFields& r) override;
 
   const morrison::Output& output() const { return m_out; }
 

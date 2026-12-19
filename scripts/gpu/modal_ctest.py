@@ -38,7 +38,7 @@ CUDA_IMAGE = os.environ.get("CM1K_CUDA_IMAGE", "nvidia/cuda:12.6.3-devel-ubuntu2
 
 image = (
     modal.Image.from_registry(CUDA_IMAGE, add_python="3.12")
-    .apt_install("libopenmpi-dev", "openmpi-bin", "libgomp1")
+    .apt_install("libopenmpi-dev", "openmpi-bin", "libpnetcdf-dev", "libgomp1")
     .pip_install("cmake")  # for ctest
     .add_local_dir(
         WS,

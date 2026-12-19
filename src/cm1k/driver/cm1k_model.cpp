@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <set>
 #include <stdexcept>
 
 namespace cm1k {
@@ -158,12 +159,25 @@ void Model::start(int nstep, double mtime, double mass1) {
   m_nstep = nstep;
   m_mtime = mtime;
   m_started = true;
-  for (auto& p : m_proc) p->initialize(*this);
+  m_from_restart = false;
+  for (std::size_t n = 0; n < m_proc.size(); ++n) initialize_process(n);
+}
+
+void Model::initialize_process(std::size_t n) {
+  std::set<std::string> before;
+  for (const auto& [name, a] : m_fields.f2) before.insert(name);
+  for (const auto& [name, a] : m_fields.f3) before.insert(name);
+  m_proc[n]->initialize(*this);
+  for (const auto& [name, a] : m_fields.f2) if (!before.count(name)) m_owned[n].push_back(name);
+  for (const auto& [name, a] : m_fields.f3) if (!before.count(name)) m_owned[n].push_back(name);
+  if (m_reader) restore_process(*m_proc[n]);
 }
 
 void Model::add(std::unique_ptr<Process> p) {
-  if (m_started) p->initialize(*this);
+  if (m_from_restart) throw std::runtime_error("cm1k: add process '" + p->name() + "' before load_restart()");
   m_proc.push_back(std::move(p));
+  m_owned.emplace_back();
+  if (m_started) initialize_process(m_proc.size() - 1);
   m_complete = false;
 }
 

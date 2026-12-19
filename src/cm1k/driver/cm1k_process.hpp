@@ -6,6 +6,7 @@
 namespace cm1k {
 
 class Model;
+class RestartFields;
 
 // A component that plugs into the time step (sub-grid turbulence, surface
 // fluxes, microphysics, radiation, forcing, diagnostics). The model calls the
@@ -27,6 +28,11 @@ class Model;
 // the same inputs, so that the two copies stay identical.
 //
 // initialize runs once after the state has been set, before the first step.
+//
+// restart_fields declares what the process keeps from step to step (see
+// io/cm1k_restart.hpp). On a restart the model calls initialize, which must
+// allocate and register the fields, and then fills those declared as carried.
+// Model::restoring() is true meanwhile: do not advance or reset them there.
 class Process {
 public:
   virtual ~Process() = default;
@@ -37,6 +43,7 @@ public:
   virtual void add_tendencies(Model&) {}
   virtual void adjust(Model&) {}
   virtual void diagnose(Model&) {}
+  virtual void restart_fields(RestartFields&) {}
 };
 
 } // namespace cm1k
