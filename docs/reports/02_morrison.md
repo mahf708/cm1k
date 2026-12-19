@@ -69,6 +69,16 @@ scheme needs about 50 work reals per point, so columns are processed in blocks
 with at most 1.5 GB of work space. 131,072 columns at once (2.7 GB) is 7%
 faster on RICO; 32,768 is 26% slower. Results do not depend on the block size.
 
+Tall columns cost more per point, because fewer of them fit in the work space
+(measured, 448 x 448 x 500 synthetic ice columns, single): 108 million points/s
+with the default 1.5 GB and 141 million with 5.9 GB.
+
+A block of 114,688 such columns crashed with an illegal memory access. Its work
+array has 2.9e9 elements. The likely cause is the 32-bit index of Kokkos device
+views; this was not confirmed with a separate test. The block is now limited to
+2^31 elements. The same limit would apply to any array of the model, for example
+`q3d` with 10 species above 2.1e8 points per GPU.
+
 ## Not ported
 
 `do_subcloud_homog`, `efall = 1` (both stop the run with an error), radar
@@ -76,10 +86,23 @@ reflectivity, fall-speed output (`output_fallvel`), the budget diagnostics, and
 the second rain total of a moving grid. None changes the state in the BOMEX,
 RICO, SS11 and LBA set-ups. Restarting the rain total waits for restart I/O.
 
+## Notes on the Fortran
+
+- The removal of small water amounts (`pdefqtest`) rescales a column with
+  `rho*q`, without the layer depth. On a stretched grid this does not conserve
+  the column's water exactly. The port does the same.
+- In the melting layer, the limiter of rain divides by `-PRE`, which can be zero.
+  No test reached this; the port keeps it (found by agy, not confirmed).
+
+## Open problems and follow-ups
+
+- A reference run with deep convection, for ice in a real state.
+- Less work space and skipping clear columns, for tall domains.
+
 ## Where the files are
 
 `W = /pscratch/sd/m/mahf708/cm1port`, all under `W/micro`: builds
 (`mkcpu.sh`, `mkgpu.sh`), synthetic cases `synth_{sp,dp}`, logs `log2_*`,
 reviews `t/codex.out`, `t/agy3.out`. Fortran dumps: `W/runs/routine`. CPU task
 `80-micro-validate-b.sh` (job 63493515); GPU pool tasks `75-cm1k-morrison-a` to
-`-d`.
+`-e`.

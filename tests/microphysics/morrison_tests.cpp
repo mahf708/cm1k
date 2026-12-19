@@ -107,7 +107,8 @@ TEST_CASE("Options that are not ported throw", "[morrison]") {
 namespace {
 Namelist moist_case() {
   Namelist nl = testing::dry_case(12, 8, 40);
-  for (const auto& [k, v] : {std::pair{"ptype", "5"}, {"ihail", "0"}, {"ndcnst", "100.0"}, {"efall", "0"}, {"dz", "200.0"}}) nl.set(k, v);
+  const std::pair<const char*, const char*> set[] = {{"ptype", "5"}, {"ihail", "0"}, {"ndcnst", "100.0"}, {"efall", "0"}, {"dz", "200.0"}};
+  for (const auto& [k, v] : set) nl.set(k, v);
   return nl;
 }
 } // namespace

@@ -111,8 +111,9 @@ struct MorrisonCase {
     const auto qh = q.to_host();
     for (int n = 0; n < 10; ++n)
       add(qn[n], nk, [&](int i, int j, int k) { return qh(i, j, k, n + 1); }, ref.read<3>(qn[n]), in.read<3>(qn[n]));
-    for (const auto& [a, name] : {std::pair{out.rain, "rainnc"}, {out.prate, "prate"}}) {
-      const auto h = a.to_host(), r = ref.read<2>(name), r0 = in.read<2>(name);
+    const std::pair<FArray2, const char*> surface[] = {{out.rain, "rainnc"}, {out.prate, "prate"}};
+    for (const auto& [a, name] : surface) {
+      const FArray<2, HostSpace> h = a.to_host(), r = ref.read<2>(name), r0 = in.read<2>(name);
       add(name, 1, [&](int i, int j, int) { return h(i, j); }, [&](int i, int j, int) { return r(i, j); },
           [&](int i, int j, int) { return r0(i, j); });
     }
