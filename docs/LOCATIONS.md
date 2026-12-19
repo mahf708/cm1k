@@ -2,26 +2,33 @@
 
 Everything below is on NERSC Perlmutter, user `mahf708`, project `m5451`
 (the ALCC allocation). Scratch (`/pscratch`) is purged after a period of
-inactivity; anything that must survive is copied to CFS or `$HOME`.
+inactivity; anything that must survive is copied to CFS.
 
-Access for Maria (`mchinita`): Naser's scratch is readable by all NERSC users.
-The "Maria can read" column is filled in from permission checks; "to check"
-means not verified yet.
+Access for Maria (`mchinita`), checked 19 Dec 2026 from the permission bits
+(not by logging in as her): everything below is readable by any NERSC user
+except Naser's home. She is not in group m5451, so she cannot list
+`/global/cfs/cdirs/m5451` itself, but the full paths below open. Note that the
+scratch copies include the code of the private cm1-ucla repo.
 
-| Path | What it holds | Kept? | Maria can read |
+Scratch is purged: for anything lasting, use the CFS paths.
+
+W = `/pscratch/sd/m/mahf708/cm1port` (scratch), C = `/global/cfs/cdirs/m5451/mahf708/cm1port` (CFS, kept).
+
+| Path | What it holds | Size (19 Dec) | Maria can read |
 |---|---|---|---|
-| `/pscratch/sd/m/mahf708/cm1port/` | Root of all port work on scratch | purgeable | to check |
-| `.../cm1port/WORKLOG.md` | Command-level work log of every session on Perlmutter | mirrored to `~/cm1port-logs/` | to check |
-| `.../cm1port/env_cpu.sh` | Modules for the GNU CPU builds | | to check |
-| `.../cm1port/build/sp/run/cm1.exe`, `build/dp/run/cm1.exe` | Fortran oracle, single and double precision (unmodified source) | | to check |
-| `.../cm1port/cm1-ucla-dump/` | Copy of cm1-ucla with the full-precision state dump (`cm1dump.F`), not committed | patch in `logs/cm1dump.patch` | to check |
-| `.../cm1port/logs/` | Build logs, Makefile diffs, `cm1dump.patch` | mirrored to `~/cm1port-logs/` | to check |
-| `.../cm1port/runs/bomex_smoke/` | 10-minute BOMEX smoke runs (SP/DP, 1 and 16 ranks) | | to check |
-| `.../cm1port/runs/bomex_dump/`, `runs/rico_dump/` | Reference dumps, steps 0, 1, 10, 100 (no clouds yet) | copied to CFS | to check |
-| `.../cm1port/tools/cmpdump.py` | Compares two dumps array by array | mirrored to `~/cm1port-logs/` | to check |
-| `.../cm1port/pool-cpu/` | CPU task pool (protocol in its `OPERATING.md`); Slurm job 63493515, 24 nodes, 48 h | | to check |
-| `/global/cfs/cdirs/m5451/mahf708/cm1port/reference/` | Safe copies of the reference dumps (tar + checksums), about 10 GB per case | yes | to check |
-| `/global/homes/m/mahf708/cm1port-logs/` | Copies of the work log, patches, Makefile diffs and tools | yes | to check |
+| `W/WORKLOG.md` | Command-level work log of every session on Perlmutter. Start here. | 12 KB | yes |
+| `W/logs/` | Build logs, Makefile diffs, `cm1dump.patch`, comparisons, codex and agy reviews | 620 KB | yes |
+| `W/runs/` | BOMEX and RICO runs and reference dumps (`bomex_smoke`, `bomex_dump`, `rico_dump`, cloudy windows to come) | 20 GB | yes |
+| `W/build/` | Oracle builds; `build/sp/run/cm1.exe` and `build/dp/run/cm1.exe` | 1.1 GB | yes |
+| `W/tools/` | Build and comparison scripts (`cmpdump.py`) | 80 KB | yes |
+| `W/env_cpu.sh` | Modules for the GNU CPU builds | small | yes |
+| `W/pool-cpu/` | CPU task pool; protocol in its `OPERATING.md`; Slurm job 63493515 (24 nodes, 48 h, m5451) | 164 KB | yes |
+| `W/cm1-ucla/` | Unmodified clone of cm1-ucla (78c10fc) | 162 MB | yes |
+| `W/cm1-ucla-dump/` | cm1-ucla copy with the full-precision state dump (`cm1dump.F`), not committed | 113 MB | yes |
+| `W/cm1-old/` | Clone of mahf708/CM1 (earlier exploratory port), all branches | 55 MB | yes |
+| `C/reference/` | Reference dump archives (tar + checksums): `bomex_dump`, `rico_dump` | 19 GB | yes, by full path |
+| `C/logs/` | Kept copy of the work log, patches and tools | 243 KB | yes, by full path |
+| `/global/homes/m/mahf708/cm1port-logs/` | Same copy in Naser's home | 243 KB | no (home is private) |
 
 ## Fortran oracle build (summary)
 
