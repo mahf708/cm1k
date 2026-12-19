@@ -1,0 +1,191 @@
+#include <catch2/catch.hpp>
+
+#include "cm1k_testing.hpp"
+#include "driver/cm1k_model.hpp"
+#include "microphysics/cm1k_morrison_impl.hpp"
+#include "microphysics/cm1k_morrison_process.hpp"
+#include "morrison_replay.hpp"
+#include "share/cm1k_libm.hpp"
+
+#include <cmath>
+#include <limits>
+
+using namespace cm1k;
+using namespace cm1k::morrison;
+
+namespace {
+// Twelve columns with liquid, ice, snow, graupel and rain in each case; the
+// expected values are the Fortran's (tools/make_morrison_inputs.py, replayed
+// with oracle/replay/replay_morrison.F).
+std::string golden(const std::string& name) {
+  return std::string(CM1K_MORRISON_DATA_DIR) + "/" + name + (sizeof(Real) == 4 ? "_sp" : "_dp");
+}
+template <typename F> FArray1 eval(int n, F f) {
+  FArray1 a("a", {1}, {n});
+  Kokkos::parallel_for(n, KOKKOS_LAMBDA(int i) { a(i + 1) = f(i); });
+  return a;
+}
+struct Exp { KOKKOS_INLINE_FUNCTION static Real x(int i) { return -80.0_r + Real(i) * 1.6e-3_r; }
+             KOKKOS_INLINE_FUNCTION Real operator()(int i) const { return libm::exp(x(i)); } };
+struct Log { KOKKOS_INLINE_FUNCTION static Real x(int i) { return 1.0e-20_r * Real(i + 1) * Real(i + 1) * Real(i + 1) * Real(i + 1) * Real(i + 1); }
+             KOKKOS_INLINE_FUNCTION Real operator()(int i) const { return libm::log(x(i)); } };
+struct Pow { KOKKOS_INLINE_FUNCTION static Real x(int i) { return 1.0e-8_r * Real(i + 1) * Real(i + 1); }
+             KOKKOS_INLINE_FUNCTION static Real y(int i) { return -1.5_r + Real(i % 31) * 0.1_r; }
+             KOKKOS_INLINE_FUNCTION Real operator()(int i) const { return libm::pow(x(i), y(i)); } };
+} // namespace
+
+TEST_CASE("libm: same bits on the host and the device, within one ulp of the C library", "[math]") {
+  const int n = 100000;
+  const auto e = eval(n, Exp{}).to_host(), l = eval(n, Log{}).to_host(), p = eval(n, Pow{}).to_host();
+  const double ulp = 1.01 * std::numeric_limits<Real>::epsilon();
+  int bad = 0, bits = 0;
+  for (int i = 0; i < n; ++i) {
+    const Real re = std::exp(Exp::x(i)), rl = std::log(Log::x(i)), rp = std::pow(Pow::x(i), Pow::y(i));
+    bad += !(std::fabs(e(i + 1) - re) <= ulp * re);
+    bad += !(std::fabs(l(i + 1) - rl) <= ulp * std::fabs(rl));
+    bad += !(std::fabs(p(i + 1) - rp) <= ulp * rp);
+    bits += (e(i + 1) != Exp{}(i)) + (l(i + 1) != Log{}(i)) + (p(i + 1) != Pow{}(i));
+  }
+  REQUIRE(bad == 0);
+  if (sizeof(Real) == 4) REQUIRE(bits == 0);
+  REQUIRE(libm::exp(-200.0f) == 0.0f);
+  REQUIRE(std::isinf(libm::exp(100.0f)));
+  REQUIRE(std::isnan(libm::log(-1.0f)));
+  REQUIRE(libm::pow(0.0f, 0.5f) == 0.0f);
+  REQUIRE(libm::pow(1.0e-30f, 2.0f) == 0.0f);
+}
+
+TEST_CASE("The scheme reproduces the Fortran on ice-bearing columns", "[morrison]") {
+  for (const std::string name : {"graupel_sb", "eqtset1"}) {
+    testing::MorrisonCase c(golden(name));
+    c.run();
+    const auto diffs = c.compare();
+    REQUIRE(diffs.size() == (c.opt.radopt == 1 ? 24 : 21));
+    for (const auto& d : diffs) {
+      INFO(name << " " << d.name << ": " << d.ndiff << " of " << d.n << " differ, max " << d.max_abs << " of " << d.max_ref);
+      if (sizeof(Real) == 4) REQUIRE(d.ndiff == 0);
+      else REQUIRE(d.rel() <= 1.0e-9);   // the device's exp, log and pow differ in the last bit
+    }
+  }
+}
+
+TEST_CASE("Results do not depend on the block size", "[morrison]") {
+  testing::MorrisonCase a(golden("graupel_sb")), b(golden("graupel_sb"));
+  const Morrison ma(a.opt, a.ni, a.nj, a.nk, a.ni * a.nj), mb(b.opt, b.ni, b.nj, b.nk, 1);
+  REQUIRE(ma.work_bytes() == a.nj * mb.work_bytes());
+  REQUIRE(a.nj > 1);
+  ma.mp_graupel(a.dt, a.dzq, a.rho, a.prs, a.t, a.q, a.out);
+  mb.mp_graupel(b.dt, b.dzq, b.rho, b.prs, b.t, b.q, b.out);
+  const auto qa = a.q.to_host(), qb = b.q.to_host();
+  int diff = 0;
+  for (int n = 1; n <= numq; ++n)
+    for (int k = 1; k <= a.nk; ++k)
+      for (int j = 1; j <= a.nj; ++j)
+        for (int i = 1; i <= a.ni; ++i) diff += qa(i, j, k, n) != qb(i, j, k, n);
+  REQUIRE(diff == 0);
+}
+
+TEST_CASE("gamma function", "[morrison]") {
+  const double tol = sizeof(Real) == 4 ? 5.0e-6 : 1.0e-9;
+  for (const Real x : {0.5_r, 1.0_r, 1.8_r, 2.5_r, 4.0_r, 6.3_r, 11.0_r, 14.5_r})
+    REQUIRE(morrison::impl::gamma(x) == Approx(std::tgamma(double(x))).epsilon(tol));
+}
+
+TEST_CASE("Options that are not ported throw", "[morrison]") {
+  REQUIRE_NOTHROW(Options{}.check());
+  Options o;
+  o.ihail = 2; REQUIRE_THROWS(o.check());
+  o = {}; o.irain = 2; REQUIRE_THROWS(o.check());
+  o = {}; o.ndcnst = 0; REQUIRE_THROWS(o.check());
+  o = {}; o.eqtset = 3; REQUIRE_THROWS(o.check());
+  // optional outputs come in groups
+  testing::MorrisonCase c(golden("eqtset1"));
+  c.out.vtr = FArray3();
+  REQUIRE_THROWS(c.run());
+}
+
+namespace {
+Namelist moist_case() {
+  Namelist nl = testing::dry_case(12, 8, 40);
+  for (const auto& [k, v] : {std::pair{"ptype", "5"}, {"ihail", "0"}, {"ndcnst", "100.0"}, {"efall", "0"}, {"dz", "200.0"}}) nl.set(k, v);
+  return nl;
+}
+} // namespace
+
+TEST_CASE("The namelist selects the scheme", "[morrison]") {
+  Namelist nl = moist_case();
+  REQUIRE(Config::from_namelist(nl).irain == 0);
+  nl.set("irain", "1");
+  REQUIRE(Config::from_namelist(nl).irain == 1);
+  nl.set("efall", "1");
+  REQUIRE_THROWS(Config::from_namelist(nl));
+  nl.set("efall", "0");
+  nl.set("do_subcloud_homog", ".true.");
+  REQUIRE_THROWS(Config::from_namelist(nl));
+}
+
+TEST_CASE("The process condenses, rains and conserves water and the equation of state", "[morrison]") {
+  const Config cfg = Config::from_namelist(moist_case());
+  Model m(cfg, testing::decomp(cfg.nx, cfg.ny));
+  const auto& g = m.grid();
+  const auto& s = m.state();
+  const auto& b = g.b;
+  const int nk = b.nk;
+  const Real rd = 287.04_r, rv = 461.5_r, cp = 1005.7_r, dz = g.dz;
+  const auto pi0 = g.pi0, th0 = g.th0, rmh = g.rmh;
+  const auto th3d = s.th3d, pp3d = s.pp3d, rho = s.rho, prs = s.prs;
+  const auto q3d = s.q3d;
+  Kokkos::parallel_for(Kokkos::RangePolicy<ExeSpace>(b.kb, b.ke + 1), KOKKOS_LAMBDA(int k) {
+    rmh(k) = 1.0_r;
+    th0(k) = 300.0_r;
+    pi0(k) = 1.0_r - 9.81_r * (Real(k) - 0.5_r) * dz / (cp * 300.0_r);
+  });
+  // 8 km deep, every other column 2% supersaturated, rain in the lowest 4 km
+  Kokkos::parallel_for(box3(1, b.ni, 1, b.nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+    const Real z = (Real(k) - 0.5_r) * dz, t = 300.0_r - 0.0065_r * z;
+    const Real p = 1.0e5_r * Kokkos::pow(pi0(k), cp / rd);
+    const Real es = 611.2_r * Kokkos::exp(17.67_r * (t - 273.15_r) / (t - 29.65_r));
+    const Real qv = ((i + j) % 2 ? 0.7_r : 1.02_r) * rd / rv * es / (p - es);
+    for (int n = 1; n <= numq; ++n) q3d(i, j, k, n) = 0.0_r;
+    q3d(i, j, k, nqv) = qv;
+    if (z < 4000.0_r) { q3d(i, j, k, nqr) = 2.0e-3_r; q3d(i, j, k, nncr) = 5.0e3_r; }
+    prs(i, j, k) = p;
+    rho(i, j, k) = p / ((rd + rv * qv) * t);
+    th3d(i, j, k) = t / pi0(k) - th0(k);
+    pp3d(i, j, k) = 0.0_r;
+  });
+  auto water = [&](int i, int j) {            // kg/m2
+    const auto q = s.q3d.to_host();
+    const auto r = s.rho.to_host();
+    double sum = 0;
+    for (int k = 1; k <= nk; ++k)
+      for (int n = nqv; n <= nqg; ++n) sum += double(r(i, j, k)) * double(q(i, j, k, n)) * double(dz);
+    return sum;
+  };
+  std::vector<double> before;
+  for (int i = 1; i <= b.ni; ++i) before.push_back(water(i, 1));
+  MorrisonProcess p;
+  REQUIRE(p.role() == "microphysics");
+  p.initialize(m);
+  p.adjust(m);
+  const auto rain = m.fields().f2.at("rain").to_host(), prate = m.fields().f2.at("prate").to_host();
+  const auto q = s.q3d.to_host();
+  const auto hp = s.prs.to_host(), hr = s.rho.to_host(), hth = s.th3d.to_host(), hpp = s.pp3d.to_host();
+  const auto hp0 = g.pi0.to_host(), hth0 = g.th0.to_host();
+  const double tol = sizeof(Real) == 4 ? 3.0e-6 : 1.0e-13;
+  const double eps = 30 * std::numeric_limits<Real>::epsilon();
+  double qcmax = 0;
+  for (int i = 1; i <= b.ni; ++i) {
+    const double fallen = double(prate(i, 1)) * m.dt();
+    REQUIRE(fallen > 1.0e-3);
+    REQUIRE(rain(i, 1) == Approx(0.1 * fallen));
+    REQUIRE(std::fabs(before[i - 1] - water(i, 1) - fallen) <= tol * before[i - 1]);
+    for (int k = 1; k <= nk; ++k) {
+      qcmax = std::max(qcmax, double(q(i, 1, k, nqc)));
+      for (int n = 1; n <= numq; ++n) REQUIRE(q(i, 1, k, n) >= 0);
+      const double t = (double(hth(i, 1, k)) + hth0(k)) * (double(hp0(k)) + hpp(i, 1, k));
+      REQUIRE(hp(i, 1, k) == Approx(hr(i, 1, k) * (rd + double(rv) * q(i, 1, k, nqv)) * t).epsilon(eps));
+    }
+  }
+  REQUIRE(qcmax > 1.0e-5);
+}

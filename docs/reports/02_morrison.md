@@ -1,0 +1,85 @@
+# Morrison microphysics against the Fortran (19 Dec 2026)
+
+## What was tested
+
+The C++ port of cm1-ucla's Morrison two-moment scheme (`morrison.F`:
+`GRAUPEL_INIT`, `MP_GRAUPEL`, `M2005MICRO_GRAUPEL`, `satadj2`, and the
+`ptype = 5` branch of `mp_driver.F`) against cm1-ucla `78c10fc` built with GNU
+14.3, `-ffp-contract=off`. Warm rain and ice, graupel or hail, both warm-rain
+options (`irain` 0 Khairoutdinov-Kogan, 1 Seifert-Beheng), both equation sets.
+
+Two kinds of test, both one call from the Fortran's own input:
+
+- **Scheme alone** (`MP_GRAUPEL`; program `morrison_check`): temperature, 10
+  species, surface rain and rate, and where dumped the fall speeds and effective
+  radii.
+- **Whole microphysics step** (`mp_driver`, as a process of the model; program
+  `cm1k_validate stages`): also the removal of small water amounts and the
+  update of theta and pressure.
+
+| Data | Columns | Content |
+|---|---|---|
+| RICO, steps 2881, 2890, 2930, 2980 (4 h) | 128 x 128 x 100 | clouds and rain from the full Fortran run |
+| BOMEX, steps 1201, 1210, 1300 | 64 x 64 x 75 | clouds, little rain, from the full Fortran run |
+| 8 synthetic cases | 48 x 32 x 64 each | random columns with cloud, rain, ice, snow, graupel or hail, also negative and tiny values; time steps 1 to 60 s |
+
+**The reference runs contain no ice.** Ice is tested only on the synthetic
+columns, whose inputs are made by `tests/microphysics/tools/make_morrison_inputs.py`
+and whose answers come from the original Fortran routine
+(`oracle/replay/replay_morrison.F`). Random columns reach many branches but are
+not realistic; a deep-convection reference run is still needed.
+
+## Results (measured)
+
+| Test | CPU single | CPU double | A100 single | A100 double |
+|---|---|---|---|---|
+| Scheme alone, 8 ice cases | identical | identical | identical | round-off |
+| Scheme alone, RICO, 4 steps | identical | identical | identical | round-off |
+| Whole step, BOMEX, 3 steps | 42 of 42 fields identical | 42 of 42 | 42 of 42 | round-off |
+| Whole step, RICO, 3 steps | 42 of 42 fields identical (64 ranks) | 42 of 42 (16 ranks) | not run (no one-rank dump) | not run |
+
+"Identical" means the same bits at every owned point. Round-off on
+the GPU in double: the root-mean-square error of every prognostic field is
+below 1e-12 of the rms change that the scheme makes (below 1e-13 on RICO), and
+the largest difference in the whole step is 1e-12 of the field's maximum. The
+cause is that the GPU's own `exp`, `log` and `pow` round differently. In single precision the
+port carries glibc's algorithms (`cm1k_libm.hpp`). Compared with glibc 2.38 over
+all 2^32 floats, `exp` differs for 2 values and `log` for none; `pow` differs for
+5 of 4.9e9 pairs; all in the last bit.
+
+**Verdict: pass** for warm clouds; pass for ice on synthetic columns only.
+
+There is no figure: the single-precision differences are zero everywhere.
+
+Speed of `MP_GRAUPEL` on one A100 (measured, pool node, best of 5):
+
+| Columns | Precision | Million points/s |
+|---|---|---|
+| raining RICO, 512 x 512 x 100 | single | 354 |
+| ice everywhere (hail_sb), 480 x 320 x 64 | single | 174 |
+| same | double | 123 |
+
+The dynamics ran at 101 million points/s on the same node, so warm
+microphysics adds about 30% to the cost of the dynamics per point (calculated).
+
+## How it works on the GPU
+
+One thread per column; loops over levels run inside it, as in the Fortran. The
+scheme needs about 50 work reals per point, so columns are processed in blocks
+with at most 1.5 GB of work space. 131,072 columns at once (2.7 GB) is 7%
+faster on RICO; 32,768 is 26% slower. Results do not depend on the block size.
+
+## Not ported
+
+`do_subcloud_homog`, `efall = 1` (both stop the run with an error), radar
+reflectivity, fall-speed output (`output_fallvel`), the budget diagnostics, and
+the second rain total of a moving grid. None changes the state in the BOMEX,
+RICO, SS11 and LBA set-ups. Restarting the rain total waits for restart I/O.
+
+## Where the files are
+
+`W = /pscratch/sd/m/mahf708/cm1port`, all under `W/micro`: builds
+(`mkcpu.sh`, `mkgpu.sh`), synthetic cases `synth_{sp,dp}`, logs `log2_*`,
+reviews `t/codex.out`, `t/agy3.out`. Fortran dumps: `W/runs/routine`. CPU task
+`80-micro-validate-b.sh` (job 63493515); GPU pool tasks `75-cm1k-morrison-a` to
+`-d`.

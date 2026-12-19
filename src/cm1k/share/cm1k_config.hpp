@@ -20,6 +20,11 @@ struct Config {
   int advwenos = 2, advwenov = 2;
   Real fcor = 0, kdiv = 0, alph = 0, rdalpha = 0, zd = 0, umove = 0, vmove = 0;
 
+  // Morrison microphysics (ptype = 5): 0 graupel, 1 hail; warm rain of
+  // 0 Khairoutdinov-Kogan, 1 Seifert-Beheng; droplet number (cm-3)
+  int ihail = 1, irain = 0;
+  Real ndcnst = 0;
+
   bool use_tke() const { return cm1setup == 1 && sgsmodel == 1; }
   bool dolsw = false;       // large-scale subsidence (param.F, by testcase)
 

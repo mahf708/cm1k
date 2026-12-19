@@ -44,7 +44,7 @@ for io in ("in", "out"):
     for c in zip(*S):
         n, t = c[0].split()[:2]; assert all(x.split()[0] == n for x in c)
         if len(set(c)) > 1 and n not in new: rk += [f"{r} {x}" for r, x in enumerate(c)]
-        if t == "r8":
+        if n in ("tcond", "tevac", "tevar", "train"):   # not every r8: in a DP dump dt and the constants are r8 too
             v = sum(struct.unpack(">d", bytes.fromhex(x.split()[3]))[0] for x in c); ln.append(f"{n} r8 {v:.16E} {struct.pack('>d', v).hex().upper()}"); continue
         ln.append(f"{n} i4 {new[n]} {new[n]:08X}" if n in new else c[0])
     open(f"{o}/scalars.txt", "w").write("\n".join(ln)+"\n")
