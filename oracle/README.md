@@ -12,6 +12,8 @@ Where the data sets are: [docs/LOCATIONS.md](../docs/LOCATIONS.md).
 | `run/replay_all.sh`, `replay/` | Call one Fortran routine again from its dumped inputs and compare with its dumped outputs |
 | `cmpdump.py` | Compare two state or stage dumps on the global grid (any rank counts) |
 | `cmproutine.py` | Compare two per-routine directories |
+| `globaldump.py` | Assemble the state and stage dumps of a multi-rank run into the layout of a one-rank run |
+| `run/replay_turb.sh`, `replay/gen_turb.py` | The same check for the surface layer and subgrid turbulence |
 | `mergedump.py` | Merge the per-rank Morrison dumps into one global directory without halos |
 | `maxima.py` | Domain maxima of chosen fields |
 
@@ -20,7 +22,7 @@ Where the data sets are: [docs/LOCATIONS.md](../docs/LOCATIONS.md).
 ```bash
 export CM1PORT=/path/to/work        # builds go to $CM1PORT/build, runs to $CM1PORT/runs/routine
 export CM1_SRC=/path/to/cm1-ucla    # default: externals/cm1-ucla (private submodule); never modified
-oracle/build.sh sp oracle_sp        # about 5 min; also builds replay/replay_morrison.exe
+oracle/build.sh sp oracle_sp        # about 5 min; also builds replay/replay_*.exe
 oracle/build.sh dp oracle_dp
 ```
 
@@ -34,14 +36,14 @@ oracle/build.sh dp oracle_dp
 
 `rrun.sh <case dir> <bomex|rico|dyn|dynz> <build> <ranks> <steps> <routines|-> <routine steps|-> [state steps|-] [stage steps]`,
 inside an allocation (it calls `srun`; in the CPU pool it uses `$POOL_NODES`). It starts from the cm1-ucla `les_ShallowCu` (BOMEX,
-128×128×75) or `les_ShallowCuPrecip` (RICO, 128×128×100) namelist and changes only `adapt_dt=0` (fixed dt: 3 s, 5 s), `timax`,
+64×64×75) or `les_ShallowCuPrecip` (RICO, 128×128×100) namelist and changes only `adapt_dt=0` (fixed dt: 3 s, 5 s), `timax`,
 `tapfrq`, `rstfrq` and `ppnode`; the difference is kept in `namelist.diff`.
 
 | Reference | Command after `rrun.sh` |
 |---|---|
 | BOMEX dry | `ref_sp_n16 bomex oracle_sp 16 100 - - 0,1,10,100` |
 | RICO dry | `ref_sp_n16 rico oracle_sp 16 100 - - 0,1,10,100` |
-| BOMEX cloudy | `o_bomex_sp_n16 bomex oracle_sp 16 1300 morrison 1201,1210,1300 1200,1201,1210,1300 1201,1210,1300` |
+| BOMEX cloudy, all stages | `o_bomex_sp_n16 bomex oracle_sp 16 1300 morrison 1201,1210,1300 1200,1201,1210,1300 1201,1210,1300` |
 | RICO cloudy, with rain | `o_rico_sp_n64 rico oracle_sp 64 2980 morrison 2881,2890,2930,2980 2880,2881,2890,2980 2881,2890,2980` |
 | Dynamics only | `dyn_sp_n1 dyn oracle_sp 1 100 - - 0,1,2,10,100 1,2,10,100` (`dynz`: stretched z) |
 
@@ -100,6 +102,45 @@ def read(d, name):
 
 Grid and base-state arrays are in the state dumps and do not change during a run.
 `sfc_and_turb` runs at the end of step N, after `solve3` and the state dump of step N; the dynamics of step N+1 use its output.
+
+Ready-made one-rank cases with all stages, for BOMEX and RICO in SP and DP, are in `cloudy_ref` (see LOCATIONS.md): each has
+`namelist.input` and `dump/` with step 0, the states and the stages, as `cm1k_validate <case> stages N...` expects. They were assembled from
+16- or 64-rank runs by `globaldump.py`. Against a real 1-rank BOMEX run all 1421 arrays are identical on owned points. Halo cells that the model
+never exchanges (corners) differ, as they would between any two decompositions.
+
+## Surface layer and subgrid turbulence
+
+`sfc_and_turb` (turb.F) with `sfcmodel=1`, `sgsmodel=1`, `tconfig=1`. Input: `step_N.s3` plus the grid and base state in `step_N`.
+Output: `step_N.sgs`, with the same fields, so an output that the call does not write holds its old value. Order of the calls:
+
+| Part | Routine | Reads | Writes |
+|---|---|---|---|
+| surface wind, `psfc` | in `sfc_and_turb` | u3d v3d prs | u1 v1 s1 t1 psfc |
+| boundary-layer height | in `sfc_and_turb` (573-600) | th3d q3d (water species) | hpbl |
+| drag, roughness | `getcecd` (sfcphys.F) | s1 zh xland (znt) | cd ch cq znt ust u10 v10 s10 |
+| heat and moisture flux | `sfcflux` | psfc tsk th3d q3d_qv s1 s10 ch cq mavail | thflux qvflux qsfc, qbudget_08 |
+| 2-m values etc. | `sfcdiags` | the above, hpbl dsxy | wspd br hfx qfx th2 t2 q2 ... |
+| halos of 2-D fields | | | ust u1 v1 s1 znt wspd, then zntmp = znt |
+| stability | `calcnm` | th3d pp3d prs q3d | nm |
+| deformation, strain | `calcdef` | u3d v3d w3d rho rf | defv defh t11..t33 (strain times density) |
+| length scale, K | `tkekm` | tkea nm cme ce1 ce2 | lenscl dissten kmh kmv khh khv |
+| surface values | `tkebc` | zntmp ust | tkea kmh kmv khh khv at k=1; then tke3d at k=1, nk+1 |
+| stress | `gettau` | kmh kmv ust u1 v1 s1 | stau t11..t33 (stress) |
+| diagnostic | `getepst` | stress, wind | epst |
+
+- `tkea` is read at its new value: `solve3` has already advanced it. Its tendency terms are in `solve1`/`solve2` of the next step.
+- **Not used in these cases:** `csm`, `cm0`, `rth0s`, `pi0s`, `rznt`, `ustt ut vt st`, number concentrations, `rmh`, `thv0`, `rr`.
+- **Compare owned points and the face halos, not the corners.** `khh` and `khv` corners are never exchanged: they keep their initial value, which
+  `tkebc` then uses at k=1. Nothing reads them afterwards.
+- BOMEX prescribes the fluxes and `ust` (`set_flx=1`, `set_ust=1`). RICO uses constant drag (`cecd=1`) and its own flux formula on `s1`
+  (`testcase=7`, sfcphys.F). **Not tested by either case:** the general bulk fluxes `ch*s10`, wind-dependent drag (`cecd=2,3`), land points,
+  `tconfig=2`, ice in `calcnm`, and the low-resolution term in `sfcdiags`.
+- Constants (`karman`, `c_l`, `repsm1`, ...) come from `constants.F` and are not in the dump.
+
+`replay/replay_turb.exe` repeats this sequence with the original routines, on the ranks of the dump. All arrays are bit-identical on every rank,
+halos included: BOMEX SP and DP (48 comparisons each), RICO SP and DP (192 each).
+Which arrays matter was tested by filling one input at a time with NaN (`REPLAY_POISON`); that is strong but not full proof, because a
+comparison with NaN can hide a read. The one-rank cases give the same result except in corner halo cells and the last bits of `qbudget_08`.
 
 ## Morrison microphysics
 

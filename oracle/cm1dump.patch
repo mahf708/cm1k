@@ -685,10 +685,10 @@ index 0000000..f10aec0
 +  END MODULE cm1dump_morrison
 diff --git a/cm1r21.0/src/cm1dump_sgs.inc b/cm1r21.0/src/cm1dump_sgs.inc
 new file mode 100644
-index 0000000..6ebdd2d
+index 0000000..c29df07
 --- /dev/null
 +++ b/cm1r21.0/src/cm1dump_sgs.inc
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,241 @@
 +!  (included from cm1.F with STAGE defined: .s3 just before sfc_and_turb, .sgs just after; see cm1dump.F)
 +!  Same fields in both, so each directory shows what the call read and what it changed.
 +        call dump_begin(nstep,mtime,STAGE)
@@ -771,6 +771,8 @@ index 0000000..6ebdd2d
 +        call dump3('psim',psim,ibl,iel,jbl,jel,1,1)
 +        call dump3('psih',psih,ibl,iel,jbl,jel,1,1)
 +        call dump3('hpbl',hpbl,ibl,iel,jbl,jel,1,1)
++        call dump3('dsxy',dsxy,ibl,iel,jbl,jel,1,1)
++        call dump3('epst',epst,ib,ie,jb,je,kb,ke+1)
 +        call dump_scalars()
 +        call rdump_i('nstep',nstep)
 +        call rdump_r('dt',dt)
@@ -870,6 +872,63 @@ index 0000000..6ebdd2d
 +        call rdump_r('cgt1',cgt1)
 +        call rdump_r('cgt2',cgt2)
 +        call rdump_r('cgt3',cgt3)
++        call rdump_i('ptype',ptype)
++        call rdump_i('nqc',nqc)
++        call rdump_i('nqi',nqi)
++        call rdump_i('imoist',imoist)
++        call rdump_i('output_sfcflx',output_sfcflx)
++        call rdump_i('ngxy',ngxy)
++        call rdump_i('wbc',wbc)
++        call rdump_i('ebc',ebc)
++        call rdump_i('sbc',sbc)
++        call rdump_i('nbc',nbc)
++        call rdump_i('ibl',ibl)
++        call rdump_i('iel',iel)
++        call rdump_i('jbl',jbl)
++        call rdump_i('jel',jel)
++        call rdump_i('itb',itb)
++        call rdump_i('ite',ite)
++        call rdump_i('jtb',jtb)
++        call rdump_i('jte',jte)
++        call rdump_i('ktb',ktb)
++        call rdump_i('kte',kte)
++        call rdump_i('ib3d',ib3d)
++        call rdump_i('ie3d',ie3d)
++        call rdump_i('jb3d',jb3d)
++        call rdump_i('je3d',je3d)
++        call rdump_i('kb3d',kb3d)
++        call rdump_i('ke3d',ke3d)
++        call rdump_i('nout3d',nout3d)
++        call rdump_i('imp',imp)
++        call rdump_i('jmp',jmp)
++        call rdump_i('kmp',kmp)
++        call rdump_i('cmp',cmp)
++        call rdump_i('rmp',rmp)
++        call rdump_i('kmt',kmt)
++        call rdump_i('nkp1',nkp1)
++        call rdump_i('ct1we',ct1we)
++        call rdump_i('ct1sn',ct1sn)
++        call rdump_i('cs1we',cs1we)
++        call rdump_i('cs1sn',cs1sn)
++        call rdump_i('myid',myid)
++        call rdump_i('mywest',mywest)
++        call rdump_i('myeast',myeast)
++        call rdump_i('mysouth',mysouth)
++        call rdump_i('mynorth',mynorth)
++        call rdump_i('mysw',mysw)
++        call rdump_i('mynw',mynw)
++        call rdump_i('myne',myne)
++        call rdump_i('myse',myse)
++        call rdump_i('ibw',ibw)
++        call rdump_i('ibe',ibe)
++        call rdump_i('ibs',ibs)
++        call rdump_i('ibn',ibn)
++        call rdump_l('terrain_flag',terrain_flag)
++        call rdump_l('do_ib',do_ib)
++        call rdump_r('rdx',rdx)
++        call rdump_r('rdy',rdy)
++        call rdump_r('rdz',rdz)
++        call rdump_r('zt',zt)
 +        call dump_end()
 diff --git a/cm1r21.0/src/cm1dump_stage.inc b/cm1r21.0/src/cm1dump_stage.inc
 new file mode 100644
@@ -1481,3 +1540,15 @@ index 4e1a8e2..448c374 100644
  
            IF(numq.eq.11)THEN
              ! ppten stores ncc:
+diff --git a/cm1r21.0/src/turb.F b/cm1r21.0/src/turb.F
+index e0a9892..46c9a1f 100644
+--- a/cm1r21.0/src/turb.F
++++ b/cm1r21.0/src/turb.F
+@@ -4,6 +4,7 @@
+ 
+   private
+   public :: sfc_and_turb,getepst,getepsd,tkebc,calcnm,calcdef,turbsmag
++  public :: tkekm,gettau   ! cm1dump: for oracle/replay
+ 
+   real :: turbfac,t2pfac
+ 

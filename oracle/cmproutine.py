@@ -1,5 +1,6 @@
 """Compare two per-routine dump directories bit for bit (whole local arrays, halos included).
-cmproutine.py A B     (A, B: directories with index.txt, scalars.txt and .bin files, e.g. .../step_002890/out and a replay's output)
+cmproutine.py A B [--common]     (A, B: directories with index.txt, scalars.txt and .bin files, e.g. .../step_002890/out and a replay's output)
+With --common, only the scalars that both hold are compared (arrays must still be the same set).
 Exit status 0 only if both hold the same arrays and scalars with identical bits."""
 import sys
 import numpy as np
@@ -12,6 +13,7 @@ def load(d):
     return ix, sc
 def main():
     A, B = sys.argv[1:3]; (ia, sa), (ib, sb) = load(A), load(B); bad = 0
+    if "--common" in sys.argv: sa, sb = ({k: s[k] for k in set(sa) & set(sb)} for s in (sa, sb))
     if set(ia) != set(ib) or set(sa) != set(sb): print("different contents:", set(ia) ^ set(ib), set(sa) ^ set(sb)); bad += 1
     for n in sorted(set(ia) & set(ib)):
         if ia[n] != ib[n]: print(f"{n}: shape or kind {ia[n]} vs {ib[n]}"); bad += 1; continue
