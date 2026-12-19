@@ -23,6 +23,12 @@ should sit behind interfaces that do not depend on CM1's global state.
 - **Kernels are device-safe.** Use `Kokkos::` math, capture by value, no
   virtuals or host containers in kernels.
 
+## State layout and plugging in a component
+
+[STATE.md](STATE.md) is the contract: array bounds and staggering, species
+order, time levels, the order of one step, which halo points are valid, the
+`Process` hooks, and the rules for kernels. Read it before porting a component.
+
 ## Changes from the earlier cm1k
 
 - The oracle is cm1-ucla (pinned submodule), not stock NCAR CM1.

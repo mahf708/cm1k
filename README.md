@@ -20,6 +20,7 @@ and the work log.
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to test (Perlmutter first) and when to open a PR |
 | [docs/PLAN.md](docs/PLAN.md) | End-to-end plan (phases, exit criteria) and the decisions made so far |
 | [docs/DESIGN.md](docs/DESIGN.md) | Code design and porting conventions |
+| [docs/STATE.md](docs/STATE.md) | State and field layout, step order, how to add a component |
 | [docs/LOCATIONS.md](docs/LOCATIONS.md) | Paths of builds, dumps, logs and pools on NERSC |
 | [docs/worklog/](docs/worklog/) | Dated work log, one file per day |
 | [docs/reports/](docs/reports/) | One page per test, in the format of the port brief |
