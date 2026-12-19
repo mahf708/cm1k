@@ -4,7 +4,7 @@ src=open(__file__.replace("maxima.py","cmpdump.py")).read().replace("sys.exit(ma
 for r in sys.argv[1:]:
     for s in steps(r):
         o={}
-        for n in ("qa_qv","qa_qc","qa_qr","qa_ncr","qa_qi","rain","wa"):
+        for n in ("qa_qv","qa_qc","qa_qr","qa_ncr","qa_qi","qa_qs","qa_qg","rain","wa"):
             if n in names(r,s): a=globalise(r,s,n); o[n]=f"{a.max():.3g}"; 
-            if n in ("qa_qc","qa_qr","rain"): o[n]+=f" ({int((a>0).sum())} cells >0)"
+            if n in ("qa_qc","qa_qr","qa_qi","qa_qs","qa_qg","rain"): o[n]+=f" ({int((a>0).sum())} cells >0)"
         print(r,"step",s,o)

@@ -7,6 +7,8 @@
   use bc_module
   use comm_module
   use sfcphys_module , only : getcecd,sfcflux,sfcdiags
+  use module_sf_sfclayrev , only : sfclayrev,sfclayrevinit
+  use module_sf_slab , only : slab
   use turb_module , only : calcnm,calcdef,tkekm,tkebc,gettau,getepst
   use ib_module , only : ibib,ieib,jbib,jeib,kbib,keib
   use cm1dump
@@ -18,8 +20,12 @@
   real :: bad
   character(len=600) :: root,outdir,arg
   integer :: i,j,k,n,nstep,step,nranks,rank
-  real :: dt,rtime,dtdz
+  real :: dt,rtime,dtdz,turbfac
   double precision :: qbsfc
+  integer :: isfflx,ifsnow
+  integer, parameter :: nsoil = 5
+  real :: svp1,svp2,svp3,svpt0,p1000mb,eomeg,stbolt,ep1,ep2,dtmin,slab_zs(nsoil),slab_dzs(nsoil)
+  real, allocatable :: tslb(:,:,:)
   double precision :: avgsfcu,avgsfcv,avgsfcs,avgsfcsu,avgsfcsv,avgsfct,avgsfcq,avgsfcp
   logical :: getsfc,getpbl,update_sfc,dosfcflx,dotbud,dotdwrite,cloudvar(maxq)
   real, allocatable :: u3d(:,:,:)
@@ -97,6 +103,34 @@
   real, allocatable :: psih(:,:)
   real, allocatable :: hpbl(:,:)
   real, allocatable :: dsxy(:,:)
+  real, allocatable :: tmn(:,:)
+  real, allocatable :: thc(:,:)
+  real, allocatable :: snowc(:,:)
+  real, allocatable :: emiss(:,:)
+  real, allocatable :: gsw(:,:)
+  real, allocatable :: glw(:,:)
+  real, allocatable :: cpmm(:,:)
+  real, allocatable :: chs(:,:)
+  real, allocatable :: chs2(:,:)
+  real, allocatable :: cqs2(:,:)
+  real, allocatable :: regime(:,:)
+  real, allocatable :: lh(:,:)
+  real, allocatable :: flhc(:,:)
+  real, allocatable :: flqc(:,:)
+  real, allocatable :: qgh(:,:)
+  real, allocatable :: rmol(:,:)
+  real, allocatable :: ck(:,:)
+  real, allocatable :: cka(:,:)
+  real, allocatable :: ustm(:,:)
+  real, allocatable :: psiq(:,:)
+  real, allocatable :: fm(:,:)
+  real, allocatable :: fh(:,:)
+  real, allocatable :: chklowq(:,:)
+  real, allocatable :: capg(:,:)
+  real, allocatable :: tst(:,:)
+  real, allocatable :: qst(:,:)
+  real, allocatable :: z0t(:,:)
+  real, allocatable :: z0q(:,:)
   real, allocatable :: xh(:)
   real, allocatable :: rxh(:)
   real, allocatable :: uh(:)
@@ -144,7 +178,7 @@
   real, allocatable :: dum8(:,:,:)
   real, allocatable :: divx(:,:,:)
   real, allocatable :: ppten(:,:,:)
-  real, allocatable :: qa(:,:,:,:),arh1(:),arh2(:),arf1(:),arf2(:),fm(:,:),fh(:,:),out3d(:,:,:,:)
+  real, allocatable :: qa(:,:,:,:),arh1(:),arh2(:),arf1(:),arf2(:),out3d(:,:,:,:)
   real, allocatable, dimension(:) :: nw1,nw2,ne1,ne2,sw1,sw2,se1,se2
   real, allocatable, dimension(:,:,:) :: kw1,kw2,ke1,ke2,ks1,ks2,kn1,kn2,ww1,ww2,we1,we2,ws1,ws2,wn1,wn2
   logical, allocatable :: iamsat(:,:,:),bndy(:,:,:)
@@ -286,6 +320,7 @@
   cnst_ust = getr('cnst_ust')
   cnstce = getr('cnstce')
   cnstcd = getr('cnstcd')
+  ramp_time = getr('ramp_time')
   umove = getr('umove')
   vmove = getr('vmove')
   dx = getr('dx')
@@ -341,9 +376,16 @@
   p2tchnen = .false.
   p2tchnee = .false.
   if( myid.ne.rank .or. nranks*ni*nj.ne.nx*ny ) call die('run with the ranks of the dump')
-  if( sfcmodel.ne.1 .or. sgsmodel.ne.1 .or. tconfig.ne.1 .or. .not.idoles .or. cm1setup.ne.1 .or. bbc.ne.3 .or. tbc.eq.3 .or. axisymm.ne.0 .or. imoist.ne.1 .or. numq.ne.10  &
-      .or. testcase.lt.1 .or. testcase.gt.7 .or. use_avg_sfc .or. do_ib .or. terrain_flag .or. pertflx.ne.0 .or. .not.getsfc  &
+  if( (sfcmodel.ne.1 .and. sfcmodel.ne.3) .or. sgsmodel.ne.1 .or. tconfig.ne.1 .or. .not.idoles .or. cm1setup.ne.1 .or. bbc.ne.3 .or. tbc.eq.3 .or. axisymm.ne.0 .or. imoist.ne.1 .or. numq.ne.10  &
+      .or. testcase.lt.1 .or. (testcase.gt.7 .and. testcase.ne.17) .or. use_avg_sfc .or. do_ib .or. terrain_flag .or. pertflx.ne.0 .or. .not.getsfc  &
       .or. wbc.ne.1 .or. ebc.ne.1 .or. sbc.ne.1 .or. nbc.ne.1 ) call die('configuration not supported')
+  if( sfcmodel.eq.3 )then
+    isftcflx = geti('isftcflx')
+    iz0tlnd = geti('iz0tlnd')
+    oceanmodel = geti('oceanmodel')
+    radopt = geti('radopt')
+    if( oceanmodel.ne.1 .or. isfcflx.ne.1 .or. radopt.eq.1 ) call die('configuration not supported')
+  endif
   call set_constants( testcase )
 
   allocate( u3d(ib:ie+1,jb:je,kb:ke) )
@@ -421,6 +463,34 @@
   allocate( psih(ibl:iel,jbl:jel) )
   allocate( hpbl(ibl:iel,jbl:jel) )
   allocate( dsxy(ibl:iel,jbl:jel) )
+  allocate( tmn(ibl:iel,jbl:jel) )
+  allocate( thc(ibl:iel,jbl:jel) )
+  allocate( snowc(ibl:iel,jbl:jel) )
+  allocate( emiss(ibl:iel,jbl:jel) )
+  allocate( gsw(ibl:iel,jbl:jel) )
+  allocate( glw(ibl:iel,jbl:jel) )
+  allocate( cpmm(ibl:iel,jbl:jel) )
+  allocate( chs(ibl:iel,jbl:jel) )
+  allocate( chs2(ibl:iel,jbl:jel) )
+  allocate( cqs2(ibl:iel,jbl:jel) )
+  allocate( regime(ibl:iel,jbl:jel) )
+  allocate( lh(ibl:iel,jbl:jel) )
+  allocate( flhc(ibl:iel,jbl:jel) )
+  allocate( flqc(ibl:iel,jbl:jel) )
+  allocate( qgh(ibl:iel,jbl:jel) )
+  allocate( rmol(ibl:iel,jbl:jel) )
+  allocate( ck(ibl:iel,jbl:jel) )
+  allocate( cka(ibl:iel,jbl:jel) )
+  allocate( ustm(ibl:iel,jbl:jel) )
+  allocate( psiq(ibl:iel,jbl:jel) )
+  allocate( fm(ibl:iel,jbl:jel) )
+  allocate( fh(ibl:iel,jbl:jel) )
+  allocate( chklowq(ibl:iel,jbl:jel) )
+  allocate( capg(ibl:iel,jbl:jel) )
+  allocate( tst(ib:ie,jb:je) )
+  allocate( qst(ib:ie,jb:je) )
+  allocate( z0t(ib:ie,jb:je) )
+  allocate( z0q(ib:ie,jb:je) )
   allocate( xh(ib:ie) )
   allocate( rxh(ib:ie) )
   allocate( uh(ib:ie) )
@@ -474,9 +544,34 @@
   arh2 = 1.0
   arf1 = 1.0
   arf2 = 1.0
-  allocate( fm(ibl:iel,jbl:jel),fh(ibl:iel,jbl:jel) )               ! pure outputs
+  tmn = 0.0
+  thc = 0.0
+  snowc = 0.0
+  emiss = 0.0
+  gsw = 0.0
+  glw = 0.0
+  cpmm = 0.0
+  chs = 0.0
+  chs2 = 0.0
+  cqs2 = 0.0
+  regime = 0.0
+  lh = 0.0
+  flhc = 0.0
+  flqc = 0.0
+  qgh = 0.0
+  rmol = 0.0
+  ck = 0.0
+  cka = 0.0
+  ustm = 0.0
+  psiq = 0.0
   fm = 0.0
   fh = 0.0
+  chklowq = 0.0
+  capg = 0.0
+  tst = 0.0
+  qst = 0.0
+  z0t = 0.0
+  z0q = 0.0
   allocate( out3d(ib3d:ie3d,jb3d:je3d,kb3d:ke3d,nout3d) )
   out3d = 0.0
   allocate( iamsat(ib:ie,jb:je,kb:ke) )
@@ -571,6 +666,36 @@
   call geta('psih',psih,size(psih))
   call geta('hpbl',hpbl,size(hpbl))
   call geta('dsxy',dsxy,size(dsxy))
+  if( sfcmodel.eq.3 )then
+    call geta('tmn',tmn,size(tmn))
+    call geta('thc',thc,size(thc))
+    call geta('snowc',snowc,size(snowc))
+    call geta('emiss',emiss,size(emiss))
+    call geta('gsw',gsw,size(gsw))
+    call geta('glw',glw,size(glw))
+    call geta('cpmm',cpmm,size(cpmm))
+    call geta('chs',chs,size(chs))
+    call geta('chs2',chs2,size(chs2))
+    call geta('cqs2',cqs2,size(cqs2))
+    call geta('regime',regime,size(regime))
+    call geta('lh',lh,size(lh))
+    call geta('flhc',flhc,size(flhc))
+    call geta('flqc',flqc,size(flqc))
+    call geta('qgh',qgh,size(qgh))
+    call geta('rmol',rmol,size(rmol))
+    call geta('ck',ck,size(ck))
+    call geta('cka',cka,size(cka))
+    call geta('ustm',ustm,size(ustm))
+    call geta('psiq',psiq,size(psiq))
+    call geta('fm',fm,size(fm))
+    call geta('fh',fh,size(fh))
+    call geta('chklowq',chklowq,size(chklowq))
+    call geta('capg',capg,size(capg))
+    call geta('tst',tst,size(tst))
+    call geta('qst',qst,size(qst))
+    call geta('z0t',z0t,size(z0t))
+    call geta('z0q',z0q,size(z0q))
+  endif
   do n=1,numq
     call geta('q3d_'//trim(qn(n)),qa(ibm,jbm,kbm,n),size(qa,1)*size(qa,2)*size(qa,3))
   enddo
@@ -691,6 +816,34 @@
     case('psih'); psih = bad
     case('hpbl'); hpbl = bad
     case('dsxy'); dsxy = bad
+    case('tmn'); tmn = bad
+    case('thc'); thc = bad
+    case('snowc'); snowc = bad
+    case('emiss'); emiss = bad
+    case('gsw'); gsw = bad
+    case('glw'); glw = bad
+    case('cpmm'); cpmm = bad
+    case('chs'); chs = bad
+    case('chs2'); chs2 = bad
+    case('cqs2'); cqs2 = bad
+    case('regime'); regime = bad
+    case('lh'); lh = bad
+    case('flhc'); flhc = bad
+    case('flqc'); flqc = bad
+    case('qgh'); qgh = bad
+    case('rmol'); rmol = bad
+    case('ck'); ck = bad
+    case('cka'); cka = bad
+    case('ustm'); ustm = bad
+    case('psiq'); psiq = bad
+    case('fm'); fm = bad
+    case('fh'); fh = bad
+    case('chklowq'); chklowq = bad
+    case('capg'); capg = bad
+    case('tst'); tst = bad
+    case('qst'); qst = bad
+    case('z0t'); z0t = bad
+    case('z0q'); z0q = bad
     case('xh'); xh = bad
     case('rxh'); rxh = bad
     case('uh'); uh = bad
@@ -734,6 +887,25 @@
 
   !---------------------------------------------------------------------
   !  from here as in sfc_and_turb (turb.F)
+
+  ! start-up ramp of the subgrid coefficients
+  if( ramp_sgs.ge.1 )then
+    turbfac = (rtime-0.0)/ramp_time
+    turbfac = max(0.0,turbfac)
+    turbfac = min(1.0,turbfac)
+    do k=1,nk+1
+    do j=1,nj
+    do i=1,ni
+      if( cm0(i,j).gt.cmemin )then
+        cme(i,j,k) = max( 0.001 , turbfac*cm0(i,j) )
+        ce1(i,j,k) = cme(i,j,k) * c_l * c_l * ( 1.0 / ri_c - 1.0 )
+        ce2(i,j,k) = max( 0.0 , cme(i,j,k) * pi * pi - ce1(i,j,k) )
+        csm(i,j,k) = ( cme(i,j,k) * cme(i,j,k) * cme(i,j,k) / ( ce1(i,j,k) + ce2(i,j,k) ) )**0.25
+      endif
+    enddo
+    enddo
+    enddo
+  endif
 
   do k=1,nk+1
   do j=1,nj
@@ -813,6 +985,98 @@
     enddo
     enddo
   ENDDO
+  if( sfcmodel.eq.3 )then
+  ! inputs of the WRF physics
+  if( minval(xland(1:ni,1:nj)).lt.1.5 ) call die('land is not supported: the slab scheme needs its soil arrays')
+  do k=1,2
+  do j=1,nj
+  do i=1,ni
+    if( k.eq.1 )then
+      dum1(i,j,k)=0.5*(ugr(i,j,k)+ugr(i+1,j,k))
+      dum2(i,j,k)=0.5*(vgr(i,j,k)+vgr(i,j+1,k))
+      dum3(i,j,k)=th0(i,j,k)+th3d(i,j,k)
+      dum7(i,j,k)=pi0(i,j,k)+pp3d(i,j,k)
+      dum4(i,j,k)=dum3(i,j,k)*dum7(i,j,k)
+    endif
+    dum5(i,j,k) = dz*rmh(i,j,k)
+  enddo
+  enddo
+  enddo
+  if( radopt.eq.0 )then
+    do j=1,nj
+    do i=1,ni
+      gsw(i,j) = 0.0
+      glw(i,j) = 0.0
+    enddo
+    enddo
+  endif
+  isfflx = 1
+  svp1=0.6112
+  svp2=17.67
+  svp3=29.65
+  svpt0=273.15
+  p1000mb      = 100000.
+  eomeg=7.2921E-5
+  stbolt=5.67051E-8
+  ep1 = rv/rd - 1.0
+  ep2 = rd/rv
+  call sfclayrevinit
+  call SFCLAYREV(dum1,dum2,dum4,divx,prs,dum5,   &
+                 cp,g,rovcp,rd,xlv,lv1,lv2,psfc,chs,chs2,cqs2,cpmm, &
+                 znt,ust,hpbl,mavail,zol,mol,regime,psim,psih, &
+                 fm,fh,                                        &
+                 xland,hfx,qfx,lh,tsk,flhc,flqc,qgh,qsfc,rmol, &
+                 u10,v10,th2,t2,q2,rf(ib,jb,1),                &
+                 gz1oz0,wspd,br,isfflx,dsxy,                   &
+                 svp1,svp2,svp3,svpt0,ep1,ep2,                 &
+                 karman,eomeg,stbolt,                          &
+                 p1000mb,                                      &
+                 1  ,ni+1 , 1  ,nj+1 , 1  ,nk+1 ,              &
+                 ib ,ie , jb ,je , kb ,ke ,                    &
+                 1  ,ni , 1  ,nj , 1  ,nk ,                    &
+                 ustm,ck,cka,cd,cda,isftcflx,iz0tlnd,tst,qst,psiq,z0t,z0q,set_znt)
+  ifsnow = 0
+  dtmin = dt/60.0
+  if( update_sfc .and. testcase.ne.11 )then
+    allocate( tslb(ibl:iel,jbl:jel,nsoil) )   ! soil: not used over water
+    tslb = 0.0
+    slab_zs = 0.0
+    slab_dzs = 0.0
+    call SLAB(dum4,divx,prs,flhc,flqc,                     &
+              psfc,xland,tmn,hfx,qfx,lh,tsk,qsfc,chklowq,  &
+              gsw,glw,capg,thc,snowc,emiss,mavail,         &
+              dt,rovcp,xlv,lv1,lv2,dtmin,ifsnow,           &
+              svp1,svp2,svp3,svpt0,ep2,                    &
+              karman,eomeg,stbolt,                         &
+              tslb,slab_zs,slab_dzs,nsoil, .true. ,        &
+              p1000mb,                                     &
+                1, ni+1,   1, nj+1,   1, nk+1,             &
+               ib, ie,  jb, je,  kb, ke,                   &
+                1, ni,   1, nj,   1, nk                    )
+  else
+    do j=1,nj
+    do i=1,ni
+      if( flqc(i,j).ne.0. )then
+        qsfc(i,j) = divx(i,j,1)+qfx(i,j)/flqc(i,j)
+      else
+        qsfc(i,j) = divx(i,j,1)
+      endif
+      chklowq(i,j) = mavail(i,j)
+    enddo
+    enddo
+  endif
+  do j=1,nj
+  do i=1,ni
+    s10(i,j) = sqrt( u10(i,j)**2 + v10(i,j)**2 )
+    ch(i,j) = ck(i,j)
+    cq(i,j) = ck(i,j)
+    if( dosfcflx .or. output_sfcflx.ge.1 )then
+      thflux(i,j) = hfx(i,j)/(cpmm(i,j)*rf(i,j,1))
+      qvflux(i,j) = qfx(i,j)/rf(i,j,1)
+    endif
+  enddo
+  enddo
+  else
   call getcecd(xh,u1,v1,s1,ppten(ib,jb,1),u10,v10,s10,xland,znt,ust,cd,ch,cq,avgsfcu,avgsfcv,avgsfcs,avgsfct)
   if( isfcflx.eq.1 )  &
   call sfcflux(dt,ruh,xf,rvh,pi0s,ch,cq,pi0,thv0,th0,rf0,tsk,thflux,qvflux,mavail,  &
@@ -821,6 +1085,7 @@
                 xland,psfc,qsfc,u10,v10,hfx,qfx,cda,znt,gz1oz0,  &
                 psim,psih,br,zol,mol,hpbl,dsxy,th2,t2,q2,fm,fh,  &
                 zs,ppten(ib,jb,1),pi0s,pi0,th0,pp3d,th3d,rho,rf,divx)
+  endif
 
   ! halos of the surface fields
   call bc2d(ust)
@@ -967,6 +1232,36 @@
   call dump3('psih',psih,ibl,iel,jbl,jel,1,1)
   call dump3('hpbl',hpbl,ibl,iel,jbl,jel,1,1)
   call dump3('dsxy',dsxy,ibl,iel,jbl,jel,1,1)
+  if( sfcmodel.eq.3 )then
+    call dump3('tmn',tmn,ibl,iel,jbl,jel,1,1)
+    call dump3('thc',thc,ibl,iel,jbl,jel,1,1)
+    call dump3('snowc',snowc,ibl,iel,jbl,jel,1,1)
+    call dump3('emiss',emiss,ibl,iel,jbl,jel,1,1)
+    call dump3('gsw',gsw,ibl,iel,jbl,jel,1,1)
+    call dump3('glw',glw,ibl,iel,jbl,jel,1,1)
+    call dump3('cpmm',cpmm,ibl,iel,jbl,jel,1,1)
+    call dump3('chs',chs,ibl,iel,jbl,jel,1,1)
+    call dump3('chs2',chs2,ibl,iel,jbl,jel,1,1)
+    call dump3('cqs2',cqs2,ibl,iel,jbl,jel,1,1)
+    call dump3('regime',regime,ibl,iel,jbl,jel,1,1)
+    call dump3('lh',lh,ibl,iel,jbl,jel,1,1)
+    call dump3('flhc',flhc,ibl,iel,jbl,jel,1,1)
+    call dump3('flqc',flqc,ibl,iel,jbl,jel,1,1)
+    call dump3('qgh',qgh,ibl,iel,jbl,jel,1,1)
+    call dump3('rmol',rmol,ibl,iel,jbl,jel,1,1)
+    call dump3('ck',ck,ibl,iel,jbl,jel,1,1)
+    call dump3('cka',cka,ibl,iel,jbl,jel,1,1)
+    call dump3('ustm',ustm,ibl,iel,jbl,jel,1,1)
+    call dump3('psiq',psiq,ibl,iel,jbl,jel,1,1)
+    call dump3('fm',fm,ibl,iel,jbl,jel,1,1)
+    call dump3('fh',fh,ibl,iel,jbl,jel,1,1)
+    call dump3('chklowq',chklowq,ibl,iel,jbl,jel,1,1)
+    call dump3('capg',capg,ibl,iel,jbl,jel,1,1)
+    call dump3('tst',tst,ib,ie,jb,je,1,1)
+    call dump3('qst',qst,ib,ie,jb,je,1,1)
+    call dump3('z0t',z0t,ib,ie,jb,je,1,1)
+    call dump3('z0q',z0q,ib,ie,jb,je,1,1)
+  endif
   do n=1,numq
     call dump3('q3d_'//trim(qn(n)),qa(ibm,jbm,kbm,n),ibm,iem,jbm,jem,kbm,kem)
   enddo

@@ -685,10 +685,10 @@ index 0000000..f10aec0
 +  END MODULE cm1dump_morrison
 diff --git a/cm1r21.0/src/cm1dump_sgs.inc b/cm1r21.0/src/cm1dump_sgs.inc
 new file mode 100644
-index 0000000..c29df07
+index 0000000..3af7f19
 --- /dev/null
 +++ b/cm1r21.0/src/cm1dump_sgs.inc
-@@ -0,0 +1,241 @@
+@@ -0,0 +1,278 @@
 +!  (included from cm1.F with STAGE defined: .s3 just before sfc_and_turb, .sgs just after; see cm1dump.F)
 +!  Same fields in both, so each directory shows what the call read and what it changed.
 +        call dump_begin(nstep,mtime,STAGE)
@@ -773,6 +773,37 @@ index 0000000..c29df07
 +        call dump3('hpbl',hpbl,ibl,iel,jbl,jel,1,1)
 +        call dump3('dsxy',dsxy,ibl,iel,jbl,jel,1,1)
 +        call dump3('epst',epst,ib,ie,jb,je,kb,ke+1)
++        if( sfcmodel.eq.3 )then
++          ! revised MM5/WRF surface layer (sfclayrev.F) and slab scheme only:
++          call dump3('tmn',tmn,ibl,iel,jbl,jel,1,1)
++          call dump3('thc',thc,ibl,iel,jbl,jel,1,1)
++          call dump3('snowc',snowc,ibl,iel,jbl,jel,1,1)
++          call dump3('emiss',emiss,ibl,iel,jbl,jel,1,1)
++          call dump3('gsw',gsw,ibl,iel,jbl,jel,1,1)
++          call dump3('glw',glw,ibl,iel,jbl,jel,1,1)
++          call dump3('cpmm',cpmm,ibl,iel,jbl,jel,1,1)
++          call dump3('chs',chs,ibl,iel,jbl,jel,1,1)
++          call dump3('chs2',chs2,ibl,iel,jbl,jel,1,1)
++          call dump3('cqs2',cqs2,ibl,iel,jbl,jel,1,1)
++          call dump3('regime',regime,ibl,iel,jbl,jel,1,1)
++          call dump3('lh',lh,ibl,iel,jbl,jel,1,1)
++          call dump3('flhc',flhc,ibl,iel,jbl,jel,1,1)
++          call dump3('flqc',flqc,ibl,iel,jbl,jel,1,1)
++          call dump3('qgh',qgh,ibl,iel,jbl,jel,1,1)
++          call dump3('rmol',rmol,ibl,iel,jbl,jel,1,1)
++          call dump3('ck',ck,ibl,iel,jbl,jel,1,1)
++          call dump3('cka',cka,ibl,iel,jbl,jel,1,1)
++          call dump3('ustm',ustm,ibl,iel,jbl,jel,1,1)
++          call dump3('psiq',psiq,ibl,iel,jbl,jel,1,1)
++          call dump3('fm',fm,ibl,iel,jbl,jel,1,1)
++          call dump3('fh',fh,ibl,iel,jbl,jel,1,1)
++          call dump3('chklowq',chklowq,ibl,iel,jbl,jel,1,1)
++          call dump3('capg',capg,ibl,iel,jbl,jel,1,1)
++          call dump3('tst',tst,ib,ie,jb,je,1,1)
++          call dump3('qst',qst,ib,ie,jb,je,1,1)
++          call dump3('z0t',z0t,ib,ie,jb,je,1,1)
++          call dump3('z0q',z0q,ib,ie,jb,je,1,1)
++        endif
 +        call dump_scalars()
 +        call rdump_i('nstep',nstep)
 +        call rdump_r('dt',dt)
@@ -929,6 +960,12 @@ index 0000000..c29df07
 +        call rdump_r('rdy',rdy)
 +        call rdump_r('rdz',rdz)
 +        call rdump_r('zt',zt)
++        if( sfcmodel.eq.3 )then
++          call rdump_i('isftcflx',isftcflx)
++          call rdump_i('iz0tlnd',iz0tlnd)
++          call rdump_i('oceanmodel',oceanmodel)
++          call rdump_i('radopt',radopt)
++        endif
 +        call dump_end()
 diff --git a/cm1r21.0/src/cm1dump_stage.inc b/cm1r21.0/src/cm1dump_stage.inc
 new file mode 100644

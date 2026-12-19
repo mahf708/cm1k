@@ -39,19 +39,22 @@ W = `/pscratch/sd/m/mahf708/cm1port` (scratch), C = `/global/cfs/cdirs/m5451/mah
 ## Reference data for the component ports
 
 Format: `oracle/README.md`, sections "Format", "Stages", "Surface layer and subgrid turbulence" and "Morrison microphysics".
-Extra archives are tar files with `SHA256SUMS`. Warm clouds only: there is no ice, snow or graupel in any of them.
+Extra archives are tar files with `SHA256SUMS`. BOMEX and RICO are warm: only the supercell has ice, snow and graupel.
 
 | For | Scratch | CFS archive | Contents |
 |---|---|---|---|
 | Dycore, surface layer, subgrid turbulence (cloudy states) | `W/runs/cloudy_ref/{bomex,rico}_{sp,dp}/` | `C/reference/cloudy_stages/*.tar` (27 GB) | One-rank cases (`namelist.input`, `dump/`) for `cm1k_validate <case> stages N...`. States 0, BOMEX 1200 1201 1210 1300, RICO 2880 2881 2890 2980; stages `.s1 .s2 .mp .s3 .sgs` at BOMEX 1201 1210 1300, RICO 2881 2890 2980 |
 | Surface layer and turbulence: `.s3` (input), `.sgs` (output) | same directories | same | 85 arrays and all settings; grid and base state in `step_N` |
+| Surface layer with `sfcmodel=3` (SS11, MAGPIE) | `W/runs/cloudy_ref/rico_sfc3{z,c,s}_{sp,dp}/` | `C/reference/cloudy_stages/rico_sfc3*.tar` (states, `.s3`, `.sgs` only) | One-rank cases. z: fixed roughness, c: Charnock, s: cold water. Steps 1 100 2881 2890 2980 (s: 1 100 400) |
+| Morrison with ice, SP and DP | `W/runs/cloudy_ref/supercell_{sp,dp}/morrison/step_000{225,300,600,900}/{in,out}` | `C/reference/routines/morrison_supercell_{sp,dp}.tar` | Arguments of `MP_GRAUPEL`, 120x120 columns |
+| Whole steps with ice | `W/runs/cloudy_ref/supercell_{sp,dp}/dump` | `C/reference/cloudy_stages/supercell_{sp,dp}.tar` | One-rank cases: states 0 224 225 299 300 599 600 899 900, all stages at 225 300 600 900. `cm1k_validate` (PR 4 version) cannot read them: the case has no large-scale forcing, so `wprof` is not in the dump |
 | Morrison, SP | `W/runs/routine/rico_sp_n64/merged/morrison/step_00{2881,2890,2930,2980}/{in,out}` | `C/reference/routines/morrison_rico_sp.tar` | Arguments of `MP_GRAUPEL`, 128x128 columns |
 | Morrison, DP | `W/runs/routine/rico_dp_n16/merged/morrison/...` (same steps) | `C/reference/routines/morrison_rico_dp.tar` | same. Replaced 19 Dec 14:20 PT: in copies made before that, `dt`, `dx` and the constants in `scalars.txt` are 16 times too large (arrays are right) |
 | Per-rank originals, BOMEX Morrison arguments | `W/runs/routine/{t,o}_*/dump` | not archived | `W/runs/routine/stale_*` and `t_rico_dp_n64` came from an outdated build: do not use |
 
 Checked: the dump code leaves the model's results bit-identical; the original routines, called on the dumped inputs, reproduce the dumped
 outputs bit for bit (BOMEX and RICO, SP and DP); `cm1k_validate` at the version of PR 4 gives 123 of 123 comparisons identical on each of
-the four cloudy cases.
+the four cloudy cases, and all comparisons (205 or 123) identical on the six `rico_sfc3` cases.
 
 ## Fortran oracle build (summary)
 
