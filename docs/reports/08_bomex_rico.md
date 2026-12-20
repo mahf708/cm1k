@@ -23,12 +23,12 @@ Means over hours 3-6 (BOMEX) and 20-24 (RICO).
 | Liquid water path (g/m²) | 5.95 | 5.95 | 6.63 ± 0.35 (5.70 to 7.62) | about 5 to 11 (mean curve, read from Fig. 2) |
 | Highest cloud fraction at one level (%) | 5.29 | 5.29 | 5.69 ± 0.22 (5.25 to 6.30) | about 6 |
 | Highest total TKE (m²/s²) | 0.480 | 0.479 | 0.440 ± 0.009 (0.419 to 0.456) | not given |
-| **RICO** | | | @N@ runs | vanZanten et al. 2011, precipitating runs |
-| Cloud cover (%) | @cldcover_win@ | 9 to 38, mean 19 |
-| Liquid water path, cloud + rain (g/m²) | @lwp_win@ | 4.8 to 47.7, mean 19.4 |
-| Rain water path (g/m²) | @rwp_win@ | 0.1 to 20.6, mean 3.8 |
-| Surface rain (mm/day) | @rain_rate_win@ | 0 to 1.1 (Table 3: 0 to 31 W/m²) |
-| Rain starts (h): 0.01 mm has fallen | @rain_start_total@ | not given |
+| **RICO** | | | 16 runs | vanZanten et al. 2011, precipitating runs |
+| Cloud cover (%) | 15.8 | 15.8 | 15.4 ± 0.3 (14.9 to 16.0) | 9 to 38, mean 19 |
+| Liquid water path, cloud + rain (g/m²) | 21.4 | 21.4 | 20.0 ± 0.9 (18.9 to 22.7) | 4.8 to 47.7, mean 19.4 |
+| Rain water path (g/m²) | 1.69 | 1.69 | 1.46 ± 0.40 (0.93 to 2.66) | 0.1 to 20.6, mean 3.8 |
+| Surface rain (mm/day) | 0.074 | 0.074 | 0.067 ± 0.028 (0.029 to 0.144) | 0 to 1.1 (Table 3: 0 to 31 W/m²) |
+| Rain starts (h): 0.01 mm has fallen | 22.6 | 22.6 | 19.9 ± 1.7 (16.2 to 22.9) | not given |
 
 Origin: computed by `oracle/ensemble_stats.py` from `cm1out_diag.nc` (every 60 s;
 `qcfrac_col`, `lwp`, `qcfrac`, `tke_res_zf + tke_sgs`, `rwp`, `rain`). Runs: `W/cases/runs/gpu_a/full_*_sp`
@@ -45,10 +45,10 @@ All arrays of the state, from t = 0, with the adaptive time step.
 |---|---|---|---|
 | BOMEX, single | 1 CPU rank | 1, 10, 100 | same bits |
 | BOMEX, single | 1 and 4 A100 | 1, 10, 100, 1000, 4000 (1 A100 also 300, 2000, 3000) | same bits |
-| BOMEX, single | 16 CPU ranks | @EARLY@ | same bits |
+| BOMEX, single | 16 CPU ranks | 1, 10, 100, 300, 1000, 2000, 3000, 4000 | same bits |
 | RICO, single | 1 and 16 CPU ranks, 1 A100 | 1, 10, 100 (16 ranks and A100 also 300, 1000) | same bits |
 | BOMEX, double | 1 and 16 CPU ranks | 1, 10, 100 (16 ranks also 300, 1000, 2000, 3000, 4000) | same bits as the Fortran with an exact dry-mass sum |
-| RICO, double | 16 and 64 CPU ranks | 1, 10, 100, 300 (64 ranks also 1000, 2000) | @DPY@ |
+| RICO, double | 16 and 64 CPU ranks | 1, 10, 100, 300 (64 ranks also 1000, 2000) | same bits as the Fortran with an exact dry-mass sum |
 
 Against the unmodified Fortran, double precision starts with round-off differences in
 the dry-mass sum ([report 01](01_dynamics_core.md)), which turbulence amplifies to
@@ -59,11 +59,15 @@ about 1 % at step 1000. On A100, double precision has round-off differences too.
 - **Single precision:** 12 BOMEX and 8 RICO members with the Fortran members' random
   numbers (`cm1k_run --member N`). Every one follows its Fortran partner to rounding for the
   whole run. In the 108 + 185 variables that both write, the largest relative
-  difference is @PAIRMAX@, in variables that depend on how an average is rounded.
+  difference is 6e-5, in third moments (rounding of averages). One exception: `zwspavgmax`,
+  the height of the highest mean wind, picks another level when two levels are equal to rounding.
 - Four resolved-TKE variables differ by 1 to 2 % on purpose: CM1 averages the velocities
   of the last two steps there, cm1k does not ([report 06](06_io.md)).
 - **Double precision, BOMEX, 24 members:** these are independent of the Fortran's runs, so
-  they test the statistics. @DPTEXT@
+  they test the statistics. Cloud cover, liquid water path and peak cloud fraction
+  agree with the 48 Fortran runs (t-tests, p = 0.13, 0.67, 0.27). The highest total TKE is
+  1.2 % higher (0.445 against 0.440 m²/s², p = 0.03); a tenth of that is the other definition of
+  resolved TKE, above. Of four quantities tested, one at p = 0.03 may be chance.
 
 ## What was added
 

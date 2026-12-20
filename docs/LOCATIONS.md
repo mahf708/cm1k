@@ -29,7 +29,7 @@ W = `/pscratch/sd/m/mahf708/cm1port` (scratch), C = `/global/cfs/cdirs/m5451/mah
 | `W/micro/` | Morrison port: `build/` (`mkcpu.sh`, `mkgpu.sh`), synthetic ice columns `synth_{sp,dp}`, test logs `log2_*`, reviews in `t/` | a few GB | yes |
 | `W/sgs/` | Surface layer and turbulence port: `build/` (`mkcpu.sh`, `mkgpu.sh`), Fortran references for other options (`ref/` 16 ranks, `ref1/` one rank and ice columns), test logs `logs/`, `gpu3/`, reviews `review/` | 125 GB | yes |
 | `W/restart/` | Restart files ([report 05](reports/05_restart.md)): `cm1k/` (clone), `mkcpu.sh`, `mkgpu.sh`, `cases/` (test scripts and runs), `bw/` (speed; large files), `logs/`, `review/` | 1.5 TB of test files, deletable | yes |
-| `W/cases/` | Full BOMEX and RICO ([report 08](reports/08_bomex_rico.md)): `cm1k/` (clone), `ref/` (Fortran with `adapt_dt = 1`; `*_g` one-rank dumps; `*_dpx` with the exact dry-mass sum), `runs/` (step-by-step checks, A100 runs), `ens/` (cm1k members), `fig/` (scripts), `mkcpu.sh`, `mkgpu.sh` | SIZE | yes |
+| `W/cases/` | Full BOMEX and RICO ([report 08](reports/08_bomex_rico.md)): `cm1k/` (clone), `ref/` (Fortran with `adapt_dt = 1`; `*_g` one-rank dumps; `*_dpx` with the exact dry-mass sum), `runs/` (step-by-step checks, A100 runs), `ens/` (cm1k members), `fig/` (scripts), `mkcpu.sh`, `mkgpu.sh` | 45 GB | yes |
 | `W/runs/stage_dump/` | Fortran dumps after each part of a step, used by `cm1k_validate`; `case.sh` makes them | 35 GB | yes |
 | `W/env_gpu.sh` | Modules for the CUDA builds | small | yes |
 | `W/cm1-ucla/` | Unmodified clone of cm1-ucla (78c10fc) | 162 MB | yes |
