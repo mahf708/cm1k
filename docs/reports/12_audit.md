@@ -118,16 +118,16 @@ codex and agy each read the whole repository, then the changes. Their texts are 
 sun of the stock namelist and not that of Barbados; and it counted the random seeds of the radiation: in single precision there are only 9,088
 different ones for 16,384 columns. Ideas we should take up:
 
-- A water and energy ledger for every process, to know how well the model conserves what it rains.
-- Put errors into the code on purpose and see whether the tests find them.
+- A water and energy ledger for every process, to know how well the model conserves what it rains. Done ([report 06](06_io.md), "Budgets").
+- Put errors into the code on purpose and see whether the tests find them. Done (below).
 - Run one case with several grid velocities. The clouds should not notice.
 - Compare cloud sizes, cold pools and spectra, not only profiles.
-- Rehearse an interrupted full-size run with a restart on another number of GPUs.
+- Rehearse an interrupted full-size run with a restart on another number of GPUs. Done at small size ([report 05](05_restart.md)).
 
 **agy** was strongest on the code: the limiter's allocations, the rank counts of the tests, the missing restart state, the stripes. Ideas:
 
 - One halo message for all moisture species instead of ten, and no waiting for the GPU between them.
-- Write files in the background while the model runs on.
+- Write files in the background while the model runs on. Done ([report 05](05_restart.md)).
 - One kernel for all levels of the profiles instead of several per level.
 - Radiation on coarser or alternating columns: at 20 m its one-dimensional columns are not physical anyway.
 - One small test with all production settings together. Done: `rrtmg_tests.cpp`, with a restart.
@@ -136,6 +136,9 @@ Both found two errors in the first version of these changes (the radiation inter
 `exp`). A third reading, of this page, corrected it in a dozen places: codex noticed that the runs called "Seifert-Beheng" had the default rain scheme,
 and a run with the right one was added; agy found claims wider than their tests. Claims that did not hold: a division by zero in the Morrison scheme cannot happen (agy showed this itself), and the 23% lost on 512 Frontier nodes is not
 explained by the allocations, which are the same on any number of nodes; it was not measured.
+
+Both also read the code for issues 20 to 35. Each found errors in the background writing that the tests had not shown ([report 05](05_restart.md), "Review"). agy found that the energy budget
+left out the vertical velocity, and that `t33` ignored `fix_wdiff`; codex found that a failed rename on rank 0 was not told to the other ranks.
 
 ## Tests of the tests (issue 35)
 
