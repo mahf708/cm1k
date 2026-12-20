@@ -9,7 +9,7 @@ def load(d):
     for l in open(f"{d}/index.txt"):
         t = l.split()
         if t[0][0] != "#": ix[t[0]] = t[1:]
-    sc = {t[0]: (t[1], t[3]) for t in (l.split() for l in open(f"{d}/scalars.txt"))}
+    sc = {t[0]: (t[1], t[3]) for t in (l.split() for l in open(f"{d}/scalars.txt")) if t}
     return ix, sc
 def main():
     A, B = sys.argv[1:3]; (ia, sa), (ib, sb) = load(A), load(B); bad = 0

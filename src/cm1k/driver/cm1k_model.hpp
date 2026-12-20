@@ -33,17 +33,22 @@ public:
   // points and whatever halo the dump holds for this rank.
   void read_field(const DumpReader& r, const std::string& dump_name, const FArray3& a, Stagger s) const;
   // Writes everything that load_dump needs to continue from here with the same
-  // bits: columns, the "a" arrays, rho, prs, ppx, microphysics history and the
-  // initial dry mass, one tree per rank, at working precision. Collective only
+  // bits: columns, the "a" arrays, rho, prs, ppx, microphysics history, the
+  // initial dry mass and what the processes add, one tree per rank, at working precision. Collective only
   // in that every rank writes.
   void write_dump(const std::string& root) const;
   std::string dump_dir(const std::string& root, int nstep, const std::string& stage = "") const;
 
+  // Dump that load_dump(root, nstep > 0) started from, otherwise null: a
+  // Process reads the state it carries from step to step in initialize().
+  const DumpReader* restart_dump() const { return m_restart.get(); }
+
   // Processes run in the order they are added. One added after start() is
   // initialized at once.
   void add(std::unique_ptr<Process> p);
-  // Large-scale forcing (testcase >= 1) and the microphysics: the
-  // moisture fix of ptype = 0, or Morrison (ptype = 5).
+  // Surface layer (bbc = 3), sub-grid turbulence (sgsmodel = 1), large-scale
+  // forcing (testcase >= 1) and the microphysics: the moisture fix of
+  // ptype = 0, or Morrison (ptype = 5).
   void add_default_processes();
   // Throws if the options ask for physics that no process provides; the first
   // step() checks this.
@@ -85,6 +90,7 @@ private:
   FieldRegistry m_fields;
   std::unique_ptr<Dyncore> m_dyn;
   std::vector<std::unique_ptr<Process>> m_proc;
+  std::unique_ptr<DumpReader> m_restart;
   int m_nstep = 0, m_nsound = 0;
   double m_mtime = 0;
   bool m_started = false, m_complete = false;

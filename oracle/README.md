@@ -8,13 +8,16 @@ Where the data sets are: [docs/LOCATIONS.md](../docs/LOCATIONS.md).
 |---|---|
 | `cm1dump.patch` | All source changes against cm1-ucla `78c10fc`: the dump code and its hooks. No change to the model's arithmetic |
 | `set_makefile.py`, `env_cpu.sh`, `build.sh` | Perlmutter GNU flags for single (SP) and double (DP) precision, modules, full build |
-| `run/rrun.sh` | One run: namelist edits, dump settings, launch |
+| `run/rrun.sh` | One run: namelist edits (more with `EXTRA="sfcmodel=3 set_flx=0"`), dump settings, launch |
 | `run/replay_all.sh`, `replay/` | Call one Fortran routine again from its dumped inputs and compare with its dumped outputs |
 | `cmpdump.py` | Compare two state or stage dumps on the global grid (any rank counts) |
 | `cmproutine.py` | Compare two per-routine directories |
 | `globaldump.py` | Assemble the state and stage dumps of a multi-rank run into the layout of a one-rank run |
+| `cold_case.py` | Cools a `.s3` stage and adds ice, to test the ice branches of the stability function with `replay_turb.exe` |
+| `run/replay_movesfc.sh`, `run/replay_rrtmg.sh` | The same check for the moving surface fields and for RRTMG |
+| `rrtmg_tables_dp.py` | 8-byte copies of the RRTMG tables, which a DP build needs |
 | `run/replay_turb.sh`, `replay/gen_turb.py` | The same check for the surface layer and subgrid turbulence |
-| `mergedump.py` | Merge the per-rank Morrison dumps into one global directory without halos |
+| `mergedump.py` | Merge the per-rank dumps of `morrison`, `rrtmg` or `movesfc` into one global directory without halos |
 | `maxima.py` | Domain maxima of chosen fields |
 
 ## Build
@@ -34,7 +37,7 @@ oracle/build.sh dp oracle_dp
 
 ## Run
 
-`rrun.sh <case dir> <bomex|rico|dyn|dynz|supercell> <build> <ranks> <steps> <routines|-> <routine steps|-> [state steps|-] [stage steps]`,
+`rrun.sh <case dir> <bomex|rico|dyn|dynz|supercell|ss11> <build> <ranks> <steps> <routines|-> <routine steps|-> [state steps|-] [stage steps]`,
 inside an allocation (it calls `srun`; in the CPU pool it uses `$POOL_NODES`). It starts from the cm1-ucla `les_ShallowCu` (BOMEX,
 64×64×75) or `les_ShallowCuPrecip` (RICO, 128×128×100) namelist and changes only `adapt_dt=0` (fixed dt: 3 s, 5 s), `timax`,
 `tapfrq`, `rstfrq` and `ppnode`; the difference is kept in `namelist.diff`.
@@ -47,12 +50,16 @@ inside an allocation (it calls `srun`; in the CPU pool it uses `$POOL_NODES`). I
 | RICO cloudy, with rain | `o_rico_sp_n64 rico oracle_sp 64 2980 morrison 2881,2890,2930,2980 2880,2881,2890,2980 2881,2890,2980` |
 | Supercell, with ice | `ice_sp_n64 supercell oracle_sp 64 900 morrison 225,300,600,900 0,224,225,299,300,599,600,899,900 225,300,600,900` |
 | RICO with `sfcmodel=3`, fixed roughness | `sfc3z_sp_n64 rico oracle_sp 64 2980 - - 0,1,99,100,2880,2881,2890,2980 1,100,2881,2890,2980`, after `EXTRA="sfcmodel=3 oceanmodel=1 cecd=3 xland0=2.0 set_znt=1 cnst_znt=0.0002"` |
+| RICO, moving domain | `mv50_sp_n64 rico oracle_sp 64 2980 movesfc 1,100,2881,2890,2980 0,1,99,100,2880,2881,2890,2980 1,100,2881,2890,2980`, after `EXTRA="sfcmodel=3 oceanmodel=1 cecd=3 xland0=2.0 set_znt=0 imove=1 umove=-9.9 vmove=-3.2 dx=50.0 dy=50.0"` (`mv100`: without dx, dy) |
+| RICO with RRTMG | `radday_sp_n64 rico oracle_sp 64 2980 rrtmg 12,2880,2976 0,1,2,12,13,2880,2881,2890,2976,2977,2980 2,13,2881,2890,2977`, after `EXTRA="radopt=2 dtrad=60.0 ctrlat=18.0 ctrlon=-61.5 year=2004 month=12 day=20 hour=13 minute=0 second=0"` (dusk: hour 19; sunset: hour 21, 390 steps, rrtmg at 0,360,372,384) |
+| SS11 on a small grid | `ss11_sp_n64 ss11 oracle_sp 64 4800 morrison,rrtmg,movesfc 1200,4800 0,1,1200,1201,4800 1,1201,4800` |
+| Supercell with hail; RICO with Seifert-Beheng rain | as above, after `EXTRA="ihail=1"`; `EXTRA="irain=1"` |
 | Dynamics only | `dyn_sp_n1 dyn oracle_sp 1 100 - - 0,1,2,10,100 1,2,10,100` (`dynz`: stretched z) |
 
 `EXTRA="name=value ..."` in the environment changes further namelist entries. The supercell needs `output_format=2` and `restart_format=2`
 (set by the script): CM1's GrADS output stops a DP run.
 
-DP: the same with `oracle_dp`. "Dry" means before any cloud forms; moisture is on.
+DP: the same with `oracle_dp`; with `radopt=2` also set `RRTMG_DATA` to the directory with the 8-byte tables. "Dry" means before any cloud forms; moisture is on.
 
 **What to expect.** SP results do not depend on the rank count. DP results do, at rounding level, because the dry-mass correction
 (`apmasscon=1`) uses a global sum: compare DP runs with the same number of ranks, or check a tolerance.
@@ -64,14 +71,14 @@ DP: the same with `oracle_dp`. "Dry" means before any cloud forms; moisture is o
 | `CM1_DUMP_DIR` | Output directory. Nothing is dumped unless it is set |
 | `CM1_DUMP_STEPS` | Steps for the full state, e.g. `0,1,10` (at most 100); or `CM1_DUMP_EVERY=n` (default: every step) |
 | `CM1_DUMP_STAGES` | Steps for the stage dumps |
-| `CM1_DUMP_ROUTINES`, `CM1_DUMP_ROUTINE_STEPS` | Routines (now: `morrison`) and steps for the argument dumps |
+| `CM1_DUMP_ROUTINES`, `CM1_DUMP_ROUTINE_STEPS` | Routines (`morrison`, `movesfc`, `rrtmg`) and steps for the argument dumps |
 
 ## Format
 
 ```
 <CM1_DUMP_DIR>/[rank_RRRR/]step_NNNNNN/                           state at the end of step N (0: initial state)
                            step_NNNNNN.<stage>/                   at a point inside step N
-                           routine/morrison/step_NNNNNN/{in,out}/ arguments of one call inside step N
+                           routine/<name>/step_NNNNNN/{in,out}/   arguments of one call inside step N (rrtmg: in, lw, sw, out)
 ```
 
 The `rank_RRRR` level exists only in runs with more than one rank. Step N is the value of `nstep` during the step, so the stage and
@@ -173,8 +180,8 @@ RICO with other surface settings (one-rank cases in `cloudy_ref`, SP and DP):
 - `ustm` is declared `INTENT(OUT)` in `SFCLAYREV1D` but read there. gfortran gives the intended result; a port must treat it as in/out.
 - Heights come from `dz*rmh`, density from `rf(:,:,1)`, and `thflux = hfx/(cpmm*rf)`. `ch` and `cq` are copies of `ck`, for output only.
 - Over water `SLAB` only writes `capg`, `qsfc` and `chklowq`; `tsk` stays fixed. It is skipped when `update_sfc` is false.
-- With `imove=1`, `solve3` (795-) also advects `znt ust hfx qfx qsfc tsk tmn` with `movesfc`, but not `ustm` and `mol`. These cases have `imove=0`.
-- **Not tested:** land, the neutral regime, `isftcflx=1,2`, the 2.85e-3 m limit on `znt`, `imove=1`, RRTMG fluxes, `testcase=16,17`.
+- With `imove=1`, `solve3` (795-) also advects `znt ust hfx qfx qsfc tsk tmn` with `movesfc`, but not `ustm` and `mol`. See "Moving domain".
+- **Not tested:** land, the neutral regime, `isftcflx=1,2`, the 2.85e-3 m limit on `znt`, RRTMG fluxes, `testcase=16,17`.
 
 Replays are bit-identical on every rank, halos included: 320 comparisons each for `rico_sfc3z` and `rico_sfc3c` in SP and in DP, 48 each for
 `rico_sfc3s`. In SP, 1 and 64 ranks agree bit for bit at step 100.
@@ -223,4 +230,134 @@ Largest values in the input of `MP_GRAUPEL`, SP (DP agrees to about 1%):
 | 900 | 6.92 | 9.13 | 2.31 | 1.01 | 11.7 | 53 | about 78000 cells with graupel, 8600 of them above 0 C |
 
 All 256 replays in SP and all 256 in DP are bit-identical. In SP, 1 and 64 ranks agree bit for bit in every state and stage dump.
-**Not tested:** hail (`ihail=1`), `iautoc=1`, prognostic droplet number, and the droplet numbers of the LES cases together with ice.
+**Not tested:** prognostic droplet number, and the droplet numbers of the LES cases together with ice.
+
+### Other settings: hail, and Seifert-Beheng rain
+
+| Case | Setting | What is there | Replays |
+|---|---|---|---|
+| `supercell_hail` | the supercell with `ihail=1`, its stock value | same steps as above; largest qg 13.7 g/kg at step 900 | 256 of 256, SP and DP |
+| `ss11` | `irain=1`, `ndcnst=100`, as in `les_SCT_SS11` | stratocumulus, qc up to 1.1 g/kg; only weak drizzle, qr up to 1e-4 g/kg (steps 1200, 4800) | 128 of 128, SP and DP |
+| `rico_irain1` | RICO with `irain=1`, `ndcnst=70` | real rain: qr up to 0.46 g/kg (steps 2881, 2890, 2980) | 192 of 192, SP and DP |
+
+- **The switch for Seifert-Beheng is `irain`, not `iautoc`.** `irain=0` is Khairoutdinov-Kogan. Morrison never reads `iautoc` (it belongs to the
+  Goddard scheme). Among the stock cases only SS11 sets `irain=1`; BOMEX and RICO do not set it and get 0.
+- `ihail` changes constants in `GRAUPEL_INIT` only.
+- With `radopt=2` the routine also returns the effective radii `effc effi effs` (m). It does not write their halos, which keep CM1's start
+  value of 25e-6.
+- `ss11` is the Sandu and Stevens transition case on 64x64x160 points (100 m x 20 m, top 3.2 km, dt 3 s) instead of 256x256x585 at 35 m x 5 m. It is
+  a test of the code paths, not of the physics. The dycore validator of PR 4 does not have `testcase=16`.
+
+## Moving domain (`imove=1`)
+
+MAGPIE moves the grid with the wind. `rico_mv100` and `rico_mv50` are `rico_sfc3c` (RICO, `sfcmodel=3`, Charnock) with `imove=1`, `umove=-9.9`,
+`vmove=-3.2` m/s, on dx = 100 m and 50 m. Fixed translation only: at `78c10fc` nothing follows the mean wind
+(`do_adapt_move` tracks a vortex centre).
+
+| What reads `umove`, `vmove` | Where | Checked by |
+|---|---|---|
+| base-state and geostrophic wind, shifted once (fix A5) | base.F 3485-3547 | state 0: `u0 v0 ug vg` are exactly one (`umove`, `vmove`) below those of `rico_sfc3c` |
+| Coriolis and large-scale pressure gradient | solve1.F 587-610 | `s1`, states |
+| ground-relative wind for the surface layer and drag | turb.F 279 | `s3`, `sgs`, turbulence replay |
+| translation of the surface fields (`movesfc`, fix A6) | solve3.F 794-856 | `routine/movesfc` |
+| swath of the maximum wind | solve3.F 862- | `sws` is not dumped |
+| nudging, no-slip and free-slip walls, terrain, parcels | several | not tested (off) |
+
+Advection itself uses the grid-relative wind and has no `imove` term. The periodic boundaries do not know about `imove` either.
+
+`solve3` calls `movesfc` for `znt ust hfx qfx qsfc tsk tmn tslb` (if `sfcmodel` is 2, 3 or 4) and for plane 2 of `rain`, the accumulation that moves
+with the ground. `in/` and `out/` of `routine/movesfc` hold these fields just before and after.
+
+- The scheme is the model's WENO (order from `hadvordrs`) upwind for `-umove`, three RK steps. Each field has its own weight epsilon, 1e-18
+  times 1e-4 (`znt`), 1 (`ust`), 100 (`hfx`), 1e-6 (`qfx qsfc`), 200 (`tsk tmn tslb`), 10 (`rain`). The product is taken in the default real and then
+  widened to double.
+- **Sub-steps (A6):** `cmove = dt*(|umove|/min_dx + |vmove|/min_dy)`; above 1 the step is split into `ceiling(cmove)` parts. `mv100` has 0.655 (one
+  step) and `mv50` 1.31 (two). At 20 m spacing the surface needs sub-steps as soon as dt exceeds 1.5 s.
+- A direction with a speed of 0.01 m/s or less is skipped.
+- **Every stage ends in `max(0, ...)`, also for the signed fluxes.** A negative `hfx` becomes 0. Over water this has no effect, because
+  `SFCLAYREV` recomputes the fluxes and reads the old `hfx` only over land (sfclayrev.F 529). Our cases have no negative flux.
+- `ustm` and `mol`, which the surface layer also carries from step to step, are not moved.
+- Only owned points are written. The surface-layer code fills the halos later.
+
+`replay/replay_movesfc.exe` runs on one rank from the merged dumps of all ranks, so a match also shows that the decomposition does not matter. All
+steps are bit-identical: 1 100 2881 2890 2980 for `mv100` and `mv50`, 1200 4800 for `ss11`, SP and DP. The turbulence replay gives
+320 of 320 for each of the four RICO runs, and `cm1k_validate` (PR 4) 205 of 205. In SP, 1 and 64 ranks agree at step 100 (`mv50`, `ss11`).
+
+## Radiation (RRTMG)
+
+`radopt=2`, `dtrad=60`. `radiation_driver.F` is called after `solve3` and after the state dump of the step, so the heating it returns is in the
+**next** state dump and acts from the next step on. There is one call at the start (step 0), then one every 60 s of model time: with dt = 5 s in
+steps 12, 24, 36, ...
+
+| Case (SP and DP) | Steps | What it tests |
+|---|---|---|
+| `rico_radday` | 12 2880 2976 | clear; cloudy near local noon (cosine of the zenith angle 0.72) |
+| `rico_raddusk` | 12 2880 2976 | clear by day; cloudy at night, longwave only |
+| `rico_radset` | 0 360 372 384 | start-up call; last call before sunset, first two after it (fix A7) |
+| `ss11` | 1200 4800 | stratocumulus; background above the top from `input_sounding` (fix A3); 160 levels |
+
+`routine/rrtmg/step_N` has four directories:
+
+- **`in`**: every argument of `RRTMG_LWRAD` and `RRTMG_SWRAD`, named after the dummy arguments: `p8w p3d pi3d dz8w t3d t8w rho3d cldfra qv..qg o30 effc effi
+  effs`, surface fields, `coszen`, dates, switches. Also `p_top` (argument of `rrtmg_lwinit`), the background column `pbg tbg qbg` if
+  `nbg > 0`, and the old values of all outputs.
+- **`lw`**, **`sw`**: what the two routines return: heating rates (K/s), also clear-sky, and top and surface fluxes (W/m2).
+- **`out`**: the four heating rates after the conversion for `eqtset=2`, as the model uses them.
+
+2-D fields have no halos. The driver's own preparation (interface pressure, cloud fraction, sun angle) is not replayed: test it with the state
+dump of the same step as input and `in` as output.
+
+**For the port:**
+
+- Columns are independent, also in the random cloud sampling (McICA, `irng=0`, maximum-random overlap).
+- **The random numbers are seeded from the fractional part of the pressure (Pa) in the lowest four layers.** One changed last bit in `p3d` gives other
+  cloud samples in that column. So compare the routine on identical inputs. Between SP and DP, or after a DP drift, only clear columns and
+  averages are comparable.
+- **The longwave column is much deeper than the model.** It is filled up to the top of the atmosphere with layers of about 4 hPa:
+  `nlayers = kme + nint(p_top/4 hPa) - 1`. RICO, with its top at 632 hPa, has 258 layers for 100 model levels; `ss11` has 334 for 160. Cost and
+  memory per column follow `nlayers`, which comes from the base state and is the same for all columns. The shortwave adds only one layer.
+- Layer pressure `p3d` and interface pressure `p8w` are separate inputs (model and hydrostatic); do not derive one from the other.
+- `radiation_driver` must zero `gsw` and `glw` before the call: at night the shortwave routine does not write `gsw`. All other outputs are
+  written in every owned cell, day and night (tested with `REPLAY_POISON=1`). Levels `0` and `nk+1` are never written.
+- Constants: RRTMG uses CM1's `cp` and `g` (fix A4).
+- Not in the data: profiles of the fluxes, ice clouds, snow or sea ice, land, aerosol, other overlap options.
+
+`replay/replay_rrtmg.exe <step dir> <out dir>` needs `RRTMG_LW_DATA` and `RRTMG_SW_DATA` in the working directory. Replays are bit-identical for every rank,
+step and stage: 576 comparisons each for `radday` and `raddusk`, 768 for `radset`, 384 for `ss11`, in SP and in DP. The turbulence replay (192
+each for `radday` and `raddusk`) and `cm1k_validate` agree as well; the latter starts at `s1`, so it does not test the radiative heating term
+in `solve1` (fix A2). Use `s1` of steps 361 and 373 of `rico_radset` for that. In SP, 1 and 64 ranks agree at step 13 of `rico_radday`.
+
+### Tables in double precision
+
+The two table files hold big-endian **4-byte** reals. A DP build reads them into 8-byte arrays, runs past the first record and stops ("error
+reading RRTMG_LW_DATA"). The oracle's DP runs use copies made by `rrtmg_tables_dp.py`, in which each value is promoted exactly; the one
+integer per shortwave record (`layreffr`) stays 4 bytes. DP results therefore have 4-byte coefficients. A port should read the original files and
+promote.
+
+### The WRF stubs (trap 11 of the port brief)
+
+RRTMG comes from WRF and calls WRF's parallel and message routines. CM1 replaces them in `module_ra_etc.F`:
+
+| Stub | What it does | Effect |
+|---|---|---|
+| `wrf_dm_on_monitor()` | `.true.` on every rank | every rank takes the "only the root does this" branches |
+| `wrf_dm_bcast_*` | nothing | no broadcast; none is needed, because every rank did the work itself |
+| `wrf_debug(level, text)` | prints if `level <= wrf_debug_level`, which is 0 | the calls in RRTMG (levels 100, 150) are silent |
+| `wrf_error_fatal` | prints, then `STOP 'wrf_abort'` | **no `MPI_Abort`, and exit code 0** |
+
+Call sites:
+
+- `module_ra_rrtmg_{lw,sw}.F`: the `rrtmg_{lw,sw}lookuptable` routines choose a unit, open the file, read 16 and 14 records and close it, each
+  behind `IF (wrf_dm_on_monitor())`. The other such branches only guard messages. The `DM_BCAST` macros are commented out.
+- `module_ra_etc.F` 880-: `read_CAMgases` is compiled but only called with `CLWRFGHG`, which is not defined. It would call `wrf_debug(0, ...)`, which
+  prints two strings that were never set.
+- Thompson, the radar module, GFDL and ocean mixed-layer codes also call the stubs; our cases do not use them.
+
+Result: **the stubs are correct but do not scale, and errors are hidden.**
+
+1. Every rank opens and reads both files (1.5 MB) at start. That is harmless on 64 ranks, but not on thousands of GPUs. The port should
+   read on one rank and broadcast.
+2. If a stub were "fixed" to be true only on the root, the tables on all other ranks would stay unset, because the broadcasts do nothing.
+   The two must change together.
+3. After a fatal error in RRTMG the job ends with exit code 0 (seen in the DP run with the 4-byte tables), so a script or a job chain takes it for a
+   success. If only some ranks fail, nothing stops the others. Check for "Program terminated normally" in the log, as `rrun.sh` does.

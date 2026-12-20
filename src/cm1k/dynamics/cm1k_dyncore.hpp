@@ -44,6 +44,10 @@ public:
   // max over the domain of CM1's Courant number (cflmax) of the current state
   double courant(Real dt) const;
 
+  // Work arrays that a Process may use inside add_tendencies and diagnose
+  // (not in adjust). Their contents do not survive the call.
+  const DynScratch& scratch() const { return m_w; }
+
   // The RK-stage pieces below are public only because nvcc requires it of
   // functions that contain device lambdas.
   void thermo_coefficients();

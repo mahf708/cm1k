@@ -27,6 +27,7 @@ W = `/pscratch/sd/m/mahf708/cm1port` (scratch), C = `/global/cfs/cdirs/m5451/mah
 | `W/dyncore/validate/init4/`, `W/dyncore/gpu/{init1,init3,ab,scale2}/` | Logs of the initial-state, driver, halo, restart and multi-node tests ([report 03](reports/03_driver.md)); `task.sh` is what ran | 2 GB | yes |
 | `W/runs/stage_dump/dyn_{sp,dp}_n16/`, `W/runs/{bomex,rico}_dump/ref_{sp,dp}_n16/` | 16-rank Fortran dumps with halos, for `cm1k_validate ... halos` | in the rows above and below | yes |
 | `W/micro/` | Morrison port: `build/` (`mkcpu.sh`, `mkgpu.sh`), synthetic ice columns `synth_{sp,dp}`, test logs `log2_*`, reviews in `t/` | a few GB | yes |
+| `W/sgs/` | Surface layer and turbulence port: `build/` (`mkcpu.sh`, `mkgpu.sh`), Fortran references for other options (`ref/` 16 ranks, `ref1/` one rank and ice columns), test logs `logs/`, `gpu3/`, reviews `review/` | 125 GB | yes |
 | `W/runs/stage_dump/` | Fortran dumps after each part of a step, used by `cm1k_validate`; `case.sh` makes them | 35 GB | yes |
 | `W/env_gpu.sh` | Modules for the CUDA builds | small | yes |
 | `W/cm1-ucla/` | Unmodified clone of cm1-ucla (78c10fc) | 162 MB | yes |
@@ -48,13 +49,21 @@ Extra archives are tar files with `SHA256SUMS`. BOMEX and RICO are warm: only th
 | Surface layer with `sfcmodel=3` (SS11, MAGPIE) | `W/runs/cloudy_ref/rico_sfc3{z,c,s}_{sp,dp}/` | `C/reference/cloudy_stages/rico_sfc3*.tar` (states, `.s3`, `.sgs` only) | One-rank cases. z: fixed roughness, c: Charnock, s: cold water. Steps 1 100 2881 2890 2980 (s: 1 100 400) |
 | Morrison with ice, SP and DP | `W/runs/cloudy_ref/supercell_{sp,dp}/morrison/step_000{225,300,600,900}/{in,out}` | `C/reference/routines/morrison_supercell_{sp,dp}.tar` | Arguments of `MP_GRAUPEL`, 120x120 columns |
 | Whole steps with ice | `W/runs/cloudy_ref/supercell_{sp,dp}/dump` | `C/reference/cloudy_stages/supercell_{sp,dp}.tar` | One-rank cases: states 0 224 225 299 300 599 600 899 900, all stages at 225 300 600 900. `cm1k_validate <case> stages N...` reads them since the Morrison ice check of 19 Dec (no large-scale forcing in this case) |
+| Moving domain (`imove=1`) | `W/runs/cloudy_ref/rico_mv{100,50}_{sp,dp}/` | `C/reference/cloudy_stages/rico_mv*.tar` | One-rank cases, RICO with `sfcmodel=3` moving at (-9.9, -3.2) m/s, dx 100 m and 50 m. Steps 1 100 2881 2890 2980, all stages |
+| Surface translation (`movesfc`) | `movesfc/step_*/{in,out}` in the two cases above and in `ss11_{sp,dp}` | `C/reference/routines/movesfc_{sp,dp}.tar` | The moved surface fields before and after |
+| RRTMG, longwave and shortwave | `W/runs/cloudy_ref/{rico_radday,rico_raddusk,rico_radset,ss11}_{sp,dp}/rrtmg/step_*/{in,lw,sw,out}` | `C/reference/routines/rrtmg_{sp,dp}.tar` | Arguments and results, 128x128 (SS11: 64x64) columns; also the tables (4-byte in `sp`, 8-byte in `dp`) |
+| Whole steps with radiation | the same directories, `dump/` | `C/reference/cloudy_stages/{rico_radday,rico_radset,ss11}_{sp,dp}.tar` (`radday` without `.s1 .s2 .mp`) | One-rank cases. `ss11` is the Sandu and Stevens case on a small grid |
+| Morrison: hail, SS11, RICO with Seifert-Beheng rain | `W/runs/cloudy_ref/{supercell_hail,ss11,rico_irain1}_{sp,dp}/morrison/` | `C/reference/routines/morrison_hail_ss11_irain1_{sp,dp}.tar`; whole steps with hail: `cloudy_stages/supercell_hail_{sp,dp}.tar` | Arguments of `MP_GRAUPEL` |
+| RRTMG tables for DP builds | `W/build/rrtmg_dp_tables/` | in `rrtmg_dp.tar` | made by `oracle/rrtmg_tables_dp.py` |
 | Morrison, SP | `W/runs/routine/rico_sp_n64/merged/morrison/step_00{2881,2890,2930,2980}/{in,out}` | `C/reference/routines/morrison_rico_sp.tar` | Arguments of `MP_GRAUPEL`, 128x128 columns |
 | Morrison, DP | `W/runs/routine/rico_dp_n16/merged/morrison/...` (same steps) | `C/reference/routines/morrison_rico_dp.tar` | same. Replaced 19 Dec 14:20 PT: in copies made before that, `dt`, `dx` and the constants in `scalars.txt` are 16 times too large (arrays are right) |
 | Per-rank originals, BOMEX Morrison arguments | `W/runs/routine/{t,o}_*/dump` | not archived | `W/runs/routine/stale_*` and `t_rico_dp_n64` came from an outdated build: do not use |
 
 Checked: the dump code leaves the model's results bit-identical; the original routines, called on the dumped inputs, reproduce the dumped
 outputs bit for bit (BOMEX and RICO, SP and DP); `cm1k_validate` at the version of PR 4 gives 123 of 123 comparisons identical on each of
-the four cloudy cases, and all comparisons (205 or 123) identical on the six `rico_sfc3` cases.
+the four cloudy cases, and all comparisons (205 or 123) identical on the six `rico_sfc3` cases
+and on the `rico_mv*`, `rico_radday`, `rico_raddusk` and `rico_irain1` cases. On `rico_radset_dp` 3 of 164 differ in the last bit (relative 1e-16).
+It cannot run `ss11` (`testcase=16`) or the supercells.
 
 ## Fortran oracle build (summary)
 

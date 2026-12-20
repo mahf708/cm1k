@@ -1,26 +1,28 @@
 diff --git a/cm1r21.0/src/Makefile b/cm1r21.0/src/Makefile
-index 79e2735..1456535 100644
+index 79e2735..b223cef 100644
 --- a/cm1r21.0/src/Makefile
 +++ b/cm1r21.0/src/Makefile
-@@ -130,6 +130,8 @@ DM = -DMPI
+@@ -130,6 +130,10 @@ DM = -DMPI
  #-----------------------------------------------------------------------------
  
  SRC   = constants.F \
 +	cm1dump.F \
 +	cm1dump_morrison.F \
++	cm1dump_movesfc.F \
++	cm1dump_rrtmg.F \
  	codever.F \
  	input.F \
  	adv.F \
-@@ -269,7 +271,7 @@ FORCE:
+@@ -269,7 +273,7 @@ FORCE:
  
  cm1:			$(OBJS)
  			$(FC) $(OBJS) $(FFLAGS) $(OUTPUTINC) $(OUTPUTLIB) $(LINKOPTS) -o ../run/cm1.exe
 -			$(AR) onefile.F $(SRC) code_version.inc
-+			$(AR) onefile.F $(SRC) cm1dump_state.inc cm1dump_stage.inc cm1dump_sgs.inc code_version.inc
++			$(AR) onefile.F $(SRC) cm1dump_state.inc cm1dump_stage.inc cm1dump_sgs.inc cm1dump_rrtmg.inc code_version.inc
  			mv onefile.F ../run
  
  .F.o:
-@@ -286,13 +288,14 @@ clean:
+@@ -286,13 +290,14 @@ clean:
  # DEPENDENCIES : only dependencies after this line (don't remove the word DEPENDENCIES)
  
  adv.o: constants.o input.o pdef.o adv_routines.o ib_module.o numdiss.o
@@ -36,19 +38,36 @@ index 79e2735..1456535 100644
  cm1libs.o: input.o constants.o
  comm.o: input.o bc.o
  diff2.o: constants.o input.o
-@@ -323,9 +326,10 @@ module_bl_mynn.o: module_ra_etc.o
+@@ -323,22 +328,25 @@ module_bl_mynn.o: module_ra_etc.o
  module_sf_mynn.o: module_ra_etc.o module_bl_mynn.o
  module_bl_myjpbl.o: module_ra_etc.o
  module_sf_myjsfc.o: module_ra_etc.o
 -morrison.o: input.o constants.o
 +morrison.o: input.o constants.o cm1dump.o
 +cm1dump_morrison.o: cm1dump.o input.o constants.o morrison.o
++cm1dump_movesfc.o: cm1dump.o input.o constants.o
++cm1dump_rrtmg.o: cm1dump.o input.o constants.o module_ra_rrtmg_lw.o
  module_mp_jensen_ishmael.o: input.o module_ra_etc.o
 -mp_driver.o: constants.o input.o misclibs.o kessler.o goddard.o thompson.o lfoice.o morrison.o module_mp_nssl_2mom.o module_mp_p3.o module_mp_jensen_ishmael.o interp_routines.o
 +mp_driver.o: cm1dump.o cm1dump_morrison.o constants.o input.o misclibs.o kessler.o goddard.o thompson.o lfoice.o morrison.o module_mp_nssl_2mom.o module_mp_p3.o module_mp_jensen_ishmael.o interp_routines.o
  param.o: constants.o input.o init_terrain.o bc.o comm.o thompson.o morrison.o module_mp_nssl_2mom.o goddard.o lfoice.o module_mp_p3.o module_mp_jensen_ishmael.o ib_module.o eddy_recycle.o lsnudge.o
  parcel.o: constants.o input.o cm1libs.o bc.o comm.o writeout_nc.o
  pdef.o: input.o bc.o comm.o
+ pdcomp.o: constants.o input.o adv.o poiss.o ib_module.o
+ poiss.o: input.o singleton.o
+-radiation_driver.o: constants.o input.o bc.o radtrns3d.o module_ra_etc.o module_ra_rrtmg_lw.o module_ra_rrtmg_sw.o cm1libs.o
++radiation_driver.o: cm1dump_rrtmg.inc cm1dump_rrtmg.o cm1dump.o constants.o input.o bc.o radtrns3d.o module_ra_etc.o module_ra_rrtmg_lw.o module_ra_rrtmg_sw.o cm1libs.o
+ radtrns3d.o: irrad3d.o sorad3d.o radlib3d.o
+ restart_write.o: constants.o input.o writeout_nc.o lsnudge.o
+ restart_read.o: constants.o input.o writeout_nc.o lsnudge.o goddard.o lfoice.o restart_write.o
+ sfcphys.o: constants.o input.o cm1libs.o
+ solve1.o: constants.o input.o bc.o diff2.o turbtend.o misclibs.o testcase_simple_phys.o eddy_recycle.o lsnudge.o numdiss.o
+ solve2.o: constants.o input.o bc.o comm.o adv.o adv_routines.o sound.o sounde.o soundns.o soundcb.o anelp.o misclibs.o module_mp_nssl_2mom.o ib_module.o numdiss.o
+-solve3.o: constants.o input.o bc.o comm.o adv_routines.o misclibs.o parcel.o lsnudge.o
++solve3.o: cm1dump_movesfc.o cm1dump.o constants.o input.o bc.o comm.o adv_routines.o misclibs.o parcel.o lsnudge.o
+ sorad3d.o: radlib3d.o
+ sound.o: constants.o input.o misclibs.o bc.o comm.o ib_module.o
+ sounde.o: constants.o input.o misclibs.o bc.o comm.o ib_module.o
 diff --git a/cm1r21.0/src/cm1.F b/cm1r21.0/src/cm1.F
 index e2ed0f1..74f9d96 100644
 --- a/cm1r21.0/src/cm1.F
@@ -683,6 +702,345 @@ index 0000000..f10aec0
 +  end subroutine dump_morrison
 +
 +  END MODULE cm1dump_morrison
+diff --git a/cm1r21.0/src/cm1dump_movesfc.F b/cm1r21.0/src/cm1dump_movesfc.F
+new file mode 100644
+index 0000000..1c9c063
+--- /dev/null
++++ b/cm1r21.0/src/cm1dump_movesfc.F
+@@ -0,0 +1,81 @@
++!-----------------------------------------------------------------------
++!
++!  cm1dump_movesfc:  the surface fields that solve3 translates when the
++!  domain moves (imove = 1), before (io = 'in') and after (io = 'out') the
++!  calls of movesfc (adv_routines.F).  Called by solve3.F and by the
++!  standalone replay driver (oracle/replay/replay_movesfc.F).
++!  The swaths (sws, svs, ...) are moved later in solve3 and are not here.
++!
++!-----------------------------------------------------------------------
++
++  MODULE cm1dump_movesfc
++
++  implicit none
++  private
++  public :: dump_movesfc
++
++  CONTAINS
++
++  subroutine dump_movesfc(io,root,nstep,nsoil,dt,uh,vh,znt,ust,hfx,qfx,qsfc,tsk,tmn,tslb,rain)
++  use input
++  use constants , only : epsilon,cfl_move
++  use cm1dump
++  implicit none
++  character(len=*), intent(in) :: io,root
++  integer, intent(in) :: nstep,nsoil
++  real, intent(in) :: dt
++  real, intent(in), dimension(ib:ie) :: uh
++  real, intent(in), dimension(jb:je) :: vh
++  real, intent(in), dimension(ib:ie,jb:je) :: znt,ust,tsk
++  real, intent(in), dimension(ibl:iel,jbl:jel) :: hfx,qfx,qsfc,tmn
++  real, intent(in), dimension(ibl:iel,jbl:jel,nsoil) :: tslb
++  real, intent(in), dimension(ib:ie,jb:je,nrain) :: rain
++
++    if( len_trim(root).gt.0 )then
++      call rdump_begin('movesfc',nstep,io,root)
++    else
++      call rdump_begin('movesfc',nstep,io)
++    endif
++    call dump3('znt',znt,ib,ie,jb,je,1,1)
++    call dump3('ust',ust,ib,ie,jb,je,1,1)
++    call dump3('hfx',hfx,ibl,iel,jbl,jel,1,1)
++    call dump3('qfx',qfx,ibl,iel,jbl,jel,1,1)
++    call dump3('qsfc',qsfc,ibl,iel,jbl,jel,1,1)
++    call dump3('tsk',tsk,ib,ie,jb,je,1,1)
++    call dump3('tmn',tmn,ibl,iel,jbl,jel,1,1)
++    call dump3('tslb',tslb,ibl,iel,jbl,jel,1,nsoil)
++    if( output_rain.ge.1 ) call dump3('rain',rain,ib,ie,jb,je,1,nrain)
++    if( io.eq.'in' )then
++      call dump1('uh',uh,ib,ie)
++      call dump1('vh',vh,jb,je)
++      call rdump_r('dt',dt)
++      call rdump_r('umove',umove)
++      call rdump_r('vmove',vmove)
++      call rdump_r('rdx',rdx)
++      call rdump_r('rdy',rdy)
++      call rdump_r('min_dx',min_dx)
++      call rdump_r('min_dy',min_dy)
++      call rdump_r('cfl_move',cfl_move)
++      call rdump_r('cmove',dt*( abs(umove)/min_dx + abs(vmove)/min_dy ))   ! as in movesfc
++      call rdump_r('epsilon',epsilon)
++      call rdump_i('num_soil_layers',nsoil)
++      call rdump_i('hadvordrs',hadvordrs)
++      call rdump_i('imoist',imoist)
++      call rdump_i('output_rain',output_rain)
++      call rdump_i('nrain',nrain)
++      call rdump_i('ngxy',ngxy)
++      call rdump_i('ni',ni)
++      call rdump_i('nj',nj)
++      call rdump_i('nx',nx)
++      call rdump_i('ny',ny)
++      call rdump_i('ibw',ibw)
++      call rdump_i('ibe',ibe)
++      call rdump_i('ibs',ibs)
++      call rdump_i('ibn',ibn)
++      call rdump_consts()
++    endif
++    call rdump_end()
++
++  end subroutine dump_movesfc
++
++  END MODULE cm1dump_movesfc
+diff --git a/cm1r21.0/src/cm1dump_rrtmg.F b/cm1r21.0/src/cm1dump_rrtmg.F
+new file mode 100644
+index 0000000..67ef0dd
+--- /dev/null
++++ b/cm1r21.0/src/cm1dump_rrtmg.F
+@@ -0,0 +1,226 @@
++!-----------------------------------------------------------------------
++!
++!  cm1dump_rrtmg:  what radiation_driver passes to RRTMG_LWRAD and
++!  RRTMG_SWRAD (io = 'in', just before the longwave call), what the two
++!  return ('lw' just after the longwave, 'sw' just after the shortwave), and
++!  the tendencies after the conversion for eqtset = 2 ('out').
++!  Called by radiation_driver.F (cm1dump_rrtmg.inc) and by the standalone
++!  replay driver (oracle/replay/replay_rrtmg.F).
++!  2D arrays are written on the owned points only (some are local arrays of
++!  radiation_driver, whose halos are never set).
++!  'in' also holds the arrays that the two wrappers return, because on a
++!  night column they are not all written.
++!
++!-----------------------------------------------------------------------
++
++  MODULE cm1dump_rrtmg
++
++  implicit none
++  private
++  public :: dump_rrtmg
++
++  CONTAINS
++
++  subroutine dump_rrtmg( &
++                io,root,nstep,mtime,p8w,p3d,pi3d,dz8w,t3d,t8w, &
++                rho3d,cldfra,qv,qc,qr,qi,qs,qg,o30,effc, &
++                effi,effs,lwten,lwtenc,swten,swtenc,emiss,tsk,xland,xice, &
++                xsnow,albd,xlat,xlong,coszen,lwupt,lwuptc,lwdnt,lwdntc,lwupb, &
++                lwupbc,lwdnb,lwdnbc,glw,olr,lwcf,swupt,swuptc,swdnt,swdntc, &
++                swupb,swupbc,swdnb,swdnbc,swcf,gsw,coszr,swddir,swddni,swddif, &
++                swdownc,swddnic,swddirc,xtime,gmt,degrad,declin,solcon,julian,co2out, &
++                icloud,cldovrlp,o3input,has_reqc,has_reqi,has_reqs,mp_physics,calc_clean_atm_diag,yr,julday, &
++                warm_rain,is_cammgmp_used,f_qv,f_qc,f_qr,f_qi,f_qs,f_qg,p_top )
++  use input
++  use constants , only : rd,g,cp,cv,cvv,cpl,cpi
++  use module_ra_rrtmg_lw , only : nbg,pbg,tbg,qbg
++  use cm1dump
++  implicit none
++  character(len=*), intent(in) :: io,root
++  integer, intent(in) :: nstep
++  double precision, intent(in) :: mtime
++  real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: p8w,p3d,pi3d,dz8w,t3d,t8w,rho3d,cldfra,qv,qc
++  real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: qr,qi,qs,qg,o30,effc,effi,effs,lwten,lwtenc
++  real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: swten,swtenc
++  real, intent(in), dimension(ib:ie,jb:je) :: emiss,tsk,xland,xice,xsnow,albd,xlat,xlong,coszen,lwupt
++  real, intent(in), dimension(ib:ie,jb:je) :: lwuptc,lwdnt,lwdntc,lwupb,lwupbc,lwdnb,lwdnbc,glw,olr,lwcf
++  real, intent(in), dimension(ib:ie,jb:je) :: swupt,swuptc,swdnt,swdntc,swupb,swupbc,swdnb,swdnbc,swcf,gsw
++  real, intent(in), dimension(ib:ie,jb:je) :: coszr,swddir,swddni,swddif,swdownc,swddnic,swddirc
++  real, intent(in) :: xtime,gmt,degrad,declin,solcon,julian,co2out,p_top
++  integer, intent(in) :: icloud,cldovrlp,o3input,has_reqc,has_reqi,has_reqs,mp_physics,calc_clean_atm_diag,yr,julday
++  logical, intent(in) :: warm_rain,is_cammgmp_used,f_qv,f_qc,f_qr,f_qi,f_qs,f_qg
++
++    ! the wrappers take every array with bounds ib:ie,jb:je,kb:ke
++    if( ibr.ne.ib .or. ier.ne.ie .or. kbr.ne.kb .or. ker.ne.ke .or. ibl.ne.ib .or. iel.ne.ie )then
++      print *,'cm1dump_rrtmg: unexpected array bounds'
++      call stopcm1
++    endif
++    if( len_trim(root).gt.0 )then
++      call rdump_begin('rrtmg',nstep,io,root)
++    else
++      call rdump_begin('rrtmg',nstep,io)
++    endif
++    if( io.eq.'in' )then
++      call d3('p8w',p8w)
++      call d3('p3d',p3d)
++      call d3('pi3d',pi3d)
++      call d3('dz8w',dz8w)
++      call d3('t3d',t3d)
++      call d3('t8w',t8w)
++      call d3('rho3d',rho3d)
++      call d3('cldfra',cldfra)
++      call d3('qv',qv)
++      call d3('qc',qc)
++      call d3('qr',qr)
++      call d3('qi',qi)
++      call d3('qs',qs)
++      call d3('qg',qg)
++      call d3('o30',o30)
++      call d3('effc',effc)
++      call d3('effi',effi)
++      call d3('effs',effs)
++      call d2('emiss',emiss)
++      call d2('tsk',tsk)
++      call d2('xland',xland)
++      call d2('xice',xice)
++      call d2('xsnow',xsnow)
++      call d2('albd',albd)
++      call d2('xlat',xlat)
++      call d2('xlong',xlong)
++      call d2('coszen',coszen)
++    endif
++    if( io.eq.'in' .or. io.eq.'lw' )then
++      call d3('lwten',lwten)
++      call d3('lwtenc',lwtenc)
++      call d2('lwupt',lwupt)
++      call d2('lwuptc',lwuptc)
++      call d2('lwdnt',lwdnt)
++      call d2('lwdntc',lwdntc)
++      call d2('lwupb',lwupb)
++      call d2('lwupbc',lwupbc)
++      call d2('lwdnb',lwdnb)
++      call d2('lwdnbc',lwdnbc)
++      call d2('glw',glw)
++      call d2('olr',olr)
++      call d2('lwcf',lwcf)
++    endif
++    if( io.eq.'in' .or. io.eq.'sw' )then
++      call d3('swten',swten)
++      call d3('swtenc',swtenc)
++      call d2('swupt',swupt)
++      call d2('swuptc',swuptc)
++      call d2('swdnt',swdnt)
++      call d2('swdntc',swdntc)
++      call d2('swupb',swupb)
++      call d2('swupbc',swupbc)
++      call d2('swdnb',swdnb)
++      call d2('swdnbc',swdnbc)
++      call d2('swcf',swcf)
++      call d2('gsw',gsw)
++      call d2('coszr',coszr)
++      call d2('swddir',swddir)
++      call d2('swddni',swddni)
++      call d2('swddif',swddif)
++    endif
++    if( io.eq.'sw' )then
++      call d2('swdownc',swdownc)
++      call d2('swddnic',swddnic)
++      call d2('swddirc',swddirc)
++    endif
++    if( io.eq.'out' )then
++      call d3('lwten',lwten)
++      call d3('lwtenc',lwtenc)
++      call d3('swten',swten)
++      call d3('swtenc',swtenc)
++    endif
++    if( io.eq.'lw' .or. io.eq.'sw' ) call rdump_r('co2out',co2out)
++    if( io.eq.'in' )then
++      call rdump_d('mtime',mtime)
++      ! arguments of the wrappers (no_src = 6, sf_surface_physics = 1 and
++      ! aer_opt = 0 are literals in radiation_driver):
++      call rdump_r('xtime',xtime)
++      call rdump_r('gmt',gmt)
++      call rdump_r('degrad',degrad)
++      call rdump_r('declin',declin)
++      call rdump_r('solcon',solcon)
++      call rdump_r('julian',julian)
++      call rdump_r('radt',dtrad/60.0)
++      call rdump_r('r',rd)
++      call rdump_r('g',g)
++      call rdump_i('icloud',icloud)
++      call rdump_i('cldovrlp',cldovrlp)
++      call rdump_i('o3input',o3input)
++      call rdump_i('has_reqc',has_reqc)
++      call rdump_i('has_reqi',has_reqi)
++      call rdump_i('has_reqs',has_reqs)
++      call rdump_i('mp_physics',mp_physics)
++      call rdump_i('calc_clean_atm_diag',calc_clean_atm_diag)
++      call rdump_i('yr',yr)
++      call rdump_i('julday',julday)
++      call rdump_l('warm_rain',warm_rain)
++      call rdump_l('is_cammgmp_used',is_cammgmp_used)
++      call rdump_l('f_qv',f_qv)
++      call rdump_l('f_qc',f_qc)
++      call rdump_l('f_qr',f_qr)
++      call rdump_l('f_qi',f_qi)
++      call rdump_l('f_qs',f_qs)
++      call rdump_l('f_qg',f_qg)
++      ! argument of rrtmg_lwinit (sets the number of layers), and the
++      ! background column above the model top (nbg = 0: stock extension):
++      call rdump_r('p_top',p_top)
++      call rdump_i('nbg',nbg)
++      if( nbg.gt.0 )then
++        call dump1('pbg',pbg,1,nbg)
++        call dump1('tbg',tbg,1,nbg)
++        call dump1('qbg',qbg,1,nbg)
++      endif
++      ! used by the conversion of the tendencies, and by set_constants:
++      call rdump_i('eqtset',eqtset)
++      call rdump_i('testcase',testcase)
++      call rdump_r('cp',cp)
++      call rdump_r('cv',cv)
++      call rdump_r('cvv',cvv)
++      call rdump_r('cpl',cpl)
++      call rdump_r('cpi',cpi)
++      ! what the date and solar arguments were computed from:
++      call rdump_i('year',year)
++      call rdump_i('month',month)
++      call rdump_i('day',day)
++      call rdump_i('hour',hour)
++      call rdump_i('minute',minute)
++      call rdump_i('second',second)
++      call rdump_r('dtrad',dtrad)
++      call rdump_r('ctrlat',ctrlat)
++      call rdump_r('ctrlon',ctrlon)
++      call rdump_i('ib',ib)
++      call rdump_i('ie',ie)
++      call rdump_i('jb',jb)
++      call rdump_i('je',je)
++      call rdump_i('kb',kb)
++      call rdump_i('ke',ke)
++      call rdump_i('ni',ni)
++      call rdump_i('nj',nj)
++      call rdump_i('nk',nk)
++      call rdump_i('nx',nx)
++      call rdump_i('ny',ny)
++      call rdump_consts()
++    endif
++    call rdump_end()
++
++  CONTAINS
++
++  subroutine d3(name,a)
++    character(len=*), intent(in) :: name
++    real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: a
++    call dump3(name,a,ib,ie,jb,je,kb,ke)
++  end subroutine d3
++
++  subroutine d2(name,a)
++    character(len=*), intent(in) :: name
++    real, intent(in), dimension(ib:ie,jb:je) :: a
++    call dump3(name,a(1:ni,1:nj),1,ni,1,nj,1,1)
++  end subroutine d2
++
++  end subroutine dump_rrtmg
++
++  END MODULE cm1dump_rrtmg
+diff --git a/cm1r21.0/src/cm1dump_rrtmg.inc b/cm1r21.0/src/cm1dump_rrtmg.inc
+new file mode 100644
+index 0000000..129e2b6
+--- /dev/null
++++ b/cm1r21.0/src/cm1dump_rrtmg.inc
+@@ -0,0 +1,14 @@
++        ! (rdio = 'in', 'lw', 'sw' or 'out'; p_top as in init_physics.F)
++        if( rdump_due('rrtmg',nstep) ) call dump_rrtmg( &
++                trim(rdio),' ',nstep,mtime,dum1,prs,dum4,dum5, &
++                dum3,dum2,rho,cldfra,qa(ib,jb,kb,nqv),dum10,qa(ib,jb,kb,nqr),dum9, &
++                dum7,dum8,o30,effc,effi,effs,lwten,lwtenc, &
++                swten,swtenc,emiss,tsk,xland,xice,xsnow,albd, &
++                xlat,xlong,coszen,lwupt,lwuptc,lwdnt,lwdntc,lwupb, &
++                lwupbc,lwdnb,lwdnbc,glw,dum6(ib,jb,1),lwcf,swupt,swuptc, &
++                swdnt,swdntc,swupb,swupbc,swdnb,swdnbc,swcf,gsw, &
++                coszr,swddir,swddni,swddif,swdownc,swddnic,swddirc,xtime, &
++                gmt,degrad,declin,solcon,julian,co2out,icloud,cldovrlp, &
++                o3input,has_reqc,has_reqi,has_reqs,mp_physics,calc_clean_atm_diag,yr,julday, &
++                warm_rain,is_cammgmp_used,f_qv,f_qc,f_qr,f_qi,f_qs,f_qg, &
++                cgt1*prs0(1,1,nk)+cgt2*prs0(1,1,nk-1)+cgt3*prs0(1,1,nk-2) )
 diff --git a/cm1r21.0/src/cm1dump_sgs.inc b/cm1r21.0/src/cm1dump_sgs.inc
 new file mode 100644
 index 0000000..3af7f19
@@ -1577,6 +1935,96 @@ index 4e1a8e2..448c374 100644
  
            IF(numq.eq.11)THEN
              ! ppten stores ncc:
+diff --git a/cm1r21.0/src/radiation_driver.F b/cm1r21.0/src/radiation_driver.F
+index cf77b6a..2acb13a 100644
+--- a/cm1r21.0/src/radiation_driver.F
++++ b/cm1r21.0/src/radiation_driver.F
+@@ -28,6 +28,8 @@
+                                    ncosss,nfdirir,nfdifir,nfdirpar,nfdifpar
+       use module_ra_rrtmg_lw , only : rrtmg_lwrad, nbg, pbg
+       use module_ra_rrtmg_sw , only : rrtmg_swrad
++      use cm1dump , only : rdump_due
++      use cm1dump_rrtmg , only : dump_rrtmg
+       implicit none
+ 
+       double precision, intent(in) :: mtime
+@@ -101,6 +103,7 @@
+ 
+       integer, parameter :: cldovrlp = 2
+       integer, parameter :: calc_clean_atm_diag = 0
++      character(len=3) :: rdio
+ 
+ !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+ !cc   begin radiation  ccccccccccccccccccccccccccccccccccccccccccccccccc
+@@ -737,6 +740,8 @@
+              ! perturbation prs-prs0 at level 2 exceeds that at level 1 by
+              ! more than the base-state difference (about 120 Pa for a 10-m
+              ! spacing).
++        rdio = 'in'
++#include "cm1dump_rrtmg.inc"
+              CALL RRTMG_LWRAD(                                      &
+                   RTHRATENLW=lwten,lwtenc=lwtenc,                   &
+                   LWUPT=LWUPT,LWUPTC=LWUPTC,                        &
+@@ -765,6 +770,8 @@
+                   ims=ib ,ime=ie   , jms=jb ,jme=je   , kms=kb ,kme=ke ,            &
+                   its=1  ,ite=ni   , jts=1  ,jte=nj   , kts=1  ,kte=nk ,            &
+                   mp_physics=mp_physics,co2out=co2out               )
++        rdio = 'lw'
++#include "cm1dump_rrtmg.inc"
+ 
+ 
+             !$omp parallel do default(shared)  &
+@@ -835,6 +842,8 @@
+                      swddir=swddir,swddni=swddni,swddif=swddif,         & ! jararias 2013/08/10
+                      swdownc=swdownc, swddnic=swddnic, swddirc=swddirc, &
+                      xcoszen=coszen,yr=yr,julian=julian,mp_physics=mp_physics,co2out=co2out ) ! jararias 2013/08/14
++        rdio = 'sw'
++#include "cm1dump_rrtmg.inc"
+ 
+             if( nstep.le.1 .and. myid.eq.0 ) print *,'  co2 = ',co2out
+ 
+@@ -857,6 +866,8 @@
+           enddo
+           enddo
+         ENDIF
++        rdio = 'out'
++#include "cm1dump_rrtmg.inc"
+ 
+       ENDIF  rad_opt
+ 
+diff --git a/cm1r21.0/src/solve3.F b/cm1r21.0/src/solve3.F
+index 5f375d5..5e7aa4d 100644
+--- a/cm1r21.0/src/solve3.F
++++ b/cm1r21.0/src/solve3.F
+@@ -123,6 +123,8 @@
+       use bc_module
+       use comm_module
+       use adv_routines, only : movesfc
++      use cm1dump , only : rdump_due
++      use cm1dump_movesfc , only : dump_movesfc
+       use misclibs
+       use parcel_module, only : parcel_driver
+       use lsnudge_module
+@@ -790,6 +792,9 @@
+ !cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+ 
+ 
++      if( imove.eq.1 .and. rdump_due('movesfc',nstep) )  &
++        call dump_movesfc('in',' ',nstep,num_soil_layers,dt,uh,vh,znt,ust,hfx,qfx,qsfc,tsk,tmn,tslb,rain)
++
+       ! cm1r19.6  (preliminary ... needs more testing)
+       IF( imove.eq.1 )THEN
+       IF( (sfcmodel.eq.2) .or. (sfcmodel.eq.3) .or. (sfcmodel.eq.4) )THEN
+@@ -854,6 +859,9 @@
+ 
+     ENDIF
+ 
++      if( imove.eq.1 .and. rdump_due('movesfc',nstep) )  &
++        call dump_movesfc('out',' ',nstep,num_soil_layers,dt,uh,vh,znt,ust,hfx,qfx,qsfc,tsk,tmn,tslb,rain)
++
+ !--------------------------------------------------------------------
+ ! Maximum horizontal wind speed at lowest model level: 
+ ! (include domain movement in calculation)
 diff --git a/cm1r21.0/src/turb.F b/cm1r21.0/src/turb.F
 index e0a9892..46c9a1f 100644
 --- a/cm1r21.0/src/turb.F

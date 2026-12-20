@@ -42,6 +42,9 @@ public:
   // the "#decomp" line of a dump from several ranks: nodex nodey myi myj myi1
   // myi2 myj1 myj2; empty if there is none
   const std::vector<int>& decomp() const { return m_decomp; }
+  // True for cm1k's own dumps, written after the surface layer and sub-grid
+  // scheme of that step. The Fortran dumps its state before them.
+  bool after_diagnose() const { return m_after_diagnose; }
   const DumpEntry& entry(const std::string& name) const;
   std::vector<std::string> names() const;
   int kind(const std::string& name) const { return entry(name).kind; }
@@ -64,6 +67,7 @@ private:
   double m_mtime = 0;
   double m_mass1 = 0, m_mass2 = 0;
   std::vector<int> m_decomp;
+  bool m_after_diagnose = false;
   std::map<std::string, DumpEntry> m_entries;
 };
 

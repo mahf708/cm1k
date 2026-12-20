@@ -1,10 +1,13 @@
 #include "driver/cm1k_model.hpp"
 
 #include "microphysics/cm1k_morrison_process.hpp"
+#include "surface/cm1k_surface.hpp"
+#include "turbulence/cm1k_sgs.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <stdexcept>
 
 namespace cm1k {
@@ -119,15 +122,37 @@ void Model::load_dump(const std::string& root, int nstep) {
   for (const char* n : {"ua", "va", "wa", "ppi", "tha", "rho", "prs"}) read_field(r, n, m_fields.f3[n].a, m_fields.f3[n].stag);
   for (const auto& q : m_c.qname) read_field(r, "qa_" + q, m_fields.f3["qa_" + q].a, Stagger::C);
   if (m_c.use_tke()) read_field(r, "tkea", m_s.tkea, Stagger::W);
-  if (r.has("ppx")) read_field(r, "ppx", m_s.ppx, Stagger::C);
-  else if (nstep == 0) m_s.ppx.deep_copy_from(m_s.ppi);
-  else throw std::runtime_error("cm1k: cannot start from step " + std::to_string(nstep) + ": the dump has no ppx");
-  if (m_c.ptype >= 1)   // history of the microphysics, used by the next step
+  // What one step hands to the next besides the state: ppx and the history of
+  // the microphysics. The Fortran's state dumps may lack them; they are then in
+  // the first stage dump of the next step.
+  std::unique_ptr<DumpReader> next;
+  auto carried = [&](const std::string& n) {
+    const DumpReader* from = &r;
+    if (!r.has(n)) {
+      if (!next && std::ifstream(dump_dir(root, nstep + 1, "s1") + "/index.txt"))
+        next = std::make_unique<DumpReader>(dump_dir(root, nstep + 1, "s1"));
+      if (!next || !next->has(n))
+        throw std::runtime_error("cm1k: cannot start from step " + std::to_string(nstep) + ": the dump has no " + n);
+      from = next.get();
+    }
+    read_field(*from, n, m_fields.f3[n].a, Stagger::C);
+  };
+  if (nstep > 0 || r.has("ppx")) carried("ppx");
+  else m_s.ppx.deep_copy_from(m_s.ppi);
+  if (m_c.ptype >= 1)
     for (const char* n : {"qpten", "qtten", "qvten", "qcten"}) {
-      if (nstep > 0) read_field(r, n, m_fields.f3[n].a, Stagger::C);
+      if (nstep > 0) carried(n);
       else m_fields.f3[n].a.fill(0.0_r);
     }
-  start(r.nstep(), r.mtime(), nstep == 0 ? 0.0 : r.mass1());
+  m_restart.reset(nstep > 0 ? new DumpReader(r) : nullptr);
+  // a one-rank dump may be tiled over a larger domain (read_field)
+  double tiles = 1.0;
+  if (!DumpReader::multi_rank(root)) {
+    const auto& e = r.entry("rho");
+    const int halo = 2*m_g.b.ngxy;
+    tiles = double(m_c.nx)*m_c.ny/(double(e.ub[0]-e.lb[0]+1-halo)*(e.ub[1]-e.lb[1]+1-halo));
+  }
+  start(r.nstep(), r.mtime(), nstep == 0 ? 0.0 : r.mass1()*tiles);
 }
 
 void Model::write_dump(const std::string& root) const {
@@ -137,6 +162,7 @@ void Model::write_dump(const std::string& root) const {
   char mass[96];
   std::snprintf(mass, sizeof mass, "#mass %.17g %.17g", m_dyn->mass1(), m_dyn->mass2());
   w.comment(mass);
+  w.comment("#after_diagnose");
   if (m_d.numprocs > 1) {
     std::string line = "#decomp";
     for (int v : {m_d.nodex, m_d.nodey, m_d.myi, m_d.myj, m_d.myi1, m_d.myi2, m_d.myj1, m_d.myj2}) line += " " + std::to_string(v);
@@ -147,6 +173,7 @@ void Model::write_dump(const std::string& root) const {
   for (const auto& q : m_c.qname) w.write<3>("qa_" + q, m_fields.f3.at("qa_" + q).a);
   if (m_c.use_tke()) w.write<3>("tkea", m_s.tkea);
   if (m_c.ptype >= 1) for (const char* n : {"qpten", "qtten", "qvten", "qcten"}) w.write<3>(n, m_fields.f3.at(n).a);
+  for (const auto& p : m_proc) p->write_restart(w);
   w.close();
 }
 
@@ -172,6 +199,8 @@ void Model::add(std::unique_ptr<Process> p) {
 }
 
 void Model::add_default_processes() {
+  if (m_c.bbc == 3) add(std::make_unique<Surface>());
+  if (m_c.use_tke()) add(std::make_unique<Sgs>());
   if (m_c.testcase >= 1) add(std::make_unique<LargeScaleForcing>());
   if (m_c.ptype == 0) add(std::make_unique<PositiveVapor>());
   if (m_c.ptype == 5) add(std::make_unique<MorrisonProcess>());
