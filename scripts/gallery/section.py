@@ -10,7 +10,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import netCDF4 as nc
 from PIL import Image, ImageDraw
-from scipy.ndimage import map_coordinates
+from scipy.ndimage import gaussian_filter, map_coordinates
 import sky
 from sky import PAPER, INK, MUTED, font
 
@@ -30,12 +30,13 @@ def frame(job):
     kk, xx = np.meshgrid(k, x, indexing="ij")
     f = {n: map_coordinates(np.concatenate([a, a[:, :1]], 1), [kk, xx % a.shape[1]], order=1, mode="nearest") for n, a in s.items()}
     rgb = sky.WIND(0.5 + 0.5 * f["w_zh"] / o.wrange)
-    c = np.clip(f["qc"] / 1.5e-3, 0, 1)[..., None]                 # cloud: white veil, opaque from 1.5 g/kg
+    px = wpx * dx / o.width                                        # pixels per cell
+    c = np.clip(f["qc"] / 1.0e-3, 0, 1)[..., None]                 # cloud: white veil, densest from 1 g/kg
     white = np.array((255, 253, 247))
-    rgb = rgb * (1 - 0.72 * c ** 0.6) + white * 0.72 * c ** 0.6
+    rgb = rgb * (1 - 0.80 * c ** 0.5) + white * 0.80 * c ** 0.5
     r = np.clip(f["qr"] / 1.0e-3, 0, 1)[..., None] ** 0.5
     rgb = rgb * (1 - 0.6 * r) + np.array(sky.NAVY) * 0.6 * r
-    m = f["qc"] >= 1e-5                                            # edge of the cloud
+    m = gaussian_filter((f["qc"] >= 1e-5).astype(np.float32), 0.6 * px) > 0.5                                            # edge of the cloud
     e = m & ~(np.roll(m, 1, 0) & np.roll(m, -1, 0) & np.roll(m, 1, 1) & np.roll(m, -1, 1))
     e = e | np.roll(e, 1, 0) | np.roll(e, 1, 1)
     rgb[e] = INK

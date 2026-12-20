@@ -50,8 +50,8 @@ def _hg(c, g):
 
 
 @njit(parallel=True, fastmath=True)
-def render(ext, rain, tau, top, dx, dz, cam, fwd, right, up, tan_half, w, h, sun, suncol, skycol, horizon, zenith, sea, haze, far, step):
-    """Radiance (h, w, 3). ext, rain: extinction of cloud and rain (1/m); tau: sun_depth; top: cloudy layers end here (m)."""
+def render(ext, rain, tau, shade, top, dx, dz, cam, fwd, right, up, tan_half, w, h, sun, suncol, skycol, horizon, zenith, sea, haze, far, step):
+    """Radiance (h, w, 3). ext, rain: extinction of cloud and rain (1/m); tau, shade: optical depth towards the sun and straight up; top: cloudy layers end here (m)."""
     nz, ny, nx = ext.shape
     img = np.zeros((h, w, 3), np.float32)
     for jp in prange(h):
@@ -90,10 +90,10 @@ def render(ext, rain, tau, top, dx, dz, cam, fwd, right, up, tan_half, w, h, sun
                 if e + q > 2e-6:
                     od = _at(tau, x, y, z, nz, ny, nx)
                     # sunlight of three orders of scattering (Wrenninge's approximation), then light from the sky
-                    L = math.exp(-od) * phase + 0.55 * math.exp(-0.25 * od) * soft + 0.40 * math.exp(-0.05 * od) * flat
-                    amb = 0.30 + 0.70 * min(1.0, (cam[2] + t * d[2]) / top)
+                    L = math.exp(-od) * phase + 0.42 * math.exp(-0.25 * od) * soft + 0.10 * math.exp(-0.05 * od) * flat
+                    amb = 0.35 + 0.65 * math.exp(-0.12 * _at(shade, x, y, z, nz, ny, nx))
                     dT = math.exp(-(e + q) * ds)
-                    hz = math.exp(-t / haze)
+                    hz = math.exp(-(t / haze) ** 2)
                     wgt = T * (1 - dT)
                     el = e / (e + q)
                     for m in range(3):
@@ -117,7 +117,7 @@ def render(ext, rain, tau, top, dx, dz, cam, fwd, right, up, tan_half, w, h, sun
                     hn = hzv / math.sqrt(hx * hx + hy * hy + hzv * hzv)
                     tan2 = 1 / (hn * hn) - 1
                     glint = 0.11 * math.exp(-tan2 / 0.045) / (hn ** 4) * sh * min(1.0, 4 * f + 0.1)   # rough sea, wind of about 8 m/s
-                    hz = math.exp(-tg / haze)
+                    hz = math.exp(-(tg / haze) ** 2)
                     for m in range(3):
                         v = sea[m] * (0.45 + 0.55 * sh) + 0.55 * f * zenith[m] + glint * suncol[m]
                         v = v * hz + horizon[m] * (1 - hz)
@@ -140,7 +140,7 @@ def extinction(lwc, re):
     return (1.5 * lwc / (1000.0 * re)).astype(np.float32)
 
 
-def scene(qc, qr, rho, dx, dz, cam, look, fov=40.0, size=(1920, 1080), sun_el=32.0, sun_az=250.0, haze=90e3, far=70e3, step=None, rain_gain=1.0, ss=1, smooth=0.0):
+def scene(qc, qr, rho, dx, dz, cam, look, fov=40.0, size=(1920, 1080), sun_el=32.0, sun_az=250.0, haze=40e3, far=70e3, step=None, rain_gain=1.0, ss=1, smooth=0.0):
     """8-bit picture of cloud water qc and rain qr (kg/kg, z y x). cam and look in m; sun_az clockwise from north (+y)."""
     r = rho[:, None, None].astype(np.float32)
     ext, rain = extinction(qc * r, 12e-6), extinction(qr * r, 400e-6) * np.float32(rain_gain)
@@ -151,16 +151,20 @@ def scene(qc, qr, rho, dx, dz, cam, look, fov=40.0, size=(1920, 1080), sun_el=32
     el, az = math.radians(sun_el), math.radians(sun_az)
     sun = np.array([math.cos(el) * math.sin(az), math.cos(el) * math.cos(az), math.sin(el)])
     tau = sun_depth(ext + rain, dx, dz, *sun)
+    shade = sun_depth(ext + rain, dx, dz, 0.0, 0.0, 1.0)
     cam, look = np.array(cam, float), np.array(look, float)
     f = look - cam; f /= np.linalg.norm(f)
     rt = np.cross(f, [0, 0, 1.0]); rt /= np.linalg.norm(rt)
     up = np.cross(rt, f)
     w, h = size[0] * ss, size[1] * ss
-    img = render(ext, rain, tau, top, dx, dz, cam, f, rt, up, math.tan(math.radians(fov) / 2), w, h, sun,
-                 np.array([1.12, 0.94, 0.72]) * 1.25, np.array([0.13, 0.18, 0.25]), np.array([0.72, 0.66, 0.56]), np.array([0.13, 0.25, 0.39]),
+    img = render(ext, rain, tau, shade, top, dx, dz, cam, f, rt, up, math.tan(math.radians(fov) / 2), w, h, sun,
+                 np.array([1.12, 0.93, 0.70]) * 1.55, np.array([0.15, 0.21, 0.29]), np.array([0.74, 0.67, 0.58]), np.array([0.11, 0.23, 0.38]),
                  np.array([0.006, 0.024, 0.055]), haze, far, step or dz)
     if ss > 1:
         img = img.reshape(size[1], ss, size[0], ss, 3).mean((1, 3))
-    img = img * (1 + img / 2.2 ** 2) / (1 + img)          # Reinhard, white at 2.2
-    img = np.clip(img * 1.30, 0, 1) ** (1 / 2.0)
-    return (img * 255 + 0.5).astype(np.uint8)
+    img = img * 0.78
+    img = img * (2.51 * img + 0.03) / (img * (2.43 * img + 0.59) + 0.14)      # film curve (Narkowicz)
+    img = np.clip(img, 0, 1) ** (1 / 2.1)
+    img = np.clip(img * np.array([1.015, 1.0, 0.955]), 0, 1)
+    noise = np.random.default_rng(0).random(img.shape[:2])[..., None]          # hides the steps of 8-bit colour in the sky
+    return np.minimum(img * 255 + noise, 255).astype(np.uint8)

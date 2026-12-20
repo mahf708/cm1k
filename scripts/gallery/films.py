@@ -75,19 +75,19 @@ def frame(job):
         dr = ImageDraw.Draw(im)
         t = surface_air(f)
         rgb = sky.DIVERGE(0.5 + 0.5 * t / o.range)
-        rwp = np.clip((f["lwp"] - f["cwp"]) / 0.5, 0, 1)[..., None] ** 0.5          # rain water in the column above
+        rwp = np.clip((f["lwp"] - f["cwp"]) / o.rain, 0, 1)[..., None] ** 0.5          # rain water in the column above
         rgb = rgb * (1 - 0.75 * rwp) + np.array(INK) * 0.75 * rwp
         for x, pic, name in ((50, above(f, n), "What a satellite would see"), (990, sky.picture(rgb, n), "What the sea surface feels")):
             im.paste(pic, (x, 92))
             dr.text((x, 78), name, font=font(34, "italic"), fill=INK, anchor="ls")
         dr.text((1870, 78), sky.clock(f["time"]), font=font(34), fill=INK, anchor="rs")
         l, px = bar_length(km, n)
-        sky.scale_bar(dr, 74, 950, px, f"{l} km")
+        sky.scale_bar(dr, 74, 950, px, f"{l} km", edge=NAVY)
         dr.text((50, 1000), o.title, font=font(26), fill=INK, anchor="lt")
         dr.text((50, 1034), "Cloud brightness: two-stream albedo of the cloud water. Shadows: sun at 38\N{DEGREE SIGN}.", font=font(22), fill=MUTED, anchor="lt")
         legend(dr, 1120, 992, 300, sky.DIVERGE, f"\N{MINUS SIGN}{o.range:g}", f"+{o.range:g} K", "surface air: heavier | lighter than the mean")
-        dr.ellipse((1640, 1000, 1664, 1024), fill=tuple(int(0.25 * a + 0.75 * b) for a, b in zip(PAPER, INK)))
-        dr.text((1676, 1012), "rain in the column", font=font(24), fill=MUTED, anchor="lm")
+        dr.ellipse((1560, 1000, 1584, 1024), fill=tuple(int(0.25 * a + 0.75 * b) for a, b in zip(PAPER, INK)))
+        dr.text((1596, 1012), f"rain in the column ({1000 * o.rain:g} g/m\N{SUPERSCRIPT TWO})", font=font(24), fill=MUTED, anchor="lm")
         return im
     if kind == "winds":
         with nc.Dataset(path) as d:
@@ -114,7 +114,8 @@ def main():
     a.add_argument("run"); a.add_argument("prefix"); a.add_argument("kind")
     a.add_argument("--first", type=int, default=1); a.add_argument("--last", type=int, default=10 ** 9); a.add_argument("--every", type=int, default=1)
     a.add_argument("--still", type=int, nargs="*"); a.add_argument("--size", type=int, default=1080); a.add_argument("--title", default="")
-    a.add_argument("--range", type=float, default=1.0); a.add_argument("--fps", type=int, default=24); a.add_argument("--crf", type=int, default=20)
+    a.add_argument("--range", type=float, default=0.25, help="colour range: K for pair, m/s for winds"); a.add_argument("--fps", type=int, default=24); a.add_argument("--crf", type=int, default=20)
+    a.add_argument("--rain", type=float, default=0.5, help="rain water path drawn darkest, kg/m2")
     a.add_argument("--note", default="brightness: albedo of the cloud water; shadows: sun at 38\N{DEGREE SIGN}")
     a.add_argument("--workers", type=int, default=32)
     o = a.parse_args()
