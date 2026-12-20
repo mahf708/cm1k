@@ -157,14 +157,15 @@
   allocate( tdiag(ibdt:iedt,jbdt:jedt,kbdt:kedt,ntdiag) )
   allocate( qdiag(ibdq:iedq,jbdq:jedq,kbdq:kedq,nqdiag) )
   allocate( out3d(ib3d:ie3d,jb3d:je3d,kb3d:ke3d,nout3d) )
+  ! (the effective radii start at the value that CM1 gives them, which stays in the halos)
   vtc = 0.0
   vtr = 0.0
   vti = 0.0
   vts = 0.0
   vtg = 0.0
-  effc = 0.0
-  effi = 0.0
-  effs = 0.0
+  effc = 25.0e-6
+  effi = 25.0e-6
+  effs = 25.0e-6
   effr = 0.0
   effg = 0.0
   effis = 0.0

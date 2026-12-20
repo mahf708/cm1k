@@ -283,6 +283,39 @@ TEST_CASE("A process must declare all its fields, and be there before the restar
     l.add(std::move(p));
     initialize_case(l, ic);
     REQUIRE_THROWS_WITH(l.write_restart(path), Catch::Contains("ranks"));
+    struct Partial : Process {                     // only one rank fails; the others must not hang
+      explicit Partial(bool b) : bad(b) {}
+      std::string name() const override { return "partial"; }
+      void restart_fields(RestartFields& r) override { if (bad) r.carry("nothing"); }
+      bool bad;
+    };
+    Model o(c, d);
+    o.add(std::make_unique<Partial>(d.myid == 1));
+    initialize_case(o, ic);
+    REQUIRE_THROWS(o.write_restart(path));
+  }
+  {                                                // a process with nothing but a number
+    struct Number : Process {
+      std::string name() const override { return "number"; }
+      void restart_fields(RestartFields& r) override { r.scalar("x", &x); }
+      double x = 7;
+    };
+    Model l(c, d);
+    l.add(std::make_unique<Number>());
+    initialize_case(l, ic);
+    const std::string p2 = file_name("number", d);
+    l.write_restart(p2);
+    Model without(c, d);
+    REQUIRE_THROWS_WITH(without.load_restart(p2), Catch::Contains("number.x"));
+    Model with(c, d);
+    auto n = std::make_unique<Number>();
+    n->x = d.myid;                                 // whatever it was before the restart
+    const double* x = &n->x;
+    with.add(std::move(n));
+    with.load_restart(p2);
+    REQUIRE(*x == 7.0);
+    barrier();
+    if (d.myid == 0) std::remove(p2.c_str());
   }
   Model b(c, d);
   b.load_restart(path);

@@ -118,6 +118,8 @@ Config Config::from_namelist(const Namelist& nl) {
   if (c.testcase == 13) unported("testcase = 13 (roughness that varies in x)");
   if (c.use_tke()) c.sgs = read_sgs(c, nl);
   if (c.bbc == 3) c.surface = read_surface(c, nl);
+  // solve3.F, movesfc: the surface fields then move with the grid
+  if (c.bbc == 3 && imove == 1 && c.surface.sfcmodel == 3) unported("imove = 1 with sfcmodel = 3");
 
   c.dolsw = (c.testcase >= 3 && c.testcase <= 7);
 

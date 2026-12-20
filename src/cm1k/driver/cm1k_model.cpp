@@ -188,6 +188,7 @@ void Model::write_dump(const std::string& root) const {
 }
 
 void Model::start(int nstep, double mtime, double mass1) {
+  if (nstep == 0) m_restart.reset();   // a cold start after load_dump
   m_g.set_extrapolation_weights();
   // Grid and Forcing hold views, so the dynamics sees the new columns, but the
   // extrapolation weights are plain values: rebuild it (freeing the old one
