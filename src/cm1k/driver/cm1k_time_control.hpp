@@ -43,8 +43,8 @@ public:
   double last_dt() const { return m_last_dt; }           // of the last step; before the first step dbldt()
   double last_cfl() const { return m_last_cfl; }         // end_step's argument
   // averages since the last statistics, as CM1 writes them (dt, cflmax)
-  double mean_dt() const { return m_sum_dt / m_count; }
-  double mean_cfl() const { return m_sum_cfl / m_count; }
+  double mean_dt() const { return m_count > 0 ? m_sum_dt / m_count : m_dbldt; }
+  double mean_cfl() const { return m_count > 0 ? m_sum_cfl / m_count : m_last_cfl; }
 
 private:
   struct Alarm { double every = 0, next = 0; bool fired = false; };

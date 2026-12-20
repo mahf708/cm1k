@@ -196,6 +196,18 @@ TEST_CASE("Time control: long first step, acoustic cap, restart at the cap, NaN"
   REQUIRE(a.dbldt() < 0.5*a.last_dt());
   REQUIRE(time + 0.1*a.last_dt() >= 1.2);
 
+  c.dtl = 10; c.tapfrq = 0; c.statfrq = 4;   // a step longer than the interval
+  TimeControl s(c);
+  s.start(0.01);
+  time = 0;
+  int landed = 0;
+  for (int n = 0; n < 40; ++n) {
+    s.begin_step(time); time += s.dbldt(); s.end_step(time, 0.01, 0.0);
+    REQUIRE(s.dbldt() > 0);
+    if (n > 0 && s.due(TimeControl::Stat)) { ++landed; REQUIRE(std::fabs(time/4 - std::round(time/4)) < 1.0e-9); }
+  }
+  REQUIRE(landed > 3);
+
   c.cm1setup = 1; c.tapfrq = c.statfrq = 0;
   TimeControl n(c);
   n.start(0.01);

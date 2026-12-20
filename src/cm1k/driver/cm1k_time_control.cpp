@@ -102,7 +102,8 @@ void TimeControl::new_dt(double mtime, Real cflmax, Real ksmax, bool first) {
     for (const Event e : {Tape, Restart, Stat, Diag}) {   // in this order: each sees the last one's result
       const Alarm& a = m_alarm[e];
       if (!(a.next > 0.0)) continue;
-      const double tout = a.fired ? (a.next-mtime)+a.every : a.next-mtime;
+      double tout = a.fired ? (a.next-mtime)+a.every : a.next-mtime;
+      while (!(tout > 0.0)) tout += a.every;   // the step passed several output times
       if (tout > (2.00001*m_dbldt) && tout <= (3.0*m_dbldt)) m_dbldt = tout/3.0;
       else if (tout > (1.00001*m_dbldt) && tout <= (2.0*m_dbldt)) m_dbldt = tout/2.0;
       else if (tout <= m_dbldt) m_dbldt = tout;

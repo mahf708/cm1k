@@ -165,6 +165,28 @@ fills the grid, base state, forcing and all "a" arrays, including the initial
 `tkea`, then calls `Model::start`. `src/app/cm1k_run.cpp` is the time loop: a new
 `Process` goes into `Model::add_default_processes` and needs no change there.
 
+## Time step and output times
+
+`model.time()` (`driver/cm1k_time_control.hpp`) holds the time step, the number of
+acoustic steps and the clocks for output. It is a port of `getnewdt` and `dtsmall`.
+
+- `adapt_dt = 0`: `dt = dtl` always.
+- `adapt_dt = 1`: the step follows the Courant number (target 1) and the diffusion
+  number, grows by at most 10 % per step, never passes `2 dtl`, and is cut so that a
+  step ends on each output time.
+- `time().due(TimeControl::Stat)` (also `Tape`, `Restart`, `Diag`) says whether that
+  output is due after the step that has just ended. A new output must use it.
+- A process must not keep `dt`: read `model.dt()` in every call.
+- An interval of 0 or less means never. CM1 takes it as "every step" for `tapfrq`,
+  `statfrq` and `diagfrq`.
+- Restart files and cm1k's own dumps hold the clocks, so a restart gives the same
+  bits. This differs from CM1's default `restart_reset_frqtim = .true.`, which starts
+  the clocks again. A Fortran dump from a later step has no clock, so with
+  `adapt_dt = 1` a run can only start from step 0 of it.
+
+`cm1k_run --member N` (N > 0) gives other random perturbations, the same ones as the
+Fortran with `oracle/cm1seed.patch` and `CM1_SEED_MEMBER=N`.
+
 ## Restart
 
 `Model::write_restart(path)` and `load_restart(path)` (`src/cm1k/io/cm1k_restart.hpp`)
