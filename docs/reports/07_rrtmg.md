@@ -141,6 +141,9 @@ the memory fallback, the rank and columns in error messages, the cost of the slo
   and `gsw` all lie within the range of the 40 calls (ranks 9 to 34 of 41 in single, 10 to 40 in double precision, where no seeds are shared). `rad_index_seeds = 1`
   selects the seeds by column. It is off by default, because the Fortran cannot follow it.
 - If `dtrad` changes at a restart, the next call still comes at the old time.
+- **Coarser or alternating columns: not done.** Averaging 2 x 2 or 4 x 4 columns, or computing a part of them per call, changes the physics: it smooths the
+  cooling at cloud tops, which drives the turbulence there. It would first need a comparison of cloud statistics. A longer `dtrad` saves the same time without new code;
+  it changes the physics too, and is a choice of the namelist. codex and agy both advised against starting with coarser columns.
 - Faster: more spectral points in parallel (report 11 does four at a time). (Clear columns no longer compute the clear-sky shortwave twice, report 11.)
 
 ## Where
