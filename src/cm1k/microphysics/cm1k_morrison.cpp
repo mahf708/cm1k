@@ -1644,7 +1644,7 @@ KOKKOS_INLINE_FUNCTION bool Column::clear(int i, int j) const {
   }
   for (int n : {nqc, nqi, nqs, nqr, nqg, nnci, nncs, nncr, nncg}) {
     Real* const x = species(n);
-    for (int k = 1; k <= nk; ++k) if (x[k * sk] != Real(0.0)) x[k * sk] = Real(0.0);
+    for (int k = 1; k <= nk; ++k) if (x[k * sk] != Real(0.0) || Kokkos::signbit(x[k * sk])) x[k * sk] = Real(0.0);   // also -0
   }
   if (dorad) {
     const Real radius = radopt == 2 ? Real(25.0) * Real(1.0e-6) : Real(25.0);

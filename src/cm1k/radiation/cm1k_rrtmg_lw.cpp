@@ -81,7 +81,8 @@ struct Longwave : LwTables {
     return coldry(c, lay)*vmr*1.0e-20_r;
   }
 
-  // The gas state of a layer, read once for all g-points
+  // The gas state of a layer, read once for all g-points. Some members are
+  // undefined below or above ntrop (see Prepare); the bands do not use them there.
   struct Layer {
     const int jp, jt, jt1, indself, indfor, indminor;
     const Real pavel, coldry, colh2o, colco2, colo3, coln2o, colco, colch4, colo2, colbrd, selffac, selffrac, forfac, forfrac,
