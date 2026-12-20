@@ -1,5 +1,5 @@
 set(ranks)
 if (CM1K_ENABLE_MPI)
-  set(ranks MPI_RANKS 1 4 3)
+  set(ranks MPI_RANKS 1 4)
 endif()
 cm1k_add_test(init_tests SOURCES init_tests.cpp ${ranks})

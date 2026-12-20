@@ -106,8 +106,11 @@ std::vector<std::pair<const char*, FArray2*>> Radiation::fluxes() {
 void Radiation::setup(Model& m) {
   const auto& c = m.config();
   const auto& b = m.grid().b;
-  m_dtrad = std::max(c.radiation.dtrad, m.dt());
   m_adaptive = c.adapt_dt == 1;
+  // With adapt_dt = 1 the interval is dtrad or the longest step at a call so far. A restart gets the latter from the file: the step at
+  // which it starts does not count.
+  m_dtrad = m_adaptive && m.restoring() ? c.radiation.dtrad : std::max(c.radiation.dtrad, m.dt());
+  if (m_dtrad > c.radiation.dtrad) m_longest = double(m_dtrad);
   const auto prs0 = m.grid().prs0.to_host();
   const auto& g = m.grid();
   rrtmg::Rrtmg::Options o;
@@ -168,6 +171,7 @@ void Radiation::restart_fields(RestartFields& r) {
   r.carry("swten");
   for (const auto& f : fluxes()) r.carry(f.first);
   // next_call_after() needs a constant step
+  if (m_adaptive) r.optional_scalar("longest", &m_longest);
   if (m_adaptive) r.scalar("radtim", &m_radtim);
   else r.scalar_or_found("radtim", &m_radtim);
 }
@@ -185,7 +189,8 @@ void Radiation::add_tendencies(Model& m) {
 
 void Radiation::diagnose(Model& m) {
   if (m.mtime() < m_radtim - 0.1*m.time().dbldt()) return;
-  m_dtrad = std::max(m_dtrad, m.dt());     // the step may have grown (adapt_dt = 1)
+  if (m.dt() > m_dtrad) m_longest = std::max(m_longest, double(m.dt()));     // the step may have grown (adapt_dt = 1)
+  m_dtrad = std::max(m_dtrad, Real(m_longest));
   call(m);
   do m_radtim += double(m_dtrad); while (!(m_radtim > m.mtime()));
 }

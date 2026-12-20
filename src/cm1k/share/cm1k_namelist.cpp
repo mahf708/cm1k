@@ -46,6 +46,14 @@ std::string unquote(const std::string& v) {
   return v;
 }
 
+// The whole text must be a number: "5oops" and "1.5" for an integer are errors.
+template <class F> auto number(const std::string& s, F parse) {
+  std::size_t used = 0;
+  const auto v = parse(s, &used);
+  if (used != s.size()) throw std::invalid_argument(s);
+  return v;
+}
+
 } // namespace
 
 Namelist Namelist::from_file(const std::string& path) {
@@ -64,13 +72,29 @@ Namelist Namelist::from_file(const std::string& path) {
   return nl;
 }
 
-void Namelist::check_cm1_names() const {
-  static const std::pair<const char*, const char*> known[] = {
+namespace {
+// group of every variable CM1 or cm1k reads
+const std::map<std::string, std::string>& known_names() {
+  static const std::map<std::string, std::string> names = [] {
+  const std::pair<const char*, const char*> known[] = {
 #include "cm1k_namelist_groups.inc"
+    // cm1k's own; CM1 stops on them
+    {"cm1k", "rad_full_sun"},
   };
-  std::map<std::string, std::string> group_of;
+  std::map<std::string, std::string> m;
+  for (const auto& [g, n] : known) m[n] = g;
+  return m;
+  }();
+  return names;
+}
+} // namespace
+
+bool Namelist::known(const std::string& key) { return known_names().count(lower(key.substr(0, key.find('(')))) > 0; }
+
+void Namelist::check_cm1_names() const {
+  const auto& group_of = known_names();
   std::set<std::string> groups;
-  for (const auto& [g, n] : known) { group_of[n] = g; groups.insert(g); }
+  for (const auto& [n, g] : group_of) groups.insert(g);
   for (const auto& g : m_seen_groups)
     if (!groups.count(g)) throw std::runtime_error("cm1k: namelist group &" + g + " is not read by CM1");
   for (const auto& [key, g] : m_group) {
@@ -174,7 +198,7 @@ int Namelist::geti(const std::string& key, int def) const {
   auto v = getv(key);
   if (v.empty()) return def;
   try {
-    return std::stoi(v[0]);
+    return number(v[0], [](const std::string& t, std::size_t* n) { return std::stoi(t, n); });
   } catch (...) {
     throw std::runtime_error("cm1k: namelist value for '" + key + "' is not an integer: " + v[0]);
   }
@@ -187,8 +211,8 @@ Real Namelist::getr(const std::string& key, Real def) const {
   std::replace(s.begin(), s.end(), 'd', 'e');
   try {
     // parse at working precision: CM1 reads default reals
-    if constexpr (sizeof(Real) == 4) return std::stof(s);
-    else return std::stod(s);
+    if constexpr (sizeof(Real) == 4) return number(s, [](const std::string& t, std::size_t* n) { return std::stof(t, n); });
+    else return number(s, [](const std::string& t, std::size_t* n) { return std::stod(t, n); });
   } catch (...) {
     throw std::runtime_error("cm1k: namelist value for '" + key + "' is not a real: " + v[0]);
   }
@@ -215,7 +239,7 @@ double Namelist::getd(const std::string& key, double def) const {
   if (v.empty()) return def;
   std::string s = lower(v[0]);
   std::replace(s.begin(), s.end(), 'd', 'e');
-  try { return std::stod(s); }
+  try { return number(s, [](const std::string& t, std::size_t* n) { return std::stod(t, n); }); }
   catch (...) { throw std::runtime_error("cm1k: namelist value for '" + key + "' is not a real: " + v[0]); }
 }
 Real Namelist::getr(const std::string& key) const { require(*this, key); return getr(key, Real(0)); }

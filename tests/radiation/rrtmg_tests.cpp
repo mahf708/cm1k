@@ -249,3 +249,46 @@ TEST_CASE("Radiation in the time step: schedule, heating, any decomposition", "[
       }
     }
 }
+
+#ifdef CM1K_HAVE_PNETCDF
+// What a production run switches on, together: radiation, Morrison with
+// Seifert-Beheng rain, adaptive step, moving grid, sfcmodel = 3, both totals of rain
+TEST_CASE("All physics on a moving grid with an adaptive step: restart files on any decomposition", "[radiation][restart]") {
+  Namelist nl = rico(18, 16);
+  const std::pair<const char*, const char*> kv[] = {{"adapt_dt", "1"}, {"dtrad", "2.0"}, {"irain", "1"}, {"sfcmodel", "3"}, {"tconfig", "2"},
+    {"imove", "1"}, {"umove", "-6.0"}, {"vmove", "-3.8"}, {"output_rain", "1"}, {"rad_full_sun", "1"}, {"statfrq", "7.0"},
+    {"viscosity", "0.0"}, {"pr_num", "1.0"}};
+  for (const auto& x : kv) nl.set(x.first, x.second);
+  const Config c = Config::from_namelist(nl);
+  const InitConfig ic = InitConfig::from_namelist(nl, c);
+  const Decomp d = testing::decomp(c.nx, c.ny), s = Decomp::serial(c.nx, c.ny);
+  const std::string path = "rrtmg_tests_restart_real" + std::to_string(sizeof(Real)) + "_np" + std::to_string(d.numprocs) + ".nc";
+  Model m(c, d);
+  m.add_default_processes();
+  initialize_case(m, ic);
+  for (const char* n : {"rain", "rain2"}) {              // a wet spot to move
+    const auto a = m.fields().f2.at(n);
+    const int i0 = d.myi1 - 1, j0 = d.myj1 - 1;
+    Kokkos::parallel_for(box2(1, d.ni, 1, d.nj), KOKKOS_LAMBDA(int i, int j) { a(i, j) = i0+i == 9 && j0+j == 8 ? 1.0_r : 0.0_r; });
+  }
+  for (int n = 0; n < 5; ++n) m.step();
+  const double last = m.time().last_dt();
+  m.write_restart(path);
+  for (int n = 0; n < 6; ++n) m.step();
+  const auto end = m.restart_checksums();
+  REQUIRE(end.count("rain2") == 1);
+  REQUIRE(end.at("rain2") != end.at("rain"));
+  for (const Decomp& to : {d, s}) {
+    Model again(c, to);
+    again.add_default_processes();
+    again.load_restart(path);
+    REQUIRE(again.time().last_dt() == last);
+    for (int n = 0; n < 6; ++n) again.step();
+    REQUIRE(again.mtime() == m.mtime());
+    REQUIRE(radiation(again).next_call() == radiation(m).next_call());
+    REQUIRE(again.restart_checksums() == end);
+  }
+  MPI_Barrier(MPI_COMM_WORLD);
+  if (d.myid == 0) std::remove(path.c_str());
+}
+#endif

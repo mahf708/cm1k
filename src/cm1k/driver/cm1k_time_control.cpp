@@ -41,10 +41,12 @@ void TimeControl::start(double cfl) {
   m_last_dt = m_dbldt;
 }
 
-// order of pack(): dbldt, count, sum_dt, sum_cfl, reset, then every and next of each alarm
+// order of pack(): dbldt, count, sum_dt, sum_cfl, reset, every and next of each alarm, then the
+// length and Courant number of the last step (files of before 20 Dec 2026 end without them)
 std::vector<double> TimeControl::pack() const {
   std::vector<double> v{m_dbldt, m_count, m_sum_dt, m_sum_cfl, m_reset ? 1.0 : 0.0};
   for (const auto& a : m_alarm) { v.push_back(a.every); v.push_back(a.next); }
+  v.push_back(m_last_dt); v.push_back(m_last_cfl);
   return v;
 }
 
@@ -55,7 +57,7 @@ void TimeControl::restart(double mtime, const std::vector<double>& v) {
     for (auto& a : m_alarm) set_next(a, mtime);
     return;
   }
-  if (v.size() != 13) throw std::runtime_error("cm1k: the saved time step data have the wrong length");
+  if (v.size() != 13 && v.size() != 15) throw std::runtime_error("cm1k: the saved time step data have the wrong length");
   if (m_adapt) {
     m_dbldt = v[0];
     m_dt = Real(m_dbldt);
@@ -63,6 +65,7 @@ void TimeControl::restart(double mtime, const std::vector<double>& v) {
     m_nsound = acoustic_steps(m_dx, m_dy, m_dbldt, &same);
   }
   m_last_dt = m_dbldt;
+  if (v.size() == 15) { m_last_dt = v[13]; m_last_cfl = v[14]; }
   m_count = v[1]; m_sum_dt = v[2]; m_sum_cfl = v[3]; m_reset = v[4] != 0;
   for (int n = 0; n < 4; ++n) {
     auto& a = m_alarm[n];

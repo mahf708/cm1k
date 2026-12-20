@@ -5,6 +5,7 @@
 #include "io/cm1k_output.hpp"
 #include "io/cm1k_output_impl.hpp"
 #include "dynamics/cm1k_flux.hpp"
+#include "share/cm1k_libm.hpp"
 #include "share/cm1k_saturation.hpp"
 
 namespace cm1k {
@@ -49,7 +50,7 @@ Parcel adiabatic_parcel(double low, double high, const FArray<1, HostSpace>& zh,
   thl = thl/Real(n); qt = qt/Real(n);
   Parcel r{{}, -1.0};
   for (size_t k = 0; k < nk; ++k) {
-    const Real p = Real(pavg[k]), pi = Kokkos::pow(p*phys::rp00, K.rovcp);
+    const Real p = Real(pavg[k]), pi = libm::pow(p*phys::rp00, K.rovcp);
     auto water = [&](Real t) { return Kokkos::fmax(0.0_r, qt-rslf(p, t, K.eps)); };
     auto too_warm = [&](Real t) { return (t/pi)*(1.0_r-K.xlv*water(t)/(K.cp*t)) > thl; };
     Real lo = thl*pi-1.0_r, hi = thl*pi+20.0_r;
@@ -155,9 +156,9 @@ SeriesList domain_diagnostics(Model& m) {
     Real tlcl = tk;   // Bolton (1980)
     if (!(bulk && one_q(i, j, k, nqc) >= 1.0e-6_r)) {
       const Real e = 0.01_r*p*q/(K.eps+q);
-      tlcl = 55.0_r+2840.0_r/(3.5_r*Kokkos::log(tk)-Kokkos::log(1.0e-20_r+e)-4.805_r);
+      tlcl = 55.0_r+2840.0_r/(3.5_r*libm::log(tk)-libm::log(1.0e-20_r+e)-4.805_r);
     }
-    t[THE] += tk*Kokkos::pow(phys::p00/p, 0.2854_r*(1.0_r-0.28_r*q))*Kokkos::exp(((3376.0_r/tlcl)-2.54_r)*q*(1.0_r+0.81_r*q));
+    t[THE] += tk*libm::pow(phys::p00/p, 0.2854_r*(1.0_r-0.28_r*q))*libm::exp(((3376.0_r/tlcl)-2.54_r)*q*(1.0_r+0.81_r*q));
     const Real u = 0.5_r*(ua(i, j, k)+ua(i + 1, j, k))+umove, v = 0.5_r*(va(i, j, k)+va(i, j + 1, k))+vmove;
     t[WSP] += Kokkos::sqrt(u*u+v*v);
     const double r = rho(i, j, k);
@@ -177,7 +178,7 @@ SeriesList domain_diagnostics(Model& m) {
   std::vector<double> qcrit;
   for (int k = 0; k < nk; ++k) {
     const Real p = Real(pavg[size_t(k)]), t = Real(thavg[size_t(k)]);
-    qcrit.push_back(Kokkos::fmin(1.0e-5_r, 0.01_r*rslf(p, t*Kokkos::pow(p*phys::rp00, K.rovcp), K.eps)));
+    qcrit.push_back(Kokkos::fmin(1.0e-5_r, 0.01_r*rslf(p, t*libm::pow(p*phys::rp00, K.rovcp), K.eps)));
   }
 
   // ---- numbers and surface values ---------------------------------------
@@ -199,7 +200,15 @@ SeriesList domain_diagnostics(Model& m) {
       {"psim", "psim", "integrated stability correction psi_m, lowest level", "nondimensional", ""}, {"psih", "psih", "integrated stability correction psi_h, lowest level", "nondimensional", ""},
       {"fm", "fm", "integrated similarity function for momentum, lowest level", "nondimensional", ""}, {"fh", "fh", "integrated similarity function for heat, lowest level", "nondimensional", ""},
       {"rain", "rain", "surface precip. accumulated since model start, all species (liquid equiv.)", "cm", ""},
-      {"prate", "prate", "sfc precip. rate, last time step only (ptype=2,4: last fallout species only)", "kg/m^2/s", ""}};
+      {"prate", "prate", "sfc precip. rate, last time step only (ptype=2,4: last fallout species only)", "kg/m^2/s", ""},
+      {"lwupt", "lwupt", "longwave flux, upward, top of atmosphere (OLR)", "W/m^2", ""}, {"lwdnt", "lwdnt", "longwave flux, downward, top of atmosphere", "W/m^2", ""},
+      {"lwupb", "lwupb", "longwave flux, upward, surface", "W/m^2", ""}, {"lwdnb", "lwdnb", "longwave flux, downward, surface", "W/m^2", ""},
+      {"swupt", "swupt", "shortwave flux, upward, top of atmosphere", "W/m^2", ""}, {"swdnt", "swdnt", "shortwave flux, downward, top of atmosphere", "W/m^2", ""},
+      {"swupb", "swupb", "shortwave flux, upward, surface", "W/m^2", ""}, {"swdnb", "swdnb", "shortwave flux, downward, surface", "W/m^2", ""},
+      {"lwuptc", "lwuptc", "longwave flux, upward, top of atmosphere, clear sky", "W/m^2", ""}, {"lwdntc", "lwdntc", "longwave flux, downward, top of atmosphere, clear sky", "W/m^2", ""},
+      {"lwupbc", "lwupbc", "longwave flux, upward, surface, clear sky", "W/m^2", ""}, {"lwdnbc", "lwdnbc", "longwave flux, downward, surface, clear sky", "W/m^2", ""},
+      {"swuptc", "swuptc", "shortwave flux, upward, top of atmosphere, clear sky", "W/m^2", ""}, {"swdntc", "swdntc", "shortwave flux, downward, top of atmosphere, clear sky", "W/m^2", ""},
+      {"swupbc", "swupbc", "shortwave flux, upward, surface, clear sky", "W/m^2", ""}, {"swdnbc", "swdnbc", "shortwave flux, downward, surface, clear sky", "W/m^2", ""}};
   for (const auto& x : surface) if (f2.count(x.field)) scalar(x.name, x.long_name, x.units, mean2(f2.at(x.field)), x.former);
   if (SurfaceHeatFluxes::available(m.fields())) {
     const auto h = SurfaceHeatFluxes::of(m);
@@ -380,6 +389,10 @@ SeriesList domain_diagnostics(Model& m) {
     auto v = mean3(f3.at(x.name).a, 1, nk + 1);
     if (x.name[0] != 'k') v.front() = v.back() = missing_value;   // the terms exist at levels 2..nk only
     column(x.name, x.long_name, x.units, W, v);
+  }
+  if (f3.count("swten") && f3.count("lwten")) {
+    column("swten", "temperature tendency, shortwave radiation", "K/s", S, mean3(f3.at("swten").a, 1, nk));
+    column("lwten", "temperature tendency, longwave radiation", "K/s", S, mean3(f3.at("lwten").a, 1, nk));
   }
 
   auto base = [&](const char* n, const char* l, const char* u, const FArray1& x, Series::Kind kind = Series::AtS) {

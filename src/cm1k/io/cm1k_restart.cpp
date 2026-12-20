@@ -118,19 +118,6 @@ std::vector<std::uint64_t> checksums(const Decomp& d, const std::vector<Item>& i
   return s;
 }
 
-// Lustre stripes (16 MiB each) of a new file. Measured on Perlmutter
-// (docs/reports/05_restart.md): more stripes than the nodes can feed are slower.
-int default_stripes(double bytes, MPI_Comm comm) {
-  MPI_Comm node;
-  int rank = 0, nodes = 0;
-  MPI_Comm_split_type(comm, MPI_COMM_TYPE_SHARED, 0, MPI_INFO_NULL, &node);
-  MPI_Comm_rank(node, &rank);
-  MPI_Comm_free(&node);
-  const int first = rank == 0;
-  MPI_Allreduce(&first, &nodes, 1, MPI_INT, MPI_SUM, comm);
-  return int(std::clamp(std::ceil(bytes/1.0e9), 1.0, double(std::min(64, 4*nodes))));
-}
-
 // FNV-1a, for what is the same on all ranks
 struct Hash {
   std::uint64_t h = 0xCBF29CE484222325ull;
@@ -167,6 +154,7 @@ Numbers options(const Config& c) {
           {"isfcflx", f.isfcflx}, {"cecd", f.cecd}, {"set_flx", f.set_flx}, {"set_znt", f.set_znt}, {"set_ust", f.set_ust},
           {"cnstcd", f.cnstcd}, {"cnstce", f.cnstce}, {"cnst_shflx", f.cnst_shflx}, {"cnst_lhflx", f.cnst_lhflx},
           {"cnst_znt", f.cnst_znt}, {"cnst_ust", f.cnst_ust}, {"tsk0", f.tsk0},
+          {"viscosity", c.viscosity}, {"pr_num", c.pr_num}, {"output_rain", c.output_rain},
           {"adapt_dt", c.adapt_dt}, {"tapfrq", c.tapfrq}, {"rstfrq", c.rstfrq}, {"statfrq", c.statfrq}, {"diagfrq", c.diagfrq},
           {"dtrad", r.dtrad}, {"ctrlat", r.ctrlat}, {"ctrlon", r.ctrlon}, {"year", r.year}, {"month", r.month}, {"day", r.day},
           {"hour", r.hour}, {"minute", r.minute}, {"second", r.second}, {"rad_full_sun", r.full_sun}};
@@ -382,9 +370,14 @@ struct RestartReader {
 };
 
 std::map<std::string, std::uint64_t> Model::restart_checksums() {
-  const auto items = agreed(m_d, true, [&] { return local_contents(m_c, m_d, m_fields, m_core, m_proc, m_owned); }).items;
+  const auto [columns, items, scalars] = agreed(m_d, true, [&] { return local_contents(m_c, m_d, m_fields, m_core, m_proc, m_owned); });
   const auto s = checksums(m_d, items);
   std::map<std::string, std::uint64_t> out;
+  for (const auto& [name, a] : columns) out["column " + name] = column_checksum(a.to_host());
+  Numbers numbers{{"nstep", m_nstep}, {"mtime", m_mtime}, {"mass1", m_dyn->mass1()}};
+  for (const double x : m_time.pack()) numbers.emplace_back("time_control_" + std::to_string(numbers.size() - 3), x);
+  numbers.insert(numbers.end(), scalars.begin(), scalars.end());
+  for (const auto& [name, v] : numbers) out["number " + name] = Kokkos::bit_cast<std::uint64_t>(v);
   for (std::size_t n = 0; n < items.size(); ++n) out[items[n].name] = s[n];
   return out;
 }
@@ -530,7 +523,10 @@ void Model::restore_process(Process& p, const std::vector<std::string>& owned) {
   RestartFields r;
   auto c = agreed(m_d, false, [&] { return process_contents(p, owned, m_d, m_fields, m_c.nz, r); });
   m_reader->read(m_d, c);
-  for (const auto& [name, v] : r.scalars()) { *v = m_reader->number(scalar_name(p, name)); m_reader->used.insert(scalar_name(p, name)); }
+  for (const auto& [name, v] : r.scalars()) {
+    if (r.optional(name) && !m_reader->numbers.count(scalar_name(p, name))) continue;
+    *v = m_reader->number(scalar_name(p, name)); m_reader->used.insert(scalar_name(p, name));
+  }
   fill_halos(m_d, c.items);
 }
 

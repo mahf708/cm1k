@@ -28,6 +28,43 @@ TEST_CASE("pow_pos: same bits on the host and the device, and as the C library",
   REQUIRE(std::isnan(pow_pos(-1.0f, 0.4f)));
 }
 
+// Double precision, the algorithms of glibc: the device and the host must agree
+// in every bit, and with the C library if it can use fused multiply-add.
+TEST_CASE("exp, log and pow in double precision: the same bits everywhere", "[math]") {
+  const int n = 200000;
+  const Kokkos::View<double*[4], Device> r("r", n);
+  const auto args = KOKKOS_LAMBDA(int i, double& x, double& y, double& z, double& p) {
+    const double u = (i*0.6180339887498949)-Kokkos::floor(i*0.6180339887498949), v = (i*0.7548776662466927)-Kokkos::floor(i*0.7548776662466927);
+    x = (u-0.5)*(i%4 ? 60.0 : 1400.0);                                  // exp: up to +-700
+    y = (1.0+v)*(i%3 ? 1.0e-6 : i%2 ? 1.0e5 : 1.0e-30);                 // log, pow
+    z = 0.9+0.2*u;                                                      // log near 1
+    p = i%5 ? 8.0*(v-0.4) : 0.4002;
+  };
+  Kokkos::parallel_for(n, KOKKOS_LAMBDA(int i) {
+    double x, y, z, p;
+    args(i, x, y, z, p);
+    r(i, 0) = libm::exp(x); r(i, 1) = libm::log(y); r(i, 2) = libm::log(z); r(i, 3) = libm::pow(y, p);
+  });
+  const auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), r);
+  int device = 0, library = 0;
+  for (int i = 0; i < n; ++i) {
+    double x, y, z, p;
+    args(i, x, y, z, p);
+    const double own[4] = {libm::impl::exp_fma(x), libm::impl::log_fma(y), libm::impl::log_fma(z), libm::impl::pow_fma(y, p)};
+    const double ref[4] = {std::exp(x), std::log(y), std::log(z), std::pow(y, p)};
+    for (int k = 0; k < 4; ++k) { device += !(h(i, k) == own[k]); library += !(own[k] == ref[k]); }
+  }
+#if defined(__x86_64__) && defined(__GLIBC__)
+  const bool fma = __builtin_cpu_supports("fma");
+#else
+  const bool fma = false;
+#endif
+  CAPTURE(device, library, fma);
+  REQUIRE(device == 0);
+  if (fma) REQUIRE(library == 0);
+  else WARN("no fused multiply-add: the C library was not compared");
+}
+
 TEST_CASE("Face interpolation", "[flux]") {
   using namespace cm1k::flux;
   // every scheme keeps a constant; the linear ones are exact for cell means of x
@@ -54,7 +91,8 @@ TEST_CASE("Options that are not ported throw", "[config]") {
   REQUIRE(c.numq == 1);
   const std::pair<const char*, const char*> bad[] = {
     {"psolver", "2"}, {"wbc", "2"}, {"terrain_flag", ".true."}, {"adapt_dt", "2"}, {"ptype", "3"}, {"hadvordrs", "6"},
-    {"idiss", "1"}, {"rterm", "1"}, {"testcase", "14"}, {"do_lsnudge", ".true."}, {"stretch_x", "1"}};
+    {"idiss", "1"}, {"rterm", "1"}, {"testcase", "14"}, {"do_lsnudge", ".true."}, {"stretch_x", "1"},
+    {"imove", "2"}, {"iconly", "1"}, {"iprcl", "1"}, {"bbc", "2"}, {"bbc", "3"}, {"tbc", "2"}};
   for (const auto& [k, v] : bad) {
     Namelist m = nl;
     m.set(k, v);
@@ -62,4 +100,8 @@ TEST_CASE("Options that are not ported throw", "[config]") {
     REQUIRE_THROWS(Config::from_namelist(m));
   }
   REQUIRE_THROWS(Namelist::from_string("&param2\n psolvr = 3,\n/\n").check_cm1_names());
+  REQUIRE_NOTHROW(Namelist::from_string("&cm1k\n rad_full_sun = 1,\n/\n").check_cm1_names());
+  REQUIRE(Namelist::known("rad_full_sun"));
+  REQUIRE(Namelist::known("imove"));
+  REQUIRE_FALSE(Namelist::known("rad_ful_sun"));
 }

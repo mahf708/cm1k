@@ -4,6 +4,7 @@
 #include "cm1k_types.hpp"
 
 #include <cstdint>
+#include <cmath>
 
 namespace cm1k::libm {
 
@@ -17,8 +18,10 @@ namespace cm1k::libm {
 // (x <= 0, subnormal, inf, nan, overflow) go to the library. Compared with
 // glibc 2.38 on an AMD Milan: exp differs for 2 of all 2^32 floats, log for
 // none, pow for 5 of 4.9e9 pairs (16 exponents), each in the last bit.
-// Double precision: the math library of the execution space. A GPU then
-// differs from the CPU in the last bit.
+// Double precision: the same for glibc's exp, log and pow, in the variant that
+// glibc picks on a CPU with fused multiply-add (any since 2013). The fma calls
+// stand where its compiler put them. On the host the C library itself is
+// called, so a CPU without fma differs from the GPU in the last bit.
 
 namespace impl {
 struct InvLog { double invc, log2c, lnc; };
@@ -120,9 +123,105 @@ KOKKOS_INLINE_FUNCTION float pow(float x, float y) {
   return float(e * scale);
 }
 
-KOKKOS_INLINE_FUNCTION double exp(double x) { return Kokkos::exp(x); }
-KOKKOS_INLINE_FUNCTION double log(double x) { return Kokkos::log(x); }
-KOKKOS_INLINE_FUNCTION double pow(double x, double y) { return Kokkos::pow(x, y); }
+namespace impl {
+#include "cm1k_libm_dp.inc"
+
+KOKKOS_INLINE_FUNCTION std::uint64_t bits(double x) { return Kokkos::bit_cast<std::uint64_t>(x); }
+KOKKOS_INLINE_FUNCTION double from_bits(std::uint64_t i) { return Kokkos::bit_cast<double>(i); }
+KOKKOS_INLINE_FUNCTION bool positive_normal(double x) { return x >= 2.2250738585072014e-308 && x <= 1.7976931348623157e308; }
+
+// exp(x + tail) for 2**-54 <= |x| < 708: the result is a normal number.
+KOKKOS_INLINE_FUNCTION double exp_main(double x, double xtail) {
+  using Kokkos::fma;
+  const double shift = 0x1.8p52;
+  double kd = fma(0x1.71547652b82fep0 * 128, x, shift);
+  const std::uint64_t ki = bits(kd);
+  kd -= shift;
+  double r = fma(kd, -0x1.62e42fefa0000p-8, x);
+  r = fma(kd, -0x1.cf79abc9e3b3ap-47, r);
+  r += xtail;
+  const std::uint64_t* t = exp_table(int(ki % 128));
+  const double scale = from_bits(t[1] + (ki << 45));
+  const double r2 = r * r;
+  const double a = fma(0x1.555555555543cp-3, r, 0x1.ffffffffffdbdp-2), b = fma(r, 0x1.1111167a4d017p-7, 0x1.55555cf172b91p-5);
+  const double tmp = fma(r2 * r2, b, fma(a, r2, r + from_bits(t[0])));
+  // Below -512 glibc takes a separate path: scaled by 2**1022, and the compiled code does not fuse the multiplication and addition.
+  if (x <= -512.0) {
+    const double big = from_bits(bits(scale) + (std::uint64_t(1022) << 52));
+    return 0x1p-1022 * (big + big * tmp);
+  }
+  return fma(scale, tmp, scale);
+}
+KOKKOS_INLINE_FUNCTION bool exp_in_range(double x) { const double a = Kokkos::fabs(x); return a >= 0x1p-54 && a < 708.0; }
+
+// The algorithms; what is outside their main path goes to the library.
+KOKKOS_INLINE_FUNCTION double exp_fma(double x) { return exp_in_range(x) ? exp_main(x, 0.0) : Kokkos::exp(x); }
+
+KOKKOS_INLINE_FUNCTION double log_fma(double x) {
+  using Kokkos::fma;
+  if (!positive_normal(x)) return Kokkos::log(x);
+  if (x == 1.0) return 0.0;
+  if (x >= 1.0 - 0x1p-4 && x < 1.0 + 0x1.09p-4) {
+    const double r = x - 1.0, r2 = r * r, r3 = r * r2;
+    const double a = fma(0x1.999999995dd0cp-3, r2, fma(-0x1.ffffffffffdcbp-3, r, 0x1.5555555555577p-2));
+    const double b = fma(-0x1.fffffa4423d65p-4, r2, fma(0x1.24924a344de3p-3, r, -0x1.55555556745a7p-3));
+    const double c = fma(-0x1.5521375d145cdp-4, r3, fma(r2, 0x1.78182f7afd085p-4, fma(-0x1.999eb43b068ffp-4, r, 0x1.c7184282ad6cap-4)));
+    const double p = fma(fma(c, r3, b), r3, a);
+    const double rhi = fma(-0x1p27, r, fma(r, 0x1p27, r)), rlo = r - rhi, sq = rhi * rhi;
+    const double hi = fma(sq, -0.5, r);
+    const double lo = fma(-0.5 * rlo, r + rhi, fma(sq, -0.5, r - hi));
+    return hi + fma(p, r3, lo);
+  }
+  const std::uint64_t ix = bits(x), tmp = ix - 0x3fe6000000000000u;
+  const auto c = log_table(int((tmp >> 45) % 128));
+  const double kd = double(std::int32_t(std::int64_t(tmp) >> 52));
+  const double z = from_bits(ix - (tmp & 0xfff0000000000000u));
+  const double r = fma(z, c.invc, -1.0);
+  const double w = fma(0x1.62e42fefa3800p-1, kd, c.logc), hi = r + w;
+  const double lo = fma(kd, 0x1.ef35793c76730p-45, (w - hi) + r);
+  const double r2 = r * r;
+  const double a = fma(-0x1.fffffffeb459p-3, r, 0x1.555555551305bp-2), b = fma(r, -0x1.55575e506c89fp-3, 0x1.999b324f10111p-3);
+  return fma(r * r2, fma(b, r2, a), fma(r2, -0x1.0000000000001p-1, lo)) + hi;
+}
+
+KOKKOS_INLINE_FUNCTION double pow_fma(double x, double y) {
+  using Kokkos::fma;
+  const double ay = Kokkos::fabs(y);
+  if (!positive_normal(x) || !(ay >= 0x1p-65 && ay < 0x1p63)) return Kokkos::pow(x, y);
+  // log(x) = hi + lo
+  const std::uint64_t ix = bits(x), tmp = ix - 0x3fe6955500000000u;
+  const auto c = pow_log_table(int((tmp >> 45) % 128));
+  const double kd = double(std::int32_t(std::int64_t(tmp) >> 52));
+  const double z = from_bits(ix - (tmp & 0xfff0000000000000u));
+  const double r = fma(z, c.invc, -1.0);
+  const double t1 = fma(0x1.62e42fefa3800p-1, kd, c.logc), t2 = t1 + r;
+  const double lo1 = fma(0x1.ef35793c76730p-45, kd, c.logctail), lo2 = (t1 - t2) + r;
+  const double ar = -0.5 * r, ar2 = r * ar, ar3 = r * ar2;
+  const double h = t2 + ar2, lo3 = fma(ar, r, -ar2), lo4 = (t2 - h) + ar2;
+  const double p3 = fma(r, -0x1.0002b8b263fc3p-3 * -8, 0x1.2495b9b4845e9p-3 * -8);
+  const double p2 = fma(p3, ar2, fma(-0x1.555555529a47ap-3 * 4, r, 0x1.999999959554ep-3 * 4));
+  const double p1 = fma(ar2, p2, fma(-0x1.0000000000006p-2 * -2, r, 0x1.555555555556p-2 * -2));
+  const double l = fma(ar3, p1, lo1 + lo2 + lo3 + lo4);
+  const double hi = h + l, lo = (h - hi) + l;
+  // y * log(x) = ehi + elo
+  const double ehi = y * hi, elo = fma(y, lo, fma(hi, y, -ehi));
+  if (!exp_in_range(ehi)) return Kokkos::pow(x, y);
+  return exp_main(ehi, elo);
+}
+} // namespace impl
+
+KOKKOS_INLINE_FUNCTION double exp(double x) {
+  KOKKOS_IF_ON_HOST((return std::exp(x);))
+  KOKKOS_IF_ON_DEVICE((return impl::exp_fma(x);))
+}
+KOKKOS_INLINE_FUNCTION double log(double x) {
+  KOKKOS_IF_ON_HOST((return std::log(x);))
+  KOKKOS_IF_ON_DEVICE((return impl::log_fma(x);))
+}
+KOKKOS_INLINE_FUNCTION double pow(double x, double y) {
+  KOKKOS_IF_ON_HOST((return std::pow(x, y);))
+  KOKKOS_IF_ON_DEVICE((return impl::pow_fma(x, y);))
+}
 
 } // namespace cm1k::libm
 

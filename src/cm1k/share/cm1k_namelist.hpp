@@ -29,6 +29,8 @@ public:
   // Throw if a group is not one CM1 reads or a variable is not in its group
   // (cm1k_namelist_groups.inc, generated from src/input.F and param.F).
   void check_cm1_names() const;
+  // Is this a variable of CM1, or one of cm1k's own (group &cm1k)?
+  static bool known(const std::string& key);
 
   bool has(const std::string& key) const;
   int geti(const std::string& key, int def) const;

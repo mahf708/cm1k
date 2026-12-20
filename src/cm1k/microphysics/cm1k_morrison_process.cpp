@@ -19,6 +19,7 @@ void MorrisonProcess::initialize(Model& m) {
     if (m.nstep() == 0) {
       m_out.rain.fill(0.0_r);
       m_out.prate.fill(0.0_r);
+      if (m_out.rain2.is_allocated()) m_out.rain2.fill(0.0_r);
       for (const auto* a : {&m_out.effc, &m_out.effi, &m_out.effs, &m_out.effr, &m_out.effg, &m_out.effis})
         if (a->is_allocated()) a->fill(radius);
     }
@@ -35,6 +36,11 @@ void MorrisonProcess::initialize(Model& m) {
   m_out.prate = FArray2("prate", {b.ib, b.jb}, {b.ie, b.je});
   m.fields().add("rain", m_out.rain);
   m.fields().add("prate", m_out.prate);
+  if (c.imove == 1 && c.output_rain >= 1) {
+    m_out.rain2 = FArray2("rain2", {b.ib, b.jb}, {b.ie, b.je});
+    m.fields().add("rain2", m_out.rain2);
+    m_mover = SurfaceMover(m, {10.0_r});
+  }
   if (c.radopt >= 1) {
     const std::pair<const char*, FArray3*> eff[] = {{"effc", &m_out.effc}, {"effi", &m_out.effi}, {"effs", &m_out.effs},
                                                     {"effr", &m_out.effr}, {"effg", &m_out.effg}, {"effis", &m_out.effis}};
@@ -52,6 +58,7 @@ void MorrisonProcess::initialize(Model& m) {
 void MorrisonProcess::restart_fields(RestartFields& r) {
   r.carry("rain");
   r.carry("prate");
+  if (m_out.rain2.is_allocated()) r.carry("rain2");
   for (const auto* a : {&m_out.effc, &m_out.effi, &m_out.effs, &m_out.effr, &m_out.effg, &m_out.effis})
     if (a->is_allocated()) r.carry(a->label());
 }
@@ -59,6 +66,7 @@ void MorrisonProcess::restart_fields(RestartFields& r) {
 void MorrisonProcess::adjust(Model& m) {
   const auto& s = m.state();
   m_scheme->driver(m.dt(), m.grid().pi0, m.grid().th0, m_dzq, s.rho, s.prs, s.pp3d, s.th3d, s.q3d, m_out);
+  if (m_mover.active()) m_mover.move(m, {m_out.rain2});   // solve3.F
 }
 
 } // namespace cm1k

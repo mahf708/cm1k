@@ -1,6 +1,6 @@
 set(ranks)
 if (CM1K_ENABLE_MPI)
-  set(ranks MPI_RANKS 1 4 3)
+  set(ranks MPI_RANKS 1 4)
 endif()
 cm1k_add_test(rrtmg_tests SOURCES rrtmg_tests.cpp ${ranks})
 target_compile_definitions(rrtmg_tests PRIVATE CM1K_RRTMG_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")

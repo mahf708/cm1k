@@ -113,6 +113,8 @@ Config Config::from_namelist(const Namelist& nl) {
   c.fcor = nl.getr("fcor"); c.kdiv = nl.getr("kdiv"); c.alph = nl.getr("alph");
   c.rdalpha = nl.getr("rdalpha"); c.zd = nl.getr("zd");
   c.imove = nl.geti("imove");
+  require_01("imove", c.imove);
+  c.output_rain = nl.geti("output_rain", 0);
   // base.F: the grid-motion speeds are zero unless imove = 1
   if (c.imove == 1) { c.umove = nl.getr("umove"); c.vmove = nl.getr("vmove"); }
 
@@ -129,6 +131,7 @@ Config Config::from_namelist(const Namelist& nl) {
   for (const char* k : {"do_ib", "do_lsnudge", "do_recycle_w", "do_recycle_s", "do_recycle_e", "do_recycle_n", "do_adapt_move"})
     if (nl.getb(k, false)) unported(std::string(k) + " = .true.");
   if (nl.geti("ipbl", 0) != 0) unported("ipbl /= 0");
+  for (const char* k : {"iconly", "iprcl"}) if (nl.geti(k, 0) != 0) unported(std::string(k) + " = " + nl.gets(k, ""));
   if (c.cm1setup != 0 && c.cm1setup != 1) unported("cm1setup = " + std::to_string(c.cm1setup));
   if (c.cm1setup == 1 && c.sgsmodel != 0 && c.sgsmodel != 1) unported("sgsmodel = " + std::to_string(c.sgsmodel));
   if (c.icor < 0 || c.icor > 1) unported("icor = " + std::to_string(c.icor));
@@ -143,7 +146,8 @@ Config Config::from_namelist(const Namelist& nl) {
   if (c.irdamp == 0) c.rdalpha = 0.0_r;   // param.F
 
   // the drag and the surface fluxes enter through the sub-grid scheme
-  if (c.bbc == 3 && !c.use_tke()) unported("bbc = 3 without sgsmodel = 1");
+  if (c.bbc != 1 && !c.use_tke()) unported("bbc = " + std::to_string(c.bbc) + " without sgsmodel = 1");
+  if (c.tbc != 1 && !c.use_tke()) unported("tbc = " + std::to_string(c.tbc) + " without sgsmodel = 1");
   if (c.testcase == 13) unported("testcase = 13 (roughness that varies in x)");
   if (c.use_tke()) c.sgs = read_sgs(c, nl);
   if (c.bbc == 3) c.surface = read_surface(c, nl);

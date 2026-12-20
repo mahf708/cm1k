@@ -1,4 +1,5 @@
 # Sourced by the job scripts. run <label> <nodes> <ranks> <node list or -> <nx> <ny> [cm1k_run arguments]: one run, 8 GCDs per node, one line of results.
+# Returns the code of the run, so that a job deletes or reuses its files only after success: run ... && rm ...
 F=/lustre/orion/cli115/proj-shared/mahf708/cm1k; S=$F/scale; EXE=${EXE:-$S/bin/cm1k_run}; V=$S/runs/$SLURM_JOB_NAME.$SLURM_JOB_ID; mkdir -p $V
 source $F/cm1k/scripts/frontier/env.sh >/dev/null 2>&1
 # GPU IPC with the signal cache (job 6204833: 16 of 16 restart tests pass, as fast as the default)
@@ -13,4 +14,4 @@ run() { local l=$1 N=$2 n=$3 w=$4 x=$5 y=$6 t=$SECONDS rc; shift 6; mkdir -p $V/
   srun --exact -N $N -n $n --ntasks-per-node=$((n/N)) $([ $w = - ] || echo -w $w) -c 7 --mem=${MEM:-0} --gpus-per-task=1 --gpu-bind=closest \
     $EXE $NML "${GIGA[@]}" --set nx=$x --set ny=$y --out $V/$l "$@" > $V/$l.log 2>&1 < /dev/null; rc=$?
   echo "$l: $x x $y, $n GCDs, rc=$rc, wall $((SECONDS-t)) s | $(grep -oE '[0-9.]+ s/step, [0-9.e+]+ point-steps/s' $V/$l.log) | $(grep -oE 'radiation: .*slowest rank' $V/$l.log) | $(grep -oE 'checksum .*' $V/$l.log | tail -2 | tr '\n' ' ')"
-  grep -E '^(wrote|read|netCDF output)' $V/$l.log | sed 's/^/    /'; [ $rc = 0 ] || grep -vE '^(step|cm1k:)' $V/$l.log | sort | uniq -c | sort -rn | head -8; }
+  grep -E '^(wrote|read|netCDF output)' $V/$l.log | sed 's/^/    /'; [ $rc = 0 ] || grep -vE '^(step|cm1k:)' $V/$l.log | sort | uniq -c | sort -rn | head -8; return $rc; }

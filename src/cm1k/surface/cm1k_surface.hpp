@@ -4,6 +4,7 @@
 #include "driver/cm1k_process.hpp"
 #include "share/cm1k_comm.hpp"
 #include "share/cm1k_config.hpp"
+#include "surface/cm1k_movesfc.hpp"
 #include "surface/cm1k_sfclayrev.hpp"
 
 namespace cm1k {
@@ -62,9 +63,7 @@ private:
   SurfaceFields m_f;
   sfclayrev::Tables m_tables;
   HaloExchange m_halo;
-  // translate(): one level for each field that moves
-  FArray3 m_start, m_stage, m_next;
-  HaloExchange m_stage_halo;
+  SurfaceMover m_mover;                 // translate()
 };
 
 } // namespace cm1k
