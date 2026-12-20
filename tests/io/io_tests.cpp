@@ -305,4 +305,91 @@ TEST_CASE("CM1 output files: contents, parts, continuation after a restart", "[i
   if (d.myid == 0) std::filesystem::remove_all(dir);
   MPI_Barrier(d.comm);
 }
+
+// A uniform layer of air with one cloud, half of it rising, rain that falls
+// below it, and a sharp inversion: every average is known.
+TEST_CASE("Averages over cloud classes and boundary-layer heights", "[io]") {
+  if (!NcFile::available()) return;
+  const int nx = 20, ny = 16, nk = 50, ktop = 30;   // inversion between levels 30 and 31, at 1200 m
+  Namelist nl = testing::dry_case(nx, ny, nk);
+  for (const auto& [k, v] : std::vector<std::pair<const char*, const char*>>{{"testcase", "3"}, {"isnd", "19"}, {"iwnd", "9"}, {"iinit", "0"}, {"irandp", "0"}, {"iorigin", "2"},
+                             {"ibalance", "0"}, {"stretch_z", "0"}, {"icor", "1"}, {"lspgrad", "2"}, {"fcor", "0.376e-4"}, {"ptype", "5"}, {"ihail", "0"},
+                             {"ndcnst", "100.0"}, {"efall", "0"}, {"irdamp", "1"}, {"zd", "1800.0"}, {"output_sfcdiags", "2"}})
+    nl.set(k, v);
+  const Config c = Config::from_namelist(nl);
+  const Decomp d = testing::decomp(nx, ny);
+  const std::string dir = "io_tests_classes_" + std::to_string(sizeof(Real)) + "_np" + std::to_string(d.numprocs);
+  if (d.myid == 0) { std::filesystem::remove_all(dir); std::filesystem::create_directories(dir); }
+  MPI_Barrier(d.comm);
+  Model m(c, d);
+  initialize_case(m, InitConfig::from_namelist(nl, c));
+
+  const int io = d.myi1 - 1, jo = d.myj1 - 1, nqc = c.nqc, nqr = c.nql2, nqv = c.nqv;
+  const auto tha = m.state().tha, wa = m.state().wa, ua = m.state().ua, va = m.state().va;
+  const auto qa = m.state().qa;
+  const auto th0 = m.grid().th0;
+  Kokkos::deep_copy(qa.view(), 0.0_r);
+  Kokkos::deep_copy(wa.view(), 0.0_r);
+  Kokkos::deep_copy(ua.view(), 2.0_r);
+  Kokkos::deep_copy(va.view(), -1.0_r);
+  Kokkos::parallel_for(box3(1, d.ni, 1, d.nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+    const int ig = i + io, jg = j + jo;
+    const bool cloud = ig <= 10 && jg <= 4 && k >= 11 && k <= 20, up = cloud && ig <= 5, rain = ig > 10 && jg <= 2 && k <= 5;   // 40, 20 and 20 of 320 points
+    tha(i, j, k) = (k <= ktop ? 300.0_r : 310.0_r)+(up ? 2.0_r : 0.0_r)-(rain ? 1.0_r : 0.0_r)-th0(k);
+    qa(i, j, k, nqv) = k <= ktop ? 0.012_r : 0.004_r;
+    if (cloud) qa(i, j, k, nqc) = 1.0e-3_r;
+    if (rain) qa(i, j, k, nqr) = 5.0e-5_r;
+    if (up && k >= 12) wa(i, j, k) = 3.0_r;
+    if (rain && k >= 2) wa(i, j, k) = -1.0_r;
+  });
+  Output out(m, nl, dir);
+  out.write_profiles();
+  const std::string snap = dir + "/" + out.write_snapshot();
+  MPI_Barrier(d.comm);
+  auto read = [&](const std::string& f, const std::string& name) {
+    NcFile g = NcFile::open(MPI_COMM_SELF, f);
+    size_t n = 1;
+    const auto shape = g.shape(g.var(name));
+    for (auto x : shape) n *= size_t(x);
+    std::vector<double> x(n);
+    g.get(g.var(name), std::vector<std::int64_t>(shape.size(), 0), shape, x.data());
+    g.close();
+    return x;
+  };
+  auto profile = [&](const std::string& name, int k) { return read(dir + "/cm1out_diag.nc", name)[size_t(k - 1)]; };
+  // level 15: the mean of w is 3/16
+  const double mean = 3.0 * 20 / 320;
+  REQUIRE(profile("frac_c", 15) == Approx(40.0 / 320));
+  REQUIRE(profile("frac_cu", 15) == Approx(20.0 / 320));
+  REQUIRE(profile("frac_cc", 15) == Approx(20.0 / 320));
+  REQUIRE(profile("frac_bc", 15) == Approx(20.0 / 320));
+  REQUIRE(profile("frac_cdn", 15) == Approx(20.0 / 320));
+  REQUIRE(profile("w_c", 15) == Approx(1.5));
+  REQUIRE(profile("w_cu", 15) == Approx(3.0));
+  REQUIRE(profile("w_cdn", 15) == Approx(0.0).margin(1e-12));
+  REQUIRE(profile("ww_c", 15) == Approx(0.5 * ((3 - mean) * (3 - mean) + mean * mean)));
+  REQUIRE(profile("th_cc", 15) == Approx(302.0));
+  REQUIRE(profile("ql_c", 15) == Approx(1e-3));
+  REQUIRE(profile("qt_c", 15) == Approx(0.013));
+  REQUIRE(profile("u_c", 15) == Approx(2.0));
+  REQUIRE(profile("v_cu", 15) == Approx(-1.0));
+  REQUIRE(profile("buoy_cc", 15) > 0);
+  REQUIRE(profile("buoy_cdn", 15) < 0);
+  // level 3: rain outside cloud
+  REQUIRE(profile("frac_dd", 3) == Approx(20.0 / 320));
+  REQUIRE(profile("w_dd", 3) == Approx(-1.0));
+  REQUIRE(profile("qp_dd", 3) == Approx(5e-5));
+  REQUIRE(profile("th_dd", 3) == Approx(299.0));
+  REQUIRE(profile("frac_c", 3) == 0);
+  REQUIRE(profile("frac_cdn", 3) == 0);   // less than 1e-4 of rain
+  // levels without any point of the class
+  REQUIRE(profile("frac_c", 25) == 0);
+  REQUIRE(profile("th_c", 25) == 0);
+  REQUIRE(profile("mf_c", 25) == 0);
+  for (const char* n : {"zinv", "zi", "zimin", "zimax", "ziq", "zitb"}) { INFO(n); REQUIRE(profile(n, 1) == Approx(ktop * 40.0)); }
+  REQUIRE(profile("zivar", 1) == Approx(0.0).margin(1e-3));
+  for (const char* n : {"zinv", "zi"}) for (double x : read(snap, n)) REQUIRE(x == Approx(ktop * 40.0));
+  if (d.myid == 0) std::filesystem::remove_all(dir);
+  MPI_Barrier(d.comm);
+}
 #endif

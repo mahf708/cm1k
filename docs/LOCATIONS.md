@@ -94,7 +94,7 @@ the log, all output and the restart files.
 ## Output tests
 
 `W/io`: `cmp/` (netCDF files of cm1k on CPU), `gpu/` (on A100), `unit/`, `bench/` (PnetCDF, netCDF-4 and ADIOS2 write rates),
-`mini/` (reproducer of the PnetCDF zero-writing bug), `review/`. Compare two files with `oracle/cmpcm1nc.py REF NEW`.
+`cls/` (full BOMEX and RICO runs with cloud averages), `mini/` (reproducer of the PnetCDF zero-writing bug), `review/`. Compare two files with `oracle/cmpcm1nc.py REF NEW`.
 
 ## Other places
 
