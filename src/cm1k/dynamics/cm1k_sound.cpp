@@ -88,7 +88,7 @@ void Sound::run(const Args& a, const State& s, const MassFlux& avg) {
 
   const auto mf = m_g.mf, c1 = m_g.c1, c2 = m_g.c2;
   const auto mm = m_w.w1, gam = m_w.w2, piv = m_w.w3, ppd = m_w.w4, fpk = m_w.w5;
-  const auto rru = avg.rru, rrv = avg.rrv, rrw = avg.rrw;
+  const auto rru = avg.u, rrv = avg.v, rrw = avg.w;
   const auto u3d = s.u3d, v3d = s.v3d, w3d = s.w3d, pp3d = s.pp3d, wa = s.wa, ppx = s.ppx;
   const auto uten = a.uten, vten = a.vten, wten = a.wten;
   const auto piadv = a.piadv, ppten = a.ppten, thv = a.thv, ppterm = a.ppterm;

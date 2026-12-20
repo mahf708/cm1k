@@ -26,9 +26,11 @@ Dyncore::Dyncore(const Config& c, const Constants& k, const Decomp& d, const Gri
   auto a = [&](const char* n, int ei = 0, int ej = 0, int ek = 0) {
     return FArray3(n, {b.ib, b.jb, b.kb}, {b.ie + ei, b.je + ej, b.ke + ek});
   };
-  m_flux.rru = a("rru", 1); m_flux.rrv = a("rrv", 0, 1); m_flux.rrw = a("rrw", 0, 0, 1); m_flux.divx = a("divx");
+  // velocities that advect: those of the stage, and averages over its acoustic steps
+  m_stage = MassFlux{s.u3d, s.v3d, s.w3d, g.rho0, g.rf0, g.mh, g.rdx, g.rdy, g.rdz, nk};
+  m_mean = m_stage;
+  m_mean.u = a("u_mean", 1); m_mean.v = a("v_mean", 0, 1); m_mean.w = a("w_mean", 0, 0, 1);
   uten = a("uten", 1); vten = a("vten", 0, 1); wten = a("wten", 0, 0, 1);
-  thten = vten;               // free once the acoustic steps are done
   sadv = a("sadv"); t11 = a("t11"); t22 = a("t22"); thterm = a("thterm"); buoy = a("buoy");
   m_adv = Advection(c, d, g, f, m_w);
   m_sound = Sound(d, g, m_w);
@@ -140,62 +142,6 @@ void Dyncore::thermo_coefficients() {
   });
 }
 
-// rru, rrv, rrw and their divergence from the stage's velocities
-void Dyncore::mass_fluxes() {
-  const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
-  const Real rdx = m_g.rdx, rdy = m_g.rdy, rdz = m_g.rdz;
-  const auto rho0 = m_g.rho0, rf0 = m_g.rf0, mh = m_g.mh;
-  const auto u3d = m_s.u3d, v3d = m_s.v3d, w3d = m_s.w3d;
-  const auto rru = m_flux.rru, rrv = m_flux.rrv, rrw = m_flux.rrw, divx = m_flux.divx;
-  Kokkos::parallel_for("rruvw", box3(0, ni + 2, 0, nj + 2, 1, nk + 1), KOKKOS_LAMBDA(int i, int j, int k) {
-    if (k <= nk) {
-      if (j <= nj + 1) rru(i, j, k) = rho0(k)*u3d(i, j, k);
-      if (i <= ni + 1) rrv(i, j, k) = rho0(k)*v3d(i, j, k);
-    }
-    if (i <= ni + 1 && j <= nj + 1)
-      rrw(i, j, k) = (k == 1 || k == nk + 1) ? 0.0_r : rf0(k)*w3d(i, j, k);
-  });
-  Kokkos::parallel_for("divx", box3(0, ni + 1, 0, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    Real d = ( (rru(i + 1, j, k)-rru(i, j, k))*rdx
-              +(rrv(i, j + 1, k)-rrv(i, j, k))*rdy )
-              +(rrw(i, j, k + 1)-rrw(i, j, k))*rdz*mh(k);
-    if (Kokkos::fabs(d) < smeps) d = 0.0_r;
-    divx(i, j, k) = d;
-  });
-}
-
-// After the acoustic steps: divergence of the averaged velocities (getdiv,
-// into t11), then the averaged mass fluxes and theirs (getdivx).
-void Dyncore::averaged_mass_fluxes() {
-  const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
-  const Real rdx = m_g.rdx, rdy = m_g.rdy, rdz = m_g.rdz;
-  const auto rho0 = m_g.rho0, rf0 = m_g.rf0, mh = m_g.mh;
-  const auto rru = m_flux.rru, rrv = m_flux.rrv, rrw = m_flux.rrw, divx = m_flux.divx;
-  const auto t11 = this->t11;
-  Kokkos::parallel_for("rrw_bc", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) {
-    rrw(i, j, 1) = 0.0_r;
-    rrw(i, j, nk + 1) = 0.0_r;
-  });
-  auto div = KOKKOS_LAMBDA(int i, int j, int k) {
-    Real d = ( (rru(i + 1, j, k)-rru(i, j, k))*rdx
-              +(rrv(i, j + 1, k)-rrv(i, j, k))*rdy )
-              +(rrw(i, j, k + 1)-rrw(i, j, k))*rdz*mh(k);
-    if (Kokkos::fabs(d) < smeps) d = 0.0_r;
-    return d;
-  };
-  Kokkos::parallel_for("getdiv", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    t11(i, j, k) = div(i, j, k);
-  });
-  Kokkos::parallel_for("getdivx_flux", box3(1, ni + 1, 1, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    if (j <= nj) rru(i, j, k) = rru(i, j, k)*rho0(k);
-    if (i <= ni) rrv(i, j, k) = rrv(i, j, k)*rho0(k);
-    if (i <= ni && j <= nj && k >= 2) rrw(i, j, k) = rrw(i, j, k)*rf0(k);
-  });
-  Kokkos::parallel_for("getdivx", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    divx(i, j, k) = div(i, j, k);
-  });
-}
-
 void Dyncore::w_boundaries(const FArray3& w) {
   const auto& b = m_g.b;
   const int nk = b.nk;
@@ -205,63 +151,10 @@ void Dyncore::w_boundaries(const FArray3& w) {
   });
 }
 
-void Dyncore::advance_theta(int nrk, Real dttmp) {
-  const auto& b = m_g.b;
-  const int ni = b.ni, nj = b.nj, nk = b.nk;
-  const auto th0 = m_g.th0;
-  const auto thten = this->thten, t11 = this->t11, thterm = this->thterm, sadv = this->sadv;
-  const auto thten1 = m_t.thten1, th3d = m_s.th3d, tha = m_s.tha;
-  Kokkos::parallel_for("thten", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    thten(i, j, k) = thten1(i, j, k)-t11(i, j, k)*thterm(i, j, k);
-  });
-  Kokkos::parallel_for("sadv_th", box3(b.ib, b.ie, b.jb, b.je, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    const Real tem = th0(k)-phys::th0r;
-    sadv(i, j, k) = tem+th3d(i, j, k);
-  });
-  Advection::ScalarOpts o;
-  o.weps = double(10.0_r*phys::epsilon);
-  m_adv.advs(nrk, o, dttmp, m_flux, tha, sadv, thten);
-  Kokkos::parallel_for("th3d", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    Real t = tha(i, j, k)+dttmp*thten(i, j, k);
-    if (Kokkos::fabs(t) < smeps) t = 0.0_r;
-    th3d(i, j, k) = t;
-  });
-}
-
-void Dyncore::advance_moisture(int nrk, Real dttmp) {
-  const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
-  const auto sten = this->thten;
-  for (int n = 1; n <= m_c.numq; ++n) {
-    const auto qan = species(m_s.qa, n), q3n = species(m_s.q3d, n), qtn = species(m_t.qten, n);
-    Kokkos::parallel_for("sten_q", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-      sten(i, j, k) = qtn(i, j, k);
-    });
-    Advection::ScalarOpts o;
-    o.pdef = (nrk == phys::nrkmax);
-    o.pdefweno = (n != m_c.nqv);
-    o.weps = double(m_c.qmag[n - 1]*phys::epsilon);
-    m_adv.advs(nrk, o, dttmp, m_flux, qan, q3n, sten);
-    Kokkos::parallel_for("q3d", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-      Real q = qan(i, j, k)+dttmp*sten(i, j, k);
-      if (Kokkos::fabs(q) < smeps) q = 0.0_r;
-      q3n(i, j, k) = q;
-    });
-  }
-}
-
 void Dyncore::advance_tke(int nrk, Real dttmp) {
-  const auto& b = m_g.b;
-  const int ni = b.ni, nj = b.nj, nk = b.nk;
-  const auto wten = this->wten, tketen = m_t.tketen, tke3d = m_s.tke3d, tkea = m_s.tkea;
-  Kokkos::parallel_for("wten_tke", box3(1, ni, 1, nj, 2, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    wten(i, j, k) = tketen(i, j, k);
-  });
-  m_adv.advw(nrk, m_flux, tke3d, wten, m_c.advwenos);
-  Kokkos::parallel_for("tke3d", box3(1, ni, 1, nj, 2, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    Real t = tkea(i, j, k)+dttmp*wten(i, j, k);
-    if (t < 1.0e-10_r) t = 0.0_r;
-    tke3d(i, j, k) = t;
-  });
+  const int ni = m_g.b.ni, nj = m_g.b.nj;
+  const auto tke3d = m_s.tke3d;
+  m_adv.tke(nrk, dttmp, m_mean, m_s, m_t);
   w_boundaries(tke3d);
   if (m_c.bbc == 3)    // semi-slip: zero vertical gradient of TKE at the surface
     Kokkos::parallel_for("tke_bc", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) {
@@ -340,26 +233,6 @@ void Dyncore::conserve_mass() {
   });
 }
 
-void Dyncore::buoyancy_coriolis() {
-  const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
-  const auto uten = this->uten, vten = this->vten, wten = this->wten, buoy = this->buoy;
-  const auto uten1 = m_t.uten1, vten1 = m_t.vten1, wten1 = m_t.wten1;
-  const auto u3d = m_s.u3d, v3d = m_s.v3d;
-  const bool cor = m_c.icor == 1;
-  const Real fcor = m_c.fcor, umove = m_c.umove, vmove = m_c.vmove;
-  Kokkos::parallel_for("ten_rk", box3(1, ni + 1, 1, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    uten(i, j, k) = uten1(i, j, k);
-    vten(i, j, k) = vten1(i, j, k);
-    wten(i, j, k) = wten1(i, j, k);
-    if (cor) {
-      uten(i, j, k) = uten(i, j, k)+fcor*( 0.25_r*( (v3d(i  , j, k)+v3d(i  , j + 1, k))
-                                                   +(v3d(i - 1, j, k)+v3d(i - 1, j + 1, k)) ) + vmove );
-      vten(i, j, k) = vten(i, j, k)-fcor*( 0.25_r*( (u3d(i, j  , k)+u3d(i + 1, j  , k))
-                                                   +(u3d(i, j - 1, k)+u3d(i + 1, j - 1, k)) ) + umove );
-    }
-  });
-}
-
 void Dyncore::advance(Real dt, int nsound) {
   const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
   constexpr int nrkmax = phys::nrkmax;
@@ -372,22 +245,10 @@ void Dyncore::advance(Real dt, int nsound) {
     thermo_coefficients();
     h_thv.start();
     if (nrk >= 2) h_uvw.end();
-    mass_fluxes();
-    buoyancy_coriolis();
-
-    m_adv.advu(nrk, m_flux, m_s.u3d, uten);
-    m_adv.advv(nrk, m_flux, m_s.v3d, vten);
-    m_adv.advw(nrk, m_flux, m_s.w3d, wten, m_c.advwenov);
-
-    const auto c1 = m_g.c1, c2 = m_g.c2, pi0 = m_g.pi0;
-    {
-      const auto wten = this->wten, buoy = this->buoy;
-      Kokkos::parallel_for("buoy", box3(1, ni, 1, nj, 2, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-        wten(i, j, k) = wten(i, j, k)+(c1(k)*buoy(i, j, k - 1)+c2(k)*buoy(i, j, k));
-      });
-    }
+    m_adv.velocities(nrk, m_stage, m_s, m_t, buoy, uten, vten, wten);
     if (nrk >= 2) h_pp.end();
     {
+      const auto pi0 = m_g.pi0;
       const auto sadv = this->sadv, pp3d = m_s.pp3d;
       Kokkos::parallel_for("sadv_pi", box3(0, ni + 1, 0, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
         sadv(i, j, k) = pi0(k)+pp3d(i, j, k);
@@ -398,14 +259,13 @@ void Dyncore::advance(Real dt, int nsound) {
     Sound::Args a;
     a.nrk = nrk; a.nsound = nsound; a.dt = dt; a.alph = m_c.alph; a.kdiv = m_c.kdiv; a.cp = m_k.cp;
     a.uten = uten; a.vten = vten; a.wten = wten; a.piadv = sadv; a.thv = t11; a.ppterm = t22; a.ppten = m_t.ppten;
-    m_sound.run(a, m_s, m_flux);
+    m_sound.run(a, m_s, m_mean);
     w_boundaries(m_s.w3d);
     h_uvw.start();
 
-    averaged_mass_fluxes();
     if (nrk >= 2) { h_scal.end(); if (m_c.use_tke()) h_tke.end(); }
-    advance_theta(nrk, dttmp);
-    advance_moisture(nrk, dttmp);
+    m_adv.theta(nrk, dttmp, m_mean, m_s, m_t, thterm);
+    m_adv.moisture(nrk, dttmp, m_mean, m_s, m_t);
     if (m_c.use_tke()) { advance_tke(nrk, dttmp); h_tke.start(); }
 
     if (nrk < nrkmax) {

@@ -60,19 +60,24 @@ KOKKOS_FORCEINLINE_FUNCTION Real upstrpd(Real s1, Real s2, Real s3, Real weps) {
 }
 
 // Values along a grid line around a face: l(0) is the cell before the face
-// (smaller index), l(1) the cell after it.
+// (smaller index), l(1) the cell after it. The field is anything that returns
+// its value for (i, j, k).
+template <typename Field>
 struct Line {
-  const FArray3& a;
+  const Field& a;
   int i, j, k, di, dj, dk;
   KOKKOS_FORCEINLINE_FUNCTION Real operator()(int n) const { return a(i + n*di, j + n*dj, k + n*dk); }
 };
+template <typename Field> Line(const Field&, int, int, int, int, int, int) -> Line<Field>;
 
 // Upwind-ordered stencil: s1..s5 with s3 the upwind cell.
 struct Stencil5 { Real s1, s2, s3, s4, s5; };
-KOKKOS_FORCEINLINE_FUNCTION Stencil5 upwind5(bool pos, const Line& l) {
+template <typename L>
+KOKKOS_FORCEINLINE_FUNCTION Stencil5 upwind5(bool pos, const L& l) {
   return pos ? Stencil5{l(-2), l(-1), l(0), l(1), l(2)} : Stencil5{l(3), l(2), l(1), l(0), l(-1)};
 }
-KOKKOS_FORCEINLINE_FUNCTION Real upstr3(bool pos, const Line& l, Real weps) {
+template <typename L>
+KOKKOS_FORCEINLINE_FUNCTION Real upstr3(bool pos, const L& l, Real weps) {
   return pos ? upstrpd(l(-1), l(0), l(1), weps) : upstrpd(l(2), l(1), l(0), weps);
 }
 KOKKOS_FORCEINLINE_FUNCTION Real absmax(const Stencil5& s) {
@@ -82,8 +87,8 @@ KOKKOS_FORCEINLINE_FUNCTION Real absmax(const Stencil5& s) {
 
 // Flux through a horizontal face (hadv_flx5, hadv_weno5). With skip_zero
 // (pdef = 1) the WENO flux is zero where the field is below weps.
-template <bool Weno>
-KOKKOS_FORCEINLINE_FUNCTION Real hface(Real vel, const Line& l, double weps, bool skip_zero = false) {
+template <bool Weno, typename L>
+KOKKOS_FORCEINLINE_FUNCTION Real hface(Real vel, const L& l, double weps, bool skip_zero = false) {
   const Stencil5 s = upwind5(vel >= 0.0_r, l);
   if constexpr (Weno) {
     if (skip_zero && !(absmax(s) > Real(weps))) return 0.0_r;
@@ -93,12 +98,13 @@ KOKKOS_FORCEINLINE_FUNCTION Real hface(Real vel, const Line& l, double weps, boo
   }
 }
 
-// Vertical face between levels L (l(0)) and L+1, 5th order, reduced to 3rd
+// Vertical face between levels lev (l(0)) and lev+1, 5th order, reduced to 3rd
 // order and then to linear interpolation where the stencil would leave
 // lo..hi (vadv_flx5, vadv_lwr_flx_*). `lin` is the linear interpolation.
-KOKKOS_FORCEINLINE_FUNCTION Real vface_flx5(Real vel, const Line& l, int L, int lo, int hi, Real lin) {
+template <typename L>
+KOKKOS_FORCEINLINE_FUNCTION Real vface_flx5(Real vel, const L& l, int lev, int lo, int hi, Real lin) {
   const bool pos = (vel >= 0.0_r);
-  const int up = pos ? L : L + 1;                // upwind level
+  const int up = pos ? lev : lev + 1;                // upwind level
   const int room = Kokkos::min(up - lo, hi - up);
   if (room >= 2) {
     const Stencil5 s = upwind5(pos, l);
@@ -111,10 +117,11 @@ KOKKOS_FORCEINLINE_FUNCTION Real vface_flx5(Real vel, const Line& l, int L, int 
 // Same for WENO5 (vadv_weno5, vadv_lwr_weno_*): upstrpd next to the linear
 // faces. At the two upper faces the Fortran tests `vel > 0` instead of
 // `vel >= 0`; only the sign of a zero flux depends on it.
-KOKKOS_FORCEINLINE_FUNCTION Real vface_weno5(Real vel, const Line& l, int L, int lo, int hi, Real lin,
+template <typename L>
+KOKKOS_FORCEINLINE_FUNCTION Real vface_weno5(Real vel, const L& l, int lev, int lo, int hi, Real lin,
                                              double weps, bool skip_zero = false) {
   const bool pos = (vel >= 0.0_r);
-  const int up = pos ? L : L + 1;
+  const int up = pos ? lev : lev + 1;
   const int room = Kokkos::min(up - lo, hi - up);
   if (room >= 2) {
     const Stencil5 s = upwind5(pos, l);
@@ -123,6 +130,12 @@ KOKKOS_FORCEINLINE_FUNCTION Real vface_weno5(Real vel, const Line& l, int L, int
   }
   if (room == 1) return vel*upstr3(pos, l, Real(weps));
   return lin;
+}
+
+template <bool Weno, typename L>
+KOKKOS_FORCEINLINE_FUNCTION Real vface(Real vel, const L& l, int lev, int lo, int hi, Real lin, double weps, bool skip_zero = false) {
+  if constexpr (Weno) return vface_weno5(vel, l, lev, lo, hi, lin, weps, skip_zero);
+  else return vface_flx5(vel, l, lev, lo, hi, lin);
 }
 
 } // namespace flux

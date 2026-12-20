@@ -25,8 +25,8 @@ public:
   Sound() = default;
   Sound(const Decomp& d, const Grid& g, const DynScratch& w);
 
-  // Advances s.u3d, v3d, w3d, pp3d. avg returns the velocities averaged over
-  // the small steps (not yet multiplied by density). On the last stage s.ppx
+  // Advances s.u3d, v3d, w3d, pp3d. avg.u, v, w return the velocities averaged over
+  // the small steps (owned points; w at levels 2..nk). On the last stage s.ppx
   // gets the divergence-damping term for the next time step. Reads u, v, w and
   // pi of the start of the time step from s.ua, va, wa, ppi.
   void run(const Args& a, const State& s, const MassFlux& avg);
