@@ -1,0 +1,91 @@
+# Full BOMEX (6 h) and RICO (24 h): cm1k against the Fortran (19 Dec 2026)
+
+![cm1k and Fortran, BOMEX and RICO](img/08_bomex_rico.png)
+
+*The orange line (cm1k on one A100) lies on the thick blue line (Fortran with the
+same random numbers) in every panel: that is the result. Grey shows the range of
+Fortran runs with other random numbers. Light grey in the time series marks the
+averaging window.*
+
+**Verdict: passed (tests 2, 3 and 4 of the brief).** With the original namelists,
+cm1k gives the same bits as the Fortran wherever the full state was compared, and the
+same 60-second statistics, to rounding, for all 6 hours of BOMEX and all 24 hours of
+RICO. So cm1k is inside the Fortran's spread exactly as much as the Fortran itself.
+
+## Numbers
+
+Means over hours 3-6 (BOMEX) and 20-24 (RICO).
+
+| | cm1k, A100 | Fortran, same random numbers | Fortran, other random numbers: mean ± sd (lowest to highest) | Published models |
+|---|---|---|---|---|
+| **BOMEX** | | | 48 runs | Siebesma et al. 2003, 10 models |
+| Cloud cover (%) | 8.77 | 8.77 | 9.56 ± 0.38 (8.91 to 10.57) | 8 to 17, mean 13 |
+| Liquid water path (g/m²) | 5.95 | 5.95 | 6.63 ± 0.35 (5.70 to 7.62) | about 5 to 11 (mean curve, read from Fig. 2) |
+| Highest cloud fraction at one level (%) | 5.29 | 5.29 | 5.69 ± 0.22 (5.25 to 6.30) | about 6 |
+| Highest total TKE (m²/s²) | 0.480 | 0.479 | 0.440 ± 0.009 (0.419 to 0.456) | not given |
+| **RICO** | | | @N@ runs | vanZanten et al. 2011, precipitating runs |
+| Cloud cover (%) | @cldcover_win@ | 9 to 38, mean 19 |
+| Liquid water path, cloud + rain (g/m²) | @lwp_win@ | 4.8 to 47.7, mean 19.4 |
+| Rain water path (g/m²) | @rwp_win@ | 0.1 to 20.6, mean 3.8 |
+| Surface rain (mm/day) | @rain_rate_win@ | 0 to 1.1 (Table 3: 0 to 31 W/m²) |
+| Rain starts (h): 0.01 mm has fallen | @rain_start_total@ | not given |
+
+Origin: computed by `oracle/ensemble_stats.py` from `cm1out_diag.nc` (every 60 s;
+`qcfrac_col`, `lwp`, `qcfrac`, `tke_res_zf + tke_sgs`, `rwp`, `rain`). Runs: `W/cases/runs/gpu_a/full_*_sp`
+and `W/runs/ens/` ([report 00](00_fortran_ensembles.md)); W is in [LOCATIONS.md](../LOCATIONS.md).
+The BOMEX run with the stock random numbers has low cloud cover and high near-surface
+TKE in the Fortran too; report 00 discusses it. The RICO ranges of vanZanten's Fig. 3 are the
+lowest and highest values in time, not of 4-hour means.
+
+## Step by step
+
+All arrays of the state, from t = 0, with the adaptive time step.
+
+| Case | Run on | Steps compared | Result |
+|---|---|---|---|
+| BOMEX, single | 1 CPU rank | 1, 10, 100 | same bits |
+| BOMEX, single | 1 and 4 A100 | 1, 10, 100, 1000, 4000 (1 A100 also 300, 2000, 3000) | same bits |
+| BOMEX, single | 16 CPU ranks | @EARLY@ | same bits |
+| RICO, single | 1 and 16 CPU ranks, 1 A100 | 1, 10, 100 (16 ranks and A100 also 300, 1000) | same bits |
+| BOMEX, double | 1 and 16 CPU ranks | 1, 10, 100 (16 ranks also 300, 1000, 2000, 3000, 4000) | same bits as the Fortran with an exact dry-mass sum |
+| RICO, double | 16 and 64 CPU ranks | 1, 10, 100, 300 (64 ranks also 1000, 2000) | @DPY@ |
+
+Against the unmodified Fortran, double precision starts with round-off differences in
+the dry-mass sum ([report 01](01_dynamics_core.md)), which turbulence amplifies to
+about 1 % at step 1000. On A100, double precision has round-off differences too.
+
+## Seed ensembles
+
+- **Single precision:** 12 BOMEX and 8 RICO members with the Fortran members' random
+  numbers (`cm1k_run --member N`). Every one follows its Fortran partner to rounding for the
+  whole run. In the 108 + 185 variables that both write, the largest relative
+  difference is @PAIRMAX@, in variables that depend on how an average is rounded.
+- Four resolved-TKE variables differ by 1 to 2 % on purpose: CM1 averages the velocities
+  of the last two steps there, cm1k does not ([report 06](06_io.md)).
+- **Double precision, BOMEX, 24 members:** these are independent of the Fortran's runs, so
+  they test the statistics. @DPTEXT@
+
+## What was added
+
+- The adaptive time step (`adapt_dt = 1`), the only missing model code. The fixed step
+  was used in all earlier tests. Usage: [STATE.md](../STATE.md).
+- The random numbers of ensemble members.
+
+Cost on one A100, single precision, with all output: BOMEX 2.6 minutes (4023 steps,
+30 ms per step), RICO 21.5 minutes (17870 steps, 62 ms per step).
+
+## Reviews
+
+codex and agy each reviewed the time step. Fixed: a restart or a first step at the limit
+of 192 acoustic steps stopped the run; an output interval lost precision in single
+precision; a snapshot could get the number of the previous one; a NaN in the eddy
+viscosity went unseen; a step longer than an output interval stopped the run. agy also
+said that the Courant averages and the diffusion number are one step late; the order in
+`cm1.F` and the equal bits show they are not.
+
+## Open
+
+- cm1k has fewer profile variables than CM1 (no budgets and conditional averages).
+- Both cases have warm clouds only, and their time step is never limited by diffusion.
+  That limit is ported but no run here uses it.
+- Intervals of 0 or less mean "never" in cm1k and "every step" in CM1.
