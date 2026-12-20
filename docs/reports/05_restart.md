@@ -4,8 +4,8 @@
 as a run that never stopped, on any number of MPI ranks. This holds for full BOMEX
 and RICO, in single and double precision, on CPU and on A100s, and for a run with
 1.1 billion points. In single precision, a file written on CPU also continues on
-A100s with the bits of the CPU run. The speed at full size (1e10 points) is not
-measured yet; a 32-node job is queued.
+A100s with the bits of the CPU run. A file of 8.4 billion points (783 GB) takes 45 s to
+write from 32 GPU nodes and 88 s to read.
 
 How to use it: [STATE.md](../STATE.md), "Restart".
 
@@ -73,13 +73,18 @@ repeated runs differ by about 10%. Times include the checksums and the close.
 | | | 32 | 3.0 | |
 | | | 64 | 2.6 to 2.8 | 2.5 (3 nodes) |
 | | | 128 | 2.3 | |
+| 32 GPU, 128 ranks | 783 GB | 64 (the code's choice) | 17.3 (2 writes) | |
+| | | 128 | 20.6 | |
+| | | 200 | 14.8 | |
+| 31 GPU, 124 ranks | 783 GB | 64 | 8.6 | 8.9 |
 
 - One stripe is eight times slower, so the code sets the stripes itself: one per GB,
   at most four per node and at most 64. `--io-hint striping_factor=N` overrides it.
 - More aggregators, larger buffers and shared locks changed nothing (within 5%).
-- On few nodes the rate grows with the number of nodes. At the output benchmark's
-  15.5 GB/s (16 CPU nodes, DESIGN.md), 1e10 points with full physics, about 0.9 TB,
-  would take 1 minute. This is an estimate.
+- On few nodes the rate grows with the number of nodes.
+- Full size (job 63506458): 10240 x 8192 x 100 points with the RICO physics on 128 A100s. The run restarted on
+  124 A100s is identical to the one on 128 (88 arrays). 124 ranks (31 x 4) wrote at half the rate of 128 (8 x 16); the cause is not known.
+- 128 stripes were 19% faster than 64 here, in one test. The limit stays at 64.
 
 ## Limits
 
