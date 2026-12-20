@@ -23,10 +23,6 @@ void DynScratch::allocate(const Bounds& b) {
 }
 
 namespace {
-// work arrays of the limiter: the new values of nb species, then the masses
-// after the update in x, y and z of each
-KOKKOS_FORCEINLINE_FUNCTION int mass_slot(int nb, int m, int dir) { return nb+3*m+dir+1; }
-
 FArray1 theta_offset(const Grid& g) {
   const FArray1 off("thoff", {g.b.kb}, {g.b.ke});
   const auto th0 = g.th0;
@@ -38,18 +34,10 @@ FArray1 theta_offset(const Grid& g) {
 } // namespace
 
 Advection::Advection(const Config& c, const Decomp& d, const Grid& g, const Forcing& f, const DynScratch& w)
-  : m_c(c), m_g(g), m_wprof(f.wprof), m_w(w)
+  : m_c(c), m_g(g), m_wprof(f.wprof), m_w(w),
+    m_pdhalo("pdef", d, {HaloField{w.w2, Stagger::C, 2, kWE, 1, g.b.nk}, HaloField{w.w3, Stagger::C, 2, kSN, 1, g.b.nk}})
 {
-  static_assert(4*kBatch <= DynScratch::count);
   if (g.b.nk < 5) throw std::runtime_error("cm1k advection: nk must be at least 5");
-  for (int nb = 1; nb <= kBatch; ++nb) {
-    std::vector<HaloField> h;
-    for (int m = 0; m < nb; ++m) {
-      h.push_back(HaloField{w.w.slice(mass_slot(nb, m, 0)), Stagger::C, 2, kWE, 1, g.b.nk});
-      h.push_back(HaloField{w.w.slice(mass_slot(nb, m, 1)), Stagger::C, 2, kSN, 1, g.b.nk});
-    }
-    m_pdhalo[nb - 1] = HaloExchange("pdef", d, std::move(h));
-  }
   m_thoff = theta_offset(g);
 }
 
@@ -180,69 +168,76 @@ void theta_kernel(const Bounds& b, const ScalarTransport& a, Real dt, double wep
   });
 }
 
-// What differs between the species of a kernel
-struct SpeciesOptions {
-  int n;                // index
+// One water species: its new value without limiter corrections, and (a.pdef)
+// the masses after each directional update, for the limiter (pdefx1, pdefy1,
+// first part of pdefz).
+struct Species {
+  FArray3 q3d, qa, qten;
   double weps;
-  bool pdefweno;        // vertical WENO flux is zero where the field is zero
-};
-template <size_t N> using Batch = Kokkos::Array<SpeciesOptions, N>;
+  bool pdefweno;                  // vertical WENO flux is zero where the field is zero
+  FArray3 out, mx, my, mz;
+  Kokkos::View<int*, Device> list;
 
-// Species batch[0..nb-1] without limiter corrections into work arrays 1..nb,
-// and (a.pdef) the masses after each directional update, for the limiter
-// (pdefx1, pdefy1, first part of pdefz).
-template <bool W, size_t N>
-void moisture_kernel(const Bounds& b, const ScalarTransport& a, Real dt, const Batch<N>& batch, int nb, const FArray4& q3d,
-                     const FArray4& qa, const FArray4& qten, const FArray4& w) {
-  Kokkos::parallel_for(W ? "advance_moisture_weno" : "advance_moisture", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+  KOKKOS_FORCEINLINE_FUNCTION Stencil stencil(int i, int j, int k, int nk) const {
+    return Stencil(q3d.at(i, j, k), q3d.stride_j(), q3d.stride_k(), k, 1, nk);
+  }
+};
+
+template <bool W, bool Pdef>
+void species_kernel(const Bounds& b, const ScalarTransport& a, Real dt, const Species& q) {
+  Kokkos::parallel_for(W ? "advance_species_weno" : "advance_species", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
     const auto m = a.f.faces(i, j, k);
-    const Real div = a.f.divergence(m, k);
-    for (int l = 0; l < nb; ++l) {
-      const auto& o = batch[l];
-      const Stencil s(q3d.at(i, j, k, o.n), q3d.stride_j(), q3d.stride_k(), k, 1, a.f.nk);
-      const Real sc = s.x[0], s0 = qa(i, j, k, o.n);
-      const auto t = a.terms<W>(k, s, m, o.weps, o.pdefweno);
-      w(i, j, k, l + 1) = advanced(s0, dt, a.sum(qten(i, j, k, o.n), t, sc, div, k));
-      if (a.pdef) {
-        const Real mass = a.rho0(k)*s0;
-        w(i, j, k, mass_slot(nb, l, 0)) = mass+dt*( t.x+sc*(m.xe-m.xw)*a.f.rdx );
-        w(i, j, k, mass_slot(nb, l, 1)) = mass+dt*( t.y+sc*(m.yn-m.ys)*a.f.rdy );
-        w(i, j, k, mass_slot(nb, l, 2)) = mass+dt*( t.z+sc*(m.zt-m.zb)*a.f.rdz*a.f.mh(k) );
-      }
+    const Stencil s = q.stencil(i, j, k, a.f.nk);
+    const Real sc = s.x[0], s0 = q.qa(i, j, k);
+    const auto t = a.terms<W>(k, s, m, q.weps, q.pdefweno);
+    q.out(i, j, k) = advanced(s0, dt, a.sum(q.qten(i, j, k), t, sc, a.f.divergence(m, k), k));
+    if constexpr (Pdef) {
+      const Real mass = a.rho0(k)*s0;
+      q.mx(i, j, k) = mass+dt*( t.x+sc*(m.xe-m.xw)*a.f.rdx );
+      q.my(i, j, k) = mass+dt*( t.y+sc*(m.yn-m.ys)*a.f.rdy );
+      q.mz(i, j, k) = mass+dt*( t.z+sc*(m.zt-m.zb)*a.f.rdz*a.f.mh(k) );
     }
   });
 }
 
-// pdefx2, pdefy2, pdefz: at the few points next to a negative mass, the fluxes
-// again, with the limiter's corrections.
-template <bool W, size_t N>
-void limiter_kernel(const Bounds& b, const ScalarTransport& a, Real dt, const Batch<N>& batch, int nb, const FArray4& q3d,
-                    const FArray4& qa, const FArray4& qten, const FArray4& w) {
-  const Real rdt = 1.0_r/dt;
-  Kokkos::parallel_for(W ? "advance_limiter_weno" : "advance_limiter", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    for (int l = 0; l < nb; ++l) {
-      const Real* const mx = w.at(i, j, k, mass_slot(nb, l, 0));
-      const Real* const my = w.at(i, j, k, mass_slot(nb, l, 1));
-      const Real* const mz = w.at(i, j, k, mass_slot(nb, l, 2));
-      const int sj = w.stride_j(), sk = w.stride_k(), nk = a.f.nk;
-      Real dx, dy, dz;
-      const bool cx = pdef_gather([&](int n) { return mx[n]; }, dx);
-      const bool cy = pdef_gather([&](int n) { return my[n*sj]; }, dy);
-      const bool cz = pdef_gather([&](int n) { return (k+n < 1 || k+n > nk) ? 0.0_r : mz[n*sk]; }, dz);
-      if (!(cx || cy || cz)) continue;
-      const auto& o = batch[l];
-      const Stencil s(q3d.at(i, j, k, o.n), q3d.stride_j(), q3d.stride_k(), k, 1, nk);
-      const auto m = a.f.faces(i, j, k);
-      const Real sc = s.x[0], s0 = qa(i, j, k, o.n), rho0 = a.rho0(k);
-      auto t = a.terms<W>(k, s, m, o.weps, o.pdefweno);
-      if (cx) t.x = (*mx+dx-rho0*s0)*rdt
-                   -sc*(m.xe-m.xw)*a.f.rdx;
-      if (cy) t.y = (*my+dy-rho0*s0)*rdt
-                   -sc*(m.yn-m.ys)*a.f.rdy;
-      if (cz) t.z = (*mz+dz-rho0*s0)*rdt
-                   -sc*(m.zt-m.zb)*a.f.rdz*a.f.mh(k);
-      w(i, j, k, l + 1) = advanced(s0, dt, a.sum(qten(i, j, k, o.n), t, sc, a.f.divergence(m, k), k));
+// pdefx2, pdefy2, pdefz. Only points at or next to a negative mass can change.
+// They are few: list them, then compute their fluxes again and correct them.
+template <bool W>
+void limiter_kernels(const Bounds& b, const ScalarTransport& a, Real dt, const Species& q) {
+  const int ni = b.ni, nj = b.nj, nk = b.nk, sj = q.mx.stride_j(), sk = q.mx.stride_k();
+  int count = 0;
+  Kokkos::parallel_scan("limiter_list", Kokkos::RangePolicy<ExeSpace, Kokkos::IndexType<int>>(0, ni*nj*nk),
+                        KOKKOS_LAMBDA(int n, int& sum, bool final) {
+    const int i = n%ni+1, j = n/ni%nj+1, k = n/(ni*nj)+1;
+    const Real *const mx = q.mx.at(i, j, k), *const my = q.my.at(i, j, k), *const mz = q.mz.at(i, j, k);
+    const bool near = mx[-1] < 0.0_r || mx[0] < 0.0_r || mx[1] < 0.0_r || my[-sj] < 0.0_r || my[0] < 0.0_r || my[sj] < 0.0_r
+                      || (k > 1 && mz[-sk] < 0.0_r) || mz[0] < 0.0_r || (k < nk && mz[sk] < 0.0_r);
+    if (near) {
+      if (final) q.list(sum) = n;
+      ++sum;
     }
+  }, count);
+  if (count == 0) return;
+  const Real rdt = 1.0_r/dt;
+  Kokkos::parallel_for("limiter", Kokkos::RangePolicy<ExeSpace, Kokkos::IndexType<int>>(0, count), KOKKOS_LAMBDA(int l) {
+    const int n = q.list(l), i = n%ni+1, j = n/ni%nj+1, k = n/(ni*nj)+1;
+    const Real *const mx = q.mx.at(i, j, k), *const my = q.my.at(i, j, k), *const mz = q.mz.at(i, j, k);
+    Real dx, dy, dz;
+    const bool cx = pdef_gather([&](int o) { return mx[o]; }, dx);
+    const bool cy = pdef_gather([&](int o) { return my[o*sj]; }, dy);
+    const bool cz = pdef_gather([&](int o) { return (k+o < 1 || k+o > nk) ? 0.0_r : mz[o*sk]; }, dz);
+    if (!(cx || cy || cz)) return;
+    const auto m = a.f.faces(i, j, k);
+    const Stencil s = q.stencil(i, j, k, nk);
+    const Real sc = s.x[0], s0 = q.qa(i, j, k), rho0 = a.rho0(k);
+    auto t = a.terms<W>(k, s, m, q.weps, q.pdefweno);
+    if (cx) t.x = (*mx+dx-rho0*s0)*rdt
+                 -sc*(m.xe-m.xw)*a.f.rdx;
+    if (cy) t.y = (*my+dy-rho0*s0)*rdt
+                 -sc*(m.yn-m.ys)*a.f.rdy;
+    if (cz) t.z = (*mz+dz-rho0*s0)*rdt
+                 -sc*(m.zt-m.zb)*a.f.rdz*a.f.mh(k);
+    q.out(i, j, k) = advanced(s0, dt, a.sum(q.qten(i, j, k), t, sc, a.f.divergence(m, k), k));
   });
 }
 
@@ -392,19 +387,22 @@ void Advection::moisture(int nrk, Real dt, const MassFlux& f, const State& s, co
   const bool weno = use_weno(m_c.advwenos, nrk), pdef = (nrk == phys::nrkmax);
   const auto a = scalar_transport(m_c, m_g, m_wprof, f, pdef);
   const auto& b = m_g.b;
-  const auto& w = m_w.w;
-  for (int n1 = 1; n1 <= m_c.numq; n1 += kBatch) {
-    const int nb = std::min(kBatch, m_c.numq-n1+1);
-    Batch<kBatch> batch{};
-    for (int l = 0; l < nb; ++l) batch[l] = {n1+l, double(m_c.qmag[n1 + l - 1]*phys::epsilon), n1+l != m_c.nqv};
-    if (weno) moisture_kernel<true>(b, a, dt, batch, nb, s.q3d, s.qa, t.qten, w);
-    else      moisture_kernel<false>(b, a, dt, batch, nb, s.q3d, s.qa, t.qten, w);
+  // a work array holds the list, with one int per owned point
+  static_assert(sizeof(Real) >= sizeof(int));
+  const Kokkos::View<int*, Device> list(reinterpret_cast<int*>(m_w.w5.data()), size_t(b.ni)*b.nj*b.nk);
+  for (int n = 1; n <= m_c.numq; ++n) {
+    const Species q{species(s.q3d, n), species(s.qa, n), species(t.qten, n), double(m_c.qmag[n - 1]*phys::epsilon), n != m_c.nqv,
+                    m_w.w1, m_w.w2, m_w.w3, m_w.w4, list};
+    if (weno && pdef) species_kernel<true, true>(b, a, dt, q);
+    else if (weno)    species_kernel<true, false>(b, a, dt, q);
+    else if (pdef)    species_kernel<false, true>(b, a, dt, q);
+    else              species_kernel<false, false>(b, a, dt, q);
     if (pdef) {
-      m_pdhalo[nb - 1].exchange();
-      if (weno) limiter_kernel<true>(b, a, dt, batch, nb, s.q3d, s.qa, t.qten, w);
-      else      limiter_kernel<false>(b, a, dt, batch, nb, s.q3d, s.qa, t.qten, w);
+      m_pdhalo.exchange();
+      if (weno) limiter_kernels<true>(b, a, dt, q);
+      else      limiter_kernels<false>(b, a, dt, q);
     }
-    for (int l = 0; l < nb; ++l) copy(b, 1, w.slice(l + 1), species(s.q3d, n1 + l));
+    copy(b, 1, q.out, q.q3d);
   }
 }
 

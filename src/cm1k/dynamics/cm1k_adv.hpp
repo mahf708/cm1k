@@ -27,11 +27,11 @@ struct MassFlux {
 
   struct Faces { Real xw, xe, ys, yn, zb, zt; };
 
-  KOKKOS_FORCEINLINE_FUNCTION Real x(int i, int j, int k) const { return rho0(k)*u(i, j, k); }
-  KOKKOS_FORCEINLINE_FUNCTION Real y(int i, int j, int k) const { return rho0(k)*v(i, j, k); }
-  KOKKOS_FORCEINLINE_FUNCTION Real z(int i, int j, int k) const { return (k == 1 || k == nk + 1) ? 0.0_r : rf0(k)*w(i, j, k); }
   KOKKOS_FORCEINLINE_FUNCTION Faces faces(int i, int j, int k) const {
-    return {x(i, j, k), x(i + 1, j, k), y(i, j, k), y(i, j + 1, k), z(i, j, k), z(i, j, k + 1)};
+    const Real *const pu = u.at(i, j, k), *const pv = v.at(i, j, k), *const pw = w.at(i, j, k);
+    const Real r = rho0(k);
+    return {r*pu[0], r*pu[1], r*pv[0], r*pv[v.stride_j()],
+            k == 1 ? 0.0_r : rf0(k)*pw[0], k == nk ? 0.0_r : rf0(k + 1)*pw[w.stride_k()]};
   }
   KOKKOS_FORCEINLINE_FUNCTION Real divergence(const Faces& f, int k) const {
     Real d = ( (f.xe-f.xw)*rdx
@@ -40,11 +40,11 @@ struct MassFlux {
     if (Kokkos::fabs(d) < smeps) d = 0.0_r;
     return d;
   }
-  KOKKOS_FORCEINLINE_FUNCTION Real divergence(int i, int j, int k) const { return divergence(faces(i, j, k), k); }
   // of the velocity itself
   KOKKOS_FORCEINLINE_FUNCTION Real velocity_divergence(int i, int j, int k) const {
-    return divergence(Faces{u(i, j, k), u(i + 1, j, k), v(i, j, k), v(i, j + 1, k),
-                            k == 1 ? 0.0_r : w(i, j, k), k == nk ? 0.0_r : w(i, j, k + 1)}, k);
+    const Real *const pu = u.at(i, j, k), *const pv = v.at(i, j, k), *const pw = w.at(i, j, k);
+    return divergence(Faces{pu[0], pu[1], pv[0], pv[v.stride_j()],
+                            k == 1 ? 0.0_r : pw[0], k == nk ? 0.0_r : pw[w.stride_k()]}, k);
   }
 };
 
@@ -73,12 +73,11 @@ public:
   void tke(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t);
 
 private:
-  static constexpr int kBatch = 2;      // species per kernel: each needs up to 4 work arrays
   Config m_c;
   Grid m_g;
   FArray1 m_wprof, m_thoff;
   DynScratch m_w;
-  HaloExchange m_pdhalo[kBatch];        // for 1, 2, .. species
+  HaloExchange m_pdhalo;      // x halo of w2, y halo of w3 (2 points)
 };
 
 } // namespace cm1k
