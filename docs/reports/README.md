@@ -1,8 +1,27 @@
 # Test reports
 
-One page per test, named `NN_<test>.md` (for example `03_bomex_6h.md`), in the
-order of the brief's test ladder. Each page, following "How Maria reads
-reports" in the port brief:
+| Report | Question | Answer |
+|---|---|---|
+| [00](00_fortran_ensembles.md) Fortran ensembles | How much does the Fortran differ from itself? | 48 BOMEX and 16 RICO runs; the stock random numbers are an outlier in BOMEX |
+| [01](01_dynamics_core.md) Dynamics | Same bits as the Fortran? | yes in single precision |
+| [02](02_morrison.md) Morrison microphysics | The same | yes, warm and ice; ice with Seifert-Beheng rain on synthetic columns only |
+| [03](03_driver.md) Initial state, driver, many GPUs | Does a namelist run from its own start? | yes, with the Fortran's bits |
+| [04](04_turbulence_surface.md) Turbulence, surface, moving grid | Same bits? | yes |
+| [05](05_restart.md) Restart files | Same bits after a restart on other ranks? | yes |
+| [06](06_io.md) netCDF output | CM1's files? | yes, without budgets, CAPE and reflectivity |
+| [07](07_rrtmg.md) RRTMG radiation | Same bits? | yes; CM1 loses 7.2% of the sunlight under a low model top |
+| [08](08_bomex_rico.md) Full BOMEX and RICO | Statistics like the Fortran's? | yes |
+| [09](09_frontier.md) Frontier | AMD GPUs? | same bits in single precision |
+| [10](10_scaling.md) Full-size runs | Does the 200 km domain run, and at what cost? | yes, to 4096 GPUs; 190 to 3,900 node-hours per simulated day |
+| [11](11_a100_speed.md) Speed on A100 | How fast? | 1.3 to 1.7 times faster than the first version, same bits |
+| [12](12_audit.md) Audit | What was wrong or unexplained? | the double-precision drift is explained and gone; several silent errors fixed |
+
+Later reports correct earlier ones; a correction is marked with its date or a link in the earlier report.
+
+## Format
+
+One page per test, named `NN_<test>.md` (for example `08_bomex_rico.md`). Each page, following
+"How Maria reads reports" in the port brief:
 
 1. What was tested and how (runs, files, variables, time window).
 2. The figure (C++ against the Fortran reference or ensemble), with a caption
@@ -11,4 +30,4 @@ reports" in the port brief:
    measured, computed or estimated).
 4. The verdict against the acceptance criterion, stated plainly, including
    failures and skipped parts.
-5. Open problems.
+5. Open problems. What stays open also gets an [issue](https://github.com/mahf708/cm1k/issues).

@@ -115,7 +115,7 @@ Physics schemes are \emph{processes} with declared fields, in the manner of E3SM
 Both codes are built without fused multiply-add (\texttt{-ffp-contract=off}) and without fast-math, and \cmk\ keeps the Fortran's parentheses.
 The remaining source of difference is the math library: on a GPU, \texttt{exp}, \texttt{log} and \texttt{pow} round differently from glibc.
 In single precision \cmk\ therefore carries glibc's algorithms for these functions onto the device; tested over all $2^{32}$ floats, \texttt{exp} differs from glibc~2.38 for 2 inputs and \texttt{log} for none, and \texttt{pow} for 5 of $4.9\times10^9$ pairs, all in the last bit.
-In double precision the GPU's own functions are used, which is why double-precision GPU runs agree only to round-off (\S\ref{sec:dp}).
+The same is done in double precision (\S\ref{sec:dp}).
 
 \paragraph{Random numbers.}
 The initial perturbations use gfortran's \texttt{random\_number}, and CM1 draws the numbers of the whole domain on every rank.
@@ -169,11 +169,11 @@ A run stopped and continued from a restart file gives the bits of a straight run
 
 \subsection{Double precision}\label{sec:dp}
 
-In double precision \cmk\ agrees with the Fortran within $2\times10^{-10}$ of each field's maximum per step, and free runs drift apart: for RICO over cold water, by $4\times10^{-3}$ of the Exner perturbation after 400 steps.
+In double precision \cmk\ agrees with the stock Fortran within $2\times10^{-10}$ of each field's maximum per step, and free runs drift apart: for RICO over cold water, by $4\times10^{-3}$ of the Exner perturbation after 400 steps.
 The cause is the dry-mass sum.
 With the same exact sum patched into the Fortran (\texttt{oracle/exact\_mass.patch}), \cmk\ is bit-identical in double precision on CPUs too: 126 of 126 fields over 400 steps of that case, 72 of 72 for the supercell.
 The flow amplifies the initial last-bit difference by more than $10^6$ between steps 100 and 400, and the Fortran does the same between two of its own rank counts ($2$--$9\times10^{-4}$ in vapour after 400 steps).
-On GPUs, double precision additionally differs through the device's \texttt{pow}, \texttt{exp} and \texttt{log}: in RRTMG by at most $2\times10^{-11}$ of the largest value for equal inputs, in Morrison by at most $10^{-12}$ of the change the scheme makes.
+On GPUs there was a second cause, the device's \texttt{pow}, \texttt{exp} and \texttt{log}, which changed RRTMG by up to $2\times10^{-11}$ of the largest value for equal inputs. \cmk\ now evaluates glibc's algorithms in double precision too, and an A100 gives the bits of the Fortran with the exact sum, for BOMEX and RICO, with radiation and with a moving grid, in free runs of up to 600 steps (report 12). MI250X was not retested.
 
 \subsection{Full BOMEX and RICO}
 
@@ -218,7 +218,7 @@ For 16 RICO members, none of seven quantities, rain included, differs from the 1
 
 The acceptance criterion agreed for the project is that independent \cmk\ members lie within the Fortran mean $\pm3\sigma$ at every profile level and in every time-series metric about as often as Fortran members do against their own ensemble.
 This test has more than 600 values per member, many of them skewed, so a correct run often fails it: only 19 of 48 Fortran BOMEX members and 2 of 16 RICO members pass.
-Independent \cmk\ members pass at 29\% (BOMEX, 7 of 24) and 31\% (RICO, 5 of 16), against 40\% and 12\% for the Fortran (Fisher tests, $p=0.44$ and 0.39).
+Independent \cmk\ members pass at 29\% (BOMEX, 7 of 24) and 25\% (RICO, 4 of 16), against 40\% and 12\% for the Fortran (Fisher tests, $p=0.44$ and 0.65).
 For RICO the check is weak, since even 0 of 16 would not differ significantly; the equal bits and the $t$-tests are the stronger evidence.
 
 \subsection{Output}
@@ -321,8 +321,8 @@ The grids, the forcing and the hardware differ, so we draw no speed-up factor fr
 \begin{itemize}
 \item \textbf{The MAGPIE case has not been run.} Its time-varying forcing, nudging and SST code (\texttt{testcase=17}) and its input files are not yet in the reference model. All large runs here use RICO forcing.
 \item \textbf{Clouds at scale.} Only 6~h of grid A were run with clouds; B and C were timed for 60 clear steps. Load imbalance from organised convection is unmeasured.
-\item \textbf{Double precision on GPUs} agrees with the Fortran only statistically, because of the device math library; double precision has not been run at full size.
-\item \textbf{Missing diagnostics:} budgets in the profile file, Cn$^2$, spectra, radiation fields in the netCDF output.
+\item \textbf{Double precision} has not been run at full size, and not on MI250X with the new math functions.
+\item \textbf{Missing diagnostics:} budgets in the profile file, Cn$^2$, spectra.
 \item \textbf{Speed at small subdomains:} efficiency falls to 77--78\% at 4 to 10 million points per GCD on 512 nodes; overlapping halo exchange with computation has not been tried. On A100s the acoustic sub-steps are now 45--48\% of a step and close to memory speed.
 \item \textbf{No production-size comparison with the Fortran} on the same hardware and node count.
 \end{itemize}
@@ -337,7 +337,7 @@ The point count \texttt{nx*ny*nz} in the dry-mass correction is a default intege
 \section{Summary}
 
 \cmk\ is CM1 on GPUs, verified against CM1 itself.
-In single precision it reproduces the Fortran bit for bit for every component the MAGPIE configuration uses, on CPUs, NVIDIA and AMD GPUs, and on any decomposition; in double precision the remaining differences trace to one domain sum and the GPU math library.
+In single precision it reproduces the Fortran bit for bit for every component the MAGPIE configuration uses, on CPUs, NVIDIA and AMD GPUs, and on any decomposition; in double precision it does so too, on CPUs and an A100, once the Fortran's dry-mass sum is made independent of the order.
 Over the BOMEX and RICO intercomparison cases its statistics are those of the Fortran.
 On Frontier it scales from one GPU die to 4096 within 4\% at fixed work per die, and a day of a $200\times200$~km trade-cumulus LES costs an estimated 190 node-hours at 40~m and 1,500--3,600 node-hours at 20~m.
 The next test is the MAGPIE case itself, first on a small domain against a Fortran seed ensemble, then at 200~km.

@@ -36,7 +36,7 @@ advanced through the Runge--Kutta stages are the ``3d'' arrays (\fn{u3d}, \dots,
 \paragraph{Precision and the bit-for-bit rule.} \fn{Real} is \fn{float} or \fn{double}
 (\fn{-DCM1K_DOUBLE_PRECISION}); production CM1 runs in single precision. Each kernel keeps the
 Fortran's order of operations and the precision of every intermediate, and the device uses
-CM1's own \fn{expf}/\fn{logf}/\fn{powf} algorithms (\fn{share/cm1k_libm.hpp}). In single
+glibc's algorithms for \fn{exp}, \fn{log} and \fn{pow} in both precisions (\fn{share/cm1k_libm.hpp}). In single
 precision cm1k therefore produces the same bits as the Fortran built with
 \fn{-ffp-contract=off}, on CPUs and on GPUs, in the comparisons listed in
 Appendix~\ref{app:validation}. This explains some code that would otherwise look odd: sums

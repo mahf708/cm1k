@@ -66,9 +66,10 @@ number. In the model frame:
 \item the surface layer uses the ground-relative wind at the lowest level, $u_1 = \bar u^x + U_m$,
   $v_1 = \bar v^y + V_m$ (\fn{Surface::lowest_level}), and the RICO surface stress uses $u+U_m$;
 \item the surface itself moves at $(-U_m,-V_m)$ across the grid: the 2-D fields $z_0$
-  (\fn{znt}), $u_*$ (\fn{ust}) and the surface temperature (\fn{tsk}) are advected each step
+  (\fn{znt}), $u_*$ (\fn{ust}), the surface temperature (\fn{tsk}) and the second rain total
+  (\fn{rain2}, which stays with the ground) are advected each step
   with WENO5 face values and three Runge--Kutta stages, in sub-steps short enough for a Courant
   number of at most 1, and clipped at zero.
 \end{itemize}
 
-\impl{surface/cm1k_surface.cpp}{Surface::translate (kernels "sfc_move", "sfc_move_stage")}
+\impl{surface/cm1k_movesfc.cpp}{SurfaceMover (kernels "sfc_move", "sfc_move_stage")}

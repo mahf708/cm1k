@@ -54,7 +54,8 @@ All arrays of the state, from t = 0, with the adaptive time step.
 
 Against the unmodified Fortran, double precision starts with round-off differences in
 the dry-mass sum ([report 01](01_dynamics_core.md)), which turbulence amplifies to
-about 1 % at step 1000. On A100, double precision has round-off differences too.
+about 1 % at step 1000. On A100, double precision had round-off differences too; it has the bits of the exact-sum
+Fortran since 20 Dec ([report 12](12_audit.md)).
 
 ## Seed ensembles
 
@@ -63,6 +64,8 @@ about 1 % at step 1000. On A100, double precision has round-off differences too.
   whole run. In the 108 + 185 variables that both write, the largest relative
   difference is 6e-5, in third moments (rounding of averages). One exception: `zwspavgmax`,
   the height of the highest mean wind, picks another level when two levels are equal to rounding.
+  (`oracle/compare_runs.py`. Its first version skipped numbers above 9e5 and missing values. Repeated on 20 Dec with all of them: the same
+  maximum. In these older cm1k files `dissten`, `epst` and `nm` hold 0 at the lowest and highest level, where CM1 says missing; current ones say missing too.)
 - Four resolved-TKE variables differ by 1 to 2 % on purpose: CM1 averages the velocities
   of the last two steps there, cm1k does not ([report 06](06_io.md)).
 - **Double precision, BOMEX, 24 members:** these are independent of the Fortran's runs, so
@@ -87,7 +90,7 @@ profiles (below 2.5 km in BOMEX, 3.5 km in RICO) and the means over the window.
 | BOMEX, cm1k single (follow Fortran members 1 to 12) | 5 of 12 | 19 of 48 pass |
 | BOMEX, cm1k double (independent) | 7 of 24 | 19 of 48 pass |
 | RICO, cm1k single (follow Fortran members 1 to 8) | 6 of 8 | 2 of 16 pass |
-| RICO, cm1k double (independent) | 5 of 16 | 2 of 16 pass |
+| RICO, cm1k double (independent) | 4 of 16 | 2 of 16 pass |
 
 - Most members, of cm1k and of the Fortran, leave the range somewhere, usually at a few levels near
   the inversion. The test has over 600 values per member, many of them not normally
@@ -95,7 +98,9 @@ profiles (below 2.5 km in BOMEX, 3.5 km in RICO) and the means over the window.
 - The single-precision members are easier to pass than the last column suggests: their
   Fortran partner is part of the mean and σ.
 - The independent double-precision members pass about as often as Fortran members do:
-  BOMEX 29 % against 40 % (Fisher test, p = 0.44), RICO 31 % against 12 % (p = 0.39).
+  BOMEX 29 % against 40 % (Fisher test, p = 0.44), RICO 25 % against 12 % (p = 0.65).
+- Corrected on 20 Dec: codex found that the script passed a level where no Fortran member has cloud and a cm1k member has (or where a value
+  is missing). One RICO member has a cloud fraction of 1e-6 at such a level; the table said 5 of 16. The other rows do not change.
 - For RICO this check is weak: when only 2 of 16 Fortran members pass, even 0 of 16 would not
   differ significantly. The equal bits and the t-tests above are the stronger evidence. For BOMEX, 24
   members would miss a small difference.
@@ -120,6 +125,8 @@ said that the Courant averages and the diffusion number are one step late; the o
 
 ## Open
 
+- Whether the 1.2 % higher TKE of the double-precision BOMEX members is chance: more members in single precision with their own random
+  numbers would tell.
 - cm1k has fewer profile variables than CM1 (no budgets). The averages over cloud and
   updraft points came after these runs ([report 06](06_io.md)).
 - Both cases have warm clouds only, and their time step is never limited by diffusion.

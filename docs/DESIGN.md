@@ -17,9 +17,11 @@ should sit behind interfaces that do not depend on CM1's global state.
   with inclusive Fortran bounds. Vertical recurrences are a `parallel_for` over
   columns with a serial `k` loop inside.
 - **Round-off parity.** Keep the Fortran's operation order and parentheses.
-  No FMA contraction (`-ffp-contract=off`), no fast-math.
+  No FMA contraction (`-ffp-contract=off`), no fast-math. `exp`, `log` and `pow` come
+  from `share/cm1k_libm.hpp`, which gives glibc's bits on GPUs in both precisions.
 - **Options fail loudly.** An unported namelist value throws; it never silently
-  runs something else.
+  runs something else. Unknown names and malformed numbers throw too. Output switches
+  for variables that are not ported give a message at the start of the run.
 - **Kernels are device-safe.** Use `Kokkos::` math, capture by value, no
   virtuals or host containers in kernels.
 
@@ -81,21 +83,22 @@ Contents and checks of the output files: [report 06](reports/06_io.md).
 - Only what the brief's port table needs, in the brief's order. Out-of-scope
   schemes from the earlier branches (MYNN, MYJ, YSU, GFS-EDMF, GFDL, Thompson,
   terrain, open boundaries) are not brought in.
-- Global sums: the dry-mass correction (`apmasscon = 1`) makes double-precision
-  results depend on the MPI decomposition at round-off level (found 19 Dec
-  2026). The port will use order-independent (for example fixed-order or
-  compensated) sums so results do not depend on the decomposition or the GPU
-  reduction order.
+- Global sums: the Fortran's dry-mass sum (`apmasscon = 1`) depends on the MPI
+  decomposition at round-off level in double precision. cm1k uses exact integer sums
+  (`ExactSum`, `share/cm1k_comm.hpp`), so results do not depend on the decomposition
+  or on the order of a GPU reduction. `oracle/exact_mass.patch` does the same in the Fortran.
 
 ## Testing
 
-1. **Component tests:** a `bind(C)` shim calls the Fortran routine on the same
-   inputs as the C++ port; compare bit for bit, or to round-off with a comment
-   saying why.
-2. **Step tests:** start from a `cm1dump` reference at step 0, advance, and
-   compare every prognostic array at the dumped steps.
-3. **Statistical tests:** C++ run inside the spread of a Fortran seed ensemble
-   (brief tests 3, 4, 6, 8).
+1. **Component tests:** the arguments of a Fortran routine are dumped from a full run.
+   The port runs on the same input and must give the same bits as the dumped output
+   (`morrison_check`, `rrtmg_check`, `cm1k_validate turb`). The replay programs in
+   `oracle/replay` call the original routine on any such input, also on synthetic ones.
+2. **Step tests:** `cm1k_validate stages` runs each part of a step from the Fortran's own
+   input; `run` integrates from a dump, or from cm1k's own initial state with `--init`,
+   and compares every prognostic array at the dumped steps.
+3. **Statistical tests:** independent cm1k members against the spread of a Fortran seed
+   ensemble (brief tests 3, 4, 6, 8; criterion in [PLAN.md](PLAN.md)).
 
 Where tests run: Perlmutter for anything substantial (see `CONTRIBUTING.md`);
 GitHub CI builds and runs the fast tests only.

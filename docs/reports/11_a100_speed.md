@@ -79,9 +79,9 @@ Peak device memory of the giga-LES case on one GPU, from `nvidia-smi`:
 
 | Check | CPU | A100 |
 |---|---|---|
-| Parts of a step from the Fortran's own input (`cm1k_validate stages`), 15 cases each in single and double precision: BOMEX, RICO, moving grid, other surface schemes, supercells with ice and with hail, radiation | single: same bits in all; double: same bits, except round-off in pressure and density in 5 cases (known from before, see report 01) | single: same bits in all; double: round-off, within the tolerance of 2e-10 (4 eps for pressure) |
+| Parts of a step from the Fortran's own input (`cm1k_validate stages`), 15 cases each in single and double precision: BOMEX, RICO, moving grid, other surface schemes, supercells with ice and with hail, radiation | single: same bits in all; double: same bits, except round-off in pressure and density in 5 cases, which vanishes with the exact dry-mass sum in the Fortran (report 12) | single: same bits in all; double: round-off, within the tolerance of 2e-10 (4 eps for pressure) |
 | Radiation routine dumps (`rrtmg_check`), 5 cases, and microphysics dumps (`morrison_check`), 4 cases | same bits, single and double | single: same bits; double: round-off (radiation 2e-11 of the maximum, microphysics 1e-12 of its change) |
-| Unit tests on 1, 3 and 4 ranks | pass, single and double | pass, single and double |
+| Unit tests on 1 and 4 ranks (3 was skipped by a mistake in the test script, [report 12](12_audit.md)) | pass, single and double | pass, single and double |
 | BOMEX (800 steps), RICO (900) and RICO on a moving grid (900), restarted on other rank counts | same bits on 64, 48 and 16 ranks, single and double; the state is also the one from before this work | same bits on 4, 1, 3 and 8 A100s; same state as before this work, in single and in double precision; in single also the bits of the CPU |
 
 ## PR 17 on A100
@@ -99,9 +99,11 @@ RICO, the supercell and the supercell with hail have the Fortran's bits. So both
 
 ## Cost on CPU
 
-The CPU build got slower in single precision: RICO on 64 ranks takes 0.188 s per step instead of 0.149, BOMEX 0.033 instead of 0.027.
-In double precision it is unchanged within 10%. The likely cause, not
-checked, is that the column loops of the solver no longer vectorise. CPU runs are only used for checks.
+The CPU build got slower: on 64 ranks RICO takes 0.167 s per step instead of 0.130 in single precision and 0.186 instead of 0.163 in double,
+BOMEX 0.031 instead of 0.026 in single (measured again on 20 Dec, same checksums). The first version of this report guessed that the column loops of the solver no longer
+vectorise. The kernel timer shows otherwise: the acoustic steps cost the same as before (4.5 against 4.7 s per 100 steps). The extra time is in the
+advection kernels, which now compute fluxes and tendencies of a point in one pass, good for a GPU and bad for a CPU's
+vector units. Rewriting their inner loop did not make GCC vectorise it. CPU runs are only used for checks, so this stays.
 
 ## Open
 

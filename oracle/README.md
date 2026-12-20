@@ -20,6 +20,14 @@ Where the data sets are: [docs/LOCATIONS.md](../docs/LOCATIONS.md).
 | `run/replay_turb.sh`, `replay/gen_turb.py` | The same check for the surface layer and subgrid turbulence |
 | `mergedump.py` | Merge the per-rank dumps of `morrison`, `rrtmg` or `movesfc` into one global directory without halos |
 | `maxima.py` | Domain maxima of chosen fields |
+| `cmpcm1nc.py` | Compare netCDF output of CM1 and cm1k: snapshots, statistics, profiles |
+| `cmpnc.py` | Compare netCDF files of two cm1k runs bit for bit |
+| `compare_runs.py` | Largest differences between a cm1k and a Fortran run with the same random numbers |
+| `plot_cases.py` | Figure of report 08 |
+| `ensemble_stats.py`, `plot_ensemble.py` | Mean and spread of a seed ensemble, and its figure |
+| `three_sigma.py` | The acceptance test of `docs/PLAN.md`: 3 sigma check and Fisher's exact test |
+| `cm1seed.patch`, `build_seed.sh`, `run/ens_run.sh` | Seed hook for the ensembles, its build, one member |
+| `env_frontier.sh` | Modules for building the Fortran on Frontier |
 
 ## Build
 
@@ -311,7 +319,8 @@ dump of the same step as input and `in` as output.
 
 **For the port:**
 
-- Columns are independent, also in the random cloud sampling (McICA, `irng=0`, maximum-random overlap).
+- Columns do not depend on each other, also in the random cloud sampling (McICA, `irng=0`, maximum-random overlap). But columns with the same
+  seed get the same samples, and in SP that is common (report 07).
 - **The random numbers are seeded from the fractional part of the pressure (Pa) in the lowest four layers.** One changed last bit in `p3d` gives other
   cloud samples in that column. So compare the routine on identical inputs. Between SP and DP, or after a DP drift, only clear columns and
   averages are comparable.
@@ -326,8 +335,8 @@ dump of the same step as input and `in` as output.
 
 `replay/replay_rrtmg.exe <step dir> <out dir>` needs `RRTMG_LW_DATA` and `RRTMG_SW_DATA` in the working directory. Replays are bit-identical for every rank,
 step and stage: 576 comparisons each for `radday` and `raddusk`, 768 for `radset`, 384 for `ss11`, in SP and in DP. The turbulence replay (192
-each for `radday` and `raddusk`) and `cm1k_validate` agree as well; the latter starts at `s1`, so it does not test the radiative heating term
-in `solve1` (fix A2). Use `s1` of steps 361 and 373 of `rico_radset` for that. In SP, 1 and 64 ranks agree at step 13 of `rico_radday`.
+each for `radday` and `raddusk`) and `cm1k_validate` agree as well; the latter starts at `s1`, so it did not test the radiative heating term
+in `solve1` (fix A2) here. It does on `s1` of steps 361 and 373 of `rico_radset` (report 07). In SP, 1 and 64 ranks agree at step 13 of `rico_radday`.
 
 ### Tables in double precision
 

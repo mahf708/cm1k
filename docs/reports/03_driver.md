@@ -7,12 +7,11 @@ its own initial state to the end.** In single precision the initial state, every
 later step and the halos carry the same bits as the Fortran on CPU (1 and 16
 ranks) and A100. Runs on 1 to 32 A100s end with equal checksums. Double
 precision is bit-identical within a step on the CPU and agrees to round-off
-elsewhere.
+elsewhere (with the fixes in [report 12](12_audit.md) it is bit-identical everywhere).
 
 "Dry" means that no physics process runs. Water vapour is carried, the
 large-scale forcing acts, and there is no surface flux, turbulence, cloud or
-radiation. Full BOMEX needs the turbulence and surface components; they plug in
-as a `Process` and the driver does not change.
+radiation. The full physics came later (reports [04](04_turbulence_surface.md), [07](07_rrtmg.md), [08](08_bomex_rico.md)).
 
 ## What was added
 
@@ -42,7 +41,7 @@ Both precisions unless stated. "Identical" means zero differing points.
 | Each part of a step, cloudy BOMEX and RICO with Morrison | 1 CPU | identical (165 of 165) | identical (165 of 165) |
 | The same | 1 A100 | identical (165 of 165) | below 2e-10 relative (138 of 165 identical) |
 | Restart at step 50 against a straight run to 100 | 16 CPU, 4 A100 | same bits | same bits |
-| Unit tests | 1, 3, 4 CPU; 1, 4 A100 | pass | pass |
+| Unit tests | 1, 4 CPU; 1, 4 A100 (the test script skipped 3, see [report 12](12_audit.md)) | pass | pass |
 
 The planning thread ran the validator of PR 4 on the four cloudy cases
 independently: 123 of 123 comparisons identical on each.
@@ -75,7 +74,7 @@ checksum.
 - With Morrison and its ten species switched on (no cloud forms), 768 x 768 x 75
   on 4 GPUs takes 0.154 s/step, 2.9e8 point-steps/s.
 - The largest run was 1.4e9 points. The 200 km domain at 20 m has 1e8 columns,
-  so about 1e10 points and several hundred GPUs: not tested.
+  so about 1e10 points and several hundred GPUs. It ran later, on Frontier ([report 10](10_scaling.md)).
 
 ## Arrays above 2^31 elements
 
@@ -94,19 +93,12 @@ fit any current GPU next to the other fields. Speed is unchanged (0.372 and
 With ten species the limit is at 2.1e8 points per GPU. At about 77 arrays, a
 40 GB A100 is full at 1.3e8, so this matters for larger GPUs, or more species.
 
-## Restart and output: what is missing
+## Restart and output
 
-The restart points below are solved by the restart files of
-[05_restart.md](05_restart.md).
-
-- A dump holds the state of the dynamics, Morrison's tendencies and TKE, but not
-  a process's own fields (accumulated rain, surface and radiation fields).
-  Components with memory must add theirs.
-- A dump of several ranks restarts only on the same decomposition; others throw.
-- A dump is one file per field and rank. That is fine for tests and wrong for
-  thousands of GPUs. Production needs parallel I/O.
-- Initial state: `testcase` 3 and 7 only (the BOMEX and RICO settings). MAGPIE
-  needs its own sounding.
+What was missing here is done: restart files on any number of ranks ([05](05_restart.md)) and parallel
+netCDF output ([06](06_io.md)). `--dump` still writes one file per field and rank, only for comparisons
+with the Fortran, and continues only on the same decomposition. The initial state exists for `testcase` 3 and 7
+(BOMEX and RICO) only; MAGPIE needs its own sounding.
 
 ## Review
 

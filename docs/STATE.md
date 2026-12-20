@@ -29,7 +29,7 @@ ice range `nqs1:nqs2` and the names. `species(q, n)` gives one species as an
 | `ptype` | Species, in order |
 |---|---|
 | 0 | qv |
-| 1 (Kessler) | qv qc qr |
+| 1 (Kessler; the order only, the scheme is not ported) | qv qc qr |
 | 5 (Morrison) | qv qc qr qi qs qg nci ncs ncr ncg |
 
 There is no terrain, so grid metrics and base state are **columns**
@@ -105,6 +105,7 @@ are never exchanged: compute tendencies there on both, from the same inputs.
 | `tkesrc` | buoyancy, dissipation and shear terms of the TKE equation | none |
 | `ust znt u1 v1 s1` (2-d) | friction velocity, roughness, lowest wind | one layer with corners |
 | `tsk thflux qvflux hpbl psfc qsfc ...` (2-d) | surface state and fluxes | none |
+| `rain`, `rain2` (2-d, from `MorrisonProcess`) | accumulated surface rain, cm. `rain2` exists if `imove = 1` and `output_rain >= 1`: it stays with the ground while the grid moves | none |
 
 With `tconfig = 1`, `kmv` and `khv` are the same arrays as `kmh` and `khh`.
 A Fortran state dump is written **before** `sfc_and_turb` of that step, so its
@@ -126,7 +127,7 @@ Fortran names, no valid halo, kept in the restart file:
 | `glw gsw olr lwcf swcf` (2-d) | longwave down and net shortwave at the surface, outgoing longwave, effect of clouds |
 | `swddir swddni swddif`, `swdownc swddnic swddirc` (2-d) | direct, direct normal, diffuse; without clouds |
 
-Settings that CM1 does not have: `rad_full_sun = 1` (`cm1k_run --set`) corrects the sunlight that CM1 loses
+Settings that CM1 does not have: `rad_full_sun = 1` (`cm1k_run --set rad_full_sun=1`, or the namelist group `&cm1k`, on which CM1 itself stops) corrects the sunlight that CM1 loses
 under a low model top ([report 07](reports/07_rrtmg.md)); `CM1K_RRTMG_DATA_DIR` is where
 `RRTMG_LW_DATA` and `RRTMG_SW_DATA` are, if not in the working directory; `CM1K_RRTMG_SCRATCH_GIB`
 limits the memory of a call.
@@ -140,9 +141,10 @@ limits the memory of a call.
    output, restarted or tested, and declare them in `restart_fields` ("Restart" below): `model.fields().add("kmh", kmh, Stagger::W)`.
    2-d (surface) fields are `FArray2`. Use the Fortran name; a name can be
    registered once.
-3. Read options in `Config::from_namelist` (or an own struct built from the
+3. If it calls `exp`, `log` or `pow`, use `libm::` (below).
+4. Read options in `Config::from_namelist` (or an own struct built from the
    `Namelist`) and **throw** on every value that is not ported.
-4. Put sources in their own directory, e.g. `src/cm1k/microphysics/`, and tests
+5. Put sources in their own directory, e.g. `src/cm1k/microphysics/`, and tests
    in `tests/microphysics/` with a `CMakeLists.txt`. Both are found by glob: no
    shared file needs editing.
 
@@ -171,11 +173,12 @@ floating-point numbers do, and must not feed back on the solution.
 - Keep the Fortran's operation order and parentheses, and its precision: a
   `double precision` local stays `double` in single-precision builds. `x**2` is
   `x*x`. `a**b` with real b is `pow_pos(a, b)` from `share/cm1k_math.hpp` if a is
-  always positive. It and `libm::exp`, `libm::log`, `libm::pow`
-  (`share/cm1k_libm.hpp`) give glibc's single-precision bits on the GPU too;
-  `Kokkos::exp` and `Kokkos::log` do not.
-- FMA contraction is off on the host and the device (`CM1K_DEVICE_FMA` turns it
-  on). Measured on an A100: it would make the dynamics less than 1% faster.
+  always positive. It and `libm::exp`, `libm::log`, `libm::pow` (`share/cm1k_libm.hpp`)
+  give glibc's bits on GPUs too, in both precisions; `Kokkos::exp`, `log` and `pow` do
+  not. Checked against glibc 2.38: single precision over all inputs of `exp` and `log`
+  (2 and 0 differ), double over 1.3e10 random inputs of each, compiled for a CPU (none differs).
+- FMA contraction is off on the host and the device. `CM1K_DEVICE_FMA` turns it
+  on for CUDA; HIP builds always have it off. Measured on an A100: it would make the dynamics less than 1% faster.
 
 ## Initial state and driver
 
@@ -255,8 +258,15 @@ N...` only the surface layer and turbulence, `run N...` integrates from step 0
 (`--from M`: from the dump of step M), `init` compares cm1k's own initial state (`--init`
 starts `run` from it), `halos N...` compares halo points with a dump of the same
 decomposition, `time N` measures speed, and `--tile X Y` repeats
-a small case over a larger domain. It prints a state checksum that is equal if
-and only if (for practical purposes) all bits are equal, on any number of ranks.
+a small case over a larger domain. `--tol 0` asks for equal bits; the default allows
+round-off (2e-4 of a field's maximum in single precision, 2e-10 in double), so use `--tol 0`
+to show that a change keeps the bits. The run fails if nothing was compared, and fields that the
+dumps lack are listed.
+
+The state checksum (`--checksum`, and in the validator) covers the prognostic fields of the
+dynamics, on any number of ranks. It does not cover what the processes carry (accumulated rain, surface
+and radiation fields). Those enter the state a step later, or not at all (rain). `cm1k_run --checksum`
+therefore prints a second checksum at the end, over everything that a restart file holds.
 
 The stage dumps come from an oracle build with `CM1_DUMP_STAGES`
 (`W/dyncore/oracle`, branch `stage-dumps`): `step_N.s1` after solve1, `.s2` after

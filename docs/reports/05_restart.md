@@ -46,13 +46,13 @@ mass in the two files at the last step are equal.
 | Full RICO physics, 3584 x 3072 x 100 | 16 A100 | 2, 4 | 12 A100 | identical | not run |
 | Full BOMEX and RICO, CPU file continued on A100 | 64 CPU ranks | as above | 4 A100 | identical | differs |
 
-In double precision, CPU and A100 runs differ at round-off without any restart
-(report [01](01_dynamics_core.md)), so the last row is expected.
+In double precision, CPU and A100 runs differed at round-off without any restart, so the last row was
+expected. The cause, the GPU's math functions, is fixed since ([report 12](12_audit.md)); the test was not repeated.
 
 Each snapshot that BOMEX wrote after the restart has the same bytes as that of the
 straight run.
 
-Unit tests (`tests/io/restart_tests.cpp`, 1, 3 and 4 ranks) also check that a run
+Unit tests (`tests/io/restart_tests.cpp`, 1 and 4 ranks then; 1 to 4 since report 12) also check that a run
 refuses: a changed value in a field, a column or the header, another grid, a missing
 process, an undeclared or late field, a field that is too small, and ranks that
 disagree. Removing the halo of a carried field, a carried sum or a scalar makes the
@@ -79,17 +79,19 @@ repeated runs differ by about 10%. Times include the checksums and the close.
 | 31 GPU, 124 ranks | 783 GB | 64 | 8.6 | 8.9 |
 
 - One stripe is eight times slower, so the code sets the stripes itself: one per GB,
-  at most four per node and at most 64. `--io-hint striping_factor=N` overrides it.
+  at most four per node and at most 128 (64 until 20 Dec). Snapshots follow the same rule. `--io-hint striping_factor=N` overrides it.
 - More aggregators, larger buffers and shared locks changed nothing (within 5%).
 - On few nodes the rate grows with the number of nodes.
 - Full size (job 63506458): 10240 x 8192 x 100 points with the RICO physics on 128 A100s. The run restarted on
   124 A100s is identical to the one on 128 (88 arrays). 124 ranks (31 x 4) wrote at half the rate of 128 (8 x 16); the cause is not known.
-- 128 stripes were 19% faster than 64 here, in one test. The limit stays at 64.
+- 128 stripes were 19% faster than 64 here, in one test, and 45% faster on 128 Frontier nodes ([report 10](10_scaling.md)).
 
 ## Limits
 
 - `Model::write_dump` remains for comparisons with the Fortran. It cannot hold
   scalars, and a multi-rank dump needs the same decomposition.
+- With an adaptive time step two things were not in the file until 20 Dec: the length of the last step, which only the statistics
+  show, and the radiation interval if a step was ever longer than `dtrad` ([report 12](12_audit.md)).
 - If a run changes the time step or a scheme's options at a restart, it continues
   with a warning. The grid cannot change.
 - The file is not CM1's restart format, and CM1 cannot read it.

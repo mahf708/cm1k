@@ -6,20 +6,30 @@ UCLA changes) by Maria Chinita and Naser Mahfouz. The goal is LES of the MAGPIE
 campaign (trade-wind cumulus near Barbados, August 2023) on domains above 100 km
 at 40 m or finer, on DOE GPUs.
 
-**Status (19 Dec 2026):** the dynamical core is ported and reproduces the
-Fortran bit for bit in single precision, on CPU and on A100
-([report](docs/reports/01_dynamics_core.md)). So does the Morrison microphysics
-([report](docs/reports/02_morrison.md)), the sub-grid turbulence and the surface
-layer over water ([report](docs/reports/04_turbulence_surface.md)). `cm1k_run`
-runs BOMEX from its own initial state with all of this physics
-([driver report](docs/reports/03_driver.md)) and writes CM1's netCDF files in
-parallel ([output report](docs/reports/06_io.md)). Radiation is not ported yet.
+**Status (20 Dec 2026).** cm1k runs the full physics of BOMEX, RICO and an ice supercell
+from a CM1 namelist, on CPUs, NVIDIA GPUs and AMD GPUs.
+
+| | State | Evidence |
+|---|---|---|
+| Dynamics, Morrison microphysics, TKE turbulence, surface layer over water, RRTMG radiation, moving grid, adaptive time step | ported | reports [01](docs/reports/01_dynamics_core.md), [02](docs/reports/02_morrison.md), [04](docs/reports/04_turbulence_surface.md), [07](docs/reports/07_rrtmg.md) |
+| Agreement with the Fortran | single precision: the same bits in every model state compared, on CPUs and both kinds of GPU. Double precision: the same on CPUs and NVIDIA GPUs, if the Fortran sums the dry mass in an order-independent way; not retested on AMD | report [12](docs/reports/12_audit.md) |
+| Full BOMEX (6 h) and RICO (24 h) | pass, against 48 and 16 Fortran runs | report [08](docs/reports/08_bomex_rico.md) |
+| CM1's netCDF output; restart on any number of ranks with the same bits | done; some output variables are missing | reports [06](docs/reports/06_io.md), [05](docs/reports/05_restart.md) |
+| 200 km x 200 km grids at 40 m and 20 m | run at full size on up to 4096 Frontier GPUs (512 nodes), with RICO-like forcing | report [10](docs/reports/10_scaling.md) |
+| Cost of one simulated day on Frontier | about 190 node-hours at 40 m, 1,500 at 20 m with 164 levels, 3,600 to 3,900 at 20 m with 400 levels (extrapolated) | report [10](docs/reports/10_scaling.md) |
+
+**Not there yet:** the MAGPIE case (`testcase = 17`; its inputs are
+[requested](https://github.com/mchinita/cm1-ucla/issues/4)), and budgets, CAPE and radar
+reflectivity in the output. What is open is in the
+[issues](https://github.com/mahf708/cm1k/issues).
+
+**To decide before a production run:** CM1 loses 7.2% of the sunlight if the model top is below
+about 12 km (report [07](docs/reports/07_rrtmg.md)). `rad_full_sun = 1` corrects it. It is off by default.
 
 ## Where things are
 
 Start with [docs/LOCATIONS.md](docs/LOCATIONS.md). It lists every work folder
-on Perlmutter (oracle builds, reference dumps, logs, the CPU pool), the plan,
-and the work log.
+on Perlmutter and Frontier (Fortran builds, reference dumps, logs, the CPU pool).
 
 | Document | What it is |
 |---|---|
@@ -29,7 +39,8 @@ and the work log.
 | [docs/STATE.md](docs/STATE.md) | State and field layout, step order, how to add a component |
 | [docs/LOCATIONS.md](docs/LOCATIONS.md) | Paths of builds, dumps, logs and pools on NERSC |
 | [docs/worklog/](docs/worklog/) | Dated work log, one file per day |
-| [docs/reports/](docs/reports/) | One page per test, in the format of the port brief |
+| [docs/reports/](docs/reports/README.md) | One page per test, with an index |
+| [oracle/README.md](oracle/README.md) | The Fortran reference: builds, dumps, ensembles, comparison scripts |
 
 ## The oracle
 
@@ -45,13 +56,15 @@ git config --global url."https://github.com/".insteadOf git@github.com:  # EKAT'
 git submodule update --init --recursive externals/ekat   # EKAT and its Kokkos
 git submodule update --init externals/cm1-ucla           # private: needs access
 
-cmake -S . -B build -DKokkos_ENABLE_SERIAL=ON            # add -DCM1K_DOUBLE_PRECISION=OFF for float
+cmake -S . -B build -DKokkos_ENABLE_SERIAL=ON -DCM1K_DOUBLE_PRECISION=OFF   # single precision, as in production
 cmake --build build -j
 cd build && ctest --output-on-failure
 ```
 
-EKAT needs MPI at configure time. netCDF output needs PnetCDF
-(`libpnetcdf-dev`; on Perlmutter `module load cray-parallel-netcdf`).
+Without `-DCM1K_DOUBLE_PRECISION=OFF` the build is in double precision. EKAT needs MPI at
+configure time. netCDF output and restart files need PnetCDF (`libpnetcdf-dev`; on
+Perlmutter `module load cray-parallel-netcdf`). The build uses it if it finds it;
+`-DCM1K_ENABLE_PNETCDF=ON` makes a missing library an error.
 
 ## CI
 
@@ -75,6 +88,7 @@ EKAT needs MPI at configure time. netCDF output needs PnetCDF
 ```bash
 scripts/frontier/build.sh sp build-hip          # HIP build; dp for double precision
 source scripts/frontier/env.sh                  # modules and MPI settings, before running
+N=externals/cm1-ucla/cm1r21.0/run/config_files/les_ShallowCu/namelist.input
 srun -N 1 -n 8 -c 7 --gpus-per-task=1 --gpu-bind=closest build-hip/src/cm1k_run $N --out out
 ```
 
@@ -83,36 +97,52 @@ Tests and speed: [docs/reports/09_frontier.md](docs/reports/09_frontier.md).
 ### Perlmutter GPU nodes
 
 ```bash
-source /pscratch/sd/m/mahf708/cm1port/env_gpu.sh   # PrgEnv-gnu, cudatoolkit 13.2, CC as nvcc_wrapper's host compiler
+source /pscratch/sd/m/mahf708/cm1port/env_gpu.sh   # PrgEnv-gnu, cudatoolkit 13.2, GPU-aware MPI
+module load cray-parallel-netcdf
 cmake -S . -B build-cuda -DCMAKE_C_COMPILER=cc \
   -DCMAKE_CXX_COMPILER=$PWD/externals/ekat/extern/kokkos/bin/nvcc_wrapper \
   -DMPI_H=$MPICH_DIR/include/mpi.h -DKokkos_ENABLE_SERIAL=ON -DKokkos_ENABLE_CUDA=ON \
-  -DKokkos_ARCH_AMPERE80=ON -DKokkos_ARCH_ZEN3=ON -DCM1K_DOUBLE_PRECISION=OFF -DCM1K_GPU_AWARE_MPI=ON
+  -DKokkos_ARCH_AMPERE80=ON -DKokkos_ARCH_ZEN3=ON -DCM1K_DOUBLE_PRECISION=OFF \
+  -DCM1K_GPU_AWARE_MPI=ON -DCM1K_ENABLE_PNETCDF=ON
 cmake --build build-cuda -j 12
 ```
 
 `MPI_H` is needed because EKAT cannot find `mpi.h` behind `nvcc_wrapper` there.
 
-### Run a case
+## Run a case
+
+`cm1k_run` takes a CM1 namelist. A setting of the physics or numerics that is not ported stops it with a message; output variables that are not ported are listed at the start.
 
 ```bash
-N=/pscratch/sd/m/mahf708/cm1port/runs/stage_dump/dyn_sp_n1/namelist.input   # BOMEX, dynamics only
-srun -n 4 --gpus-per-node=4 build-cuda/src/cm1k_run $N --out out --set nx=768 --set ny=768 --steps 100
+C=externals/cm1-ucla/cm1r21.0/run/config_files
+srun -n 4 --gpus-per-node=4 build-cuda/src/cm1k_run $C/les_ShallowCu/namelist.input --out out      # BOMEX, 6 h
+srun -n 4 --gpus-per-node=4 build-cuda/src/cm1k_run $C/les_ShallowCu/namelist.input --out big \
+     --set nx=768 --set ny=768 --steps 100                       # larger domain, 100 steps
 ```
 
-It writes `out/stats.txt` and `out/profiles_*.txt`. With `--set rstfrq=SECONDS` it
-also writes restart files, and `--restart-file out/restart_NNNNNNNN.nc` continues
-from one with the same bits on any number of ranks. `--dump` adds full states for
-comparison with the Fortran, and `--restart DIR N` continues from one. An option that is not ported stops the run
-with a message.
+| File in `out/` | When |
+|---|---|
+| `cm1out_stats.nc` | every `statfrq` seconds: CM1's statistics. `stats.txt` is a short text log |
+| `cm1out_diag.nc` | every `diagfrq` seconds: CM1's mean profiles |
+| `cm1out_NNNNNN.nc` | every `tapfrq` seconds: 2-d and 3-d fields, chosen by the `output_*` switches |
+| `restart_NNNNNNNN.nc` | every `rstfrq` seconds and at the end |
 
-### Comparison with the Fortran
+- Change any namelist variable with `--set name=value`.
+- Continue with `--restart-file out/restart_NNNNNNNN.nc`, on any number of ranks, with the same bits.
+- Radiation (`radopt = 2`) reads `RRTMG_LW_DATA` and `RRTMG_SW_DATA` from the working directory or from
+  `CM1K_RRTMG_DATA_DIR`. `externals/cm1-ucla/cm1r21.0/run` has them.
+- All options: the top of `src/app/cm1k_run.cpp`. The output in detail: [report 06](docs/reports/06_io.md).
+
+## Compare with the Fortran
 
 ```bash
-R=/pscratch/sd/m/mahf708/cm1port/runs/stage_dump
-srun -n 1 build-cuda/tests/validation/cm1k_validate $R/bomex_sp_n1 stages 1 2 10 100
-srun -n 4 --gpus-per-node=4 build-cuda/tests/validation/cm1k_validate $R/dyn_sp_n1 run 1 10 100
+R=/pscratch/sd/m/mahf708/cm1port/runs/stage_dump      # Fortran dumps in single precision
+srun -n 1 build-cuda/tests/validation/cm1k_validate $R/bomex_sp_n1 stages 1 2 10 100 --tol 0
+srun -n 4 --gpus-per-node=4 build-cuda/tests/validation/cm1k_validate $R/dyn_sp_n1 run 1 10 100 --tol 0
 ```
+
+`--tol 0` asks for the same bits; the default allows round-off. In double precision, use dumps of a Fortran
+build with `oracle/exact_mass.patch`.
 
 ## Licence
 

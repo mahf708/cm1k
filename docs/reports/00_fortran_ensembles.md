@@ -95,15 +95,14 @@ it and prints the share of levels outside the 95 % range.
   (such as cloud where no member has any). Different levels or output times stop the script.
 - **Better: run several C++ seeds** and compare the two ensemble means. With 8 C++
   runs against these, a shift in the mean of about one standard deviation can be seen (estimate).
-  cm1k needs the same seed hook for this; it is not there yet.
+  `cm1k_run --member N` gives member N its random numbers.
 - **Do not use the stock seed alone for BOMEX** (see above).
 - **Rain** varies by a factor of 5 between members, so RICO rain can only show large errors.
 
 ## Open problems
 
 - What the state with strong `u` variance in BOMEX is, and how often it occurs.
-- No acceptance threshold is set here; that is for Maria and Naser.
-- Not compared with the published intercomparisons.
+- The comparison with the published intercomparisons is in [report 08](08_bomex_rico.md).
 
 Files: `docs/LOCATIONS.md`, "Seed ensembles".
 

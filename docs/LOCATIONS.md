@@ -5,20 +5,18 @@ Everything below is on NERSC Perlmutter, user `mahf708`, project `m5451`
 inactivity; anything that must survive is copied to CFS.
 
 Access for Maria (`mchinita`), checked 19 Dec 2026 from the permission bits
-(not by logging in as her): everything below is readable by any NERSC user
-except Naser's home. She is not in group m5451, so she cannot list
-`/global/cfs/cdirs/m5451` itself, but the full paths below open. Note that the
+(not by a login): everything below is readable by any NERSC user
+except Naser's home. Maria is not in group m5451, so a listing of
+`/global/cfs/cdirs/m5451` itself fails, but the full paths below open. Note that the
 scratch copies include the code of the private cm1-ucla repo.
-
-Scratch is purged: for anything lasting, use the CFS paths.
 
 W = `/pscratch/sd/m/mahf708/cm1port` (scratch), C = `/global/cfs/cdirs/m5451/mahf708/cm1port` (CFS, kept).
 
-| Path | What it holds | Size (19 Dec) | Maria can read |
+| Path | What it holds | Size (19 Dec, some have grown) | Maria can read |
 |---|---|---|---|
 | `W/WORKLOG.md` | Command-level work log of every session on Perlmutter. Start here. | 12 KB | yes |
 | `W/logs/` | Build logs, Makefile diffs, `cm1dump.patch`, comparisons, codex and agy reviews | 620 KB | yes |
-| `W/runs/` | BOMEX and RICO runs and reference dumps (`bomex_smoke`, `bomex_dump`, `rico_dump`, cloudy windows to come) | 20 GB | yes |
+| `W/runs/` | BOMEX and RICO runs and reference dumps (`bomex_smoke`, `bomex_dump`, `rico_dump`; `cloudy_ref`, `stage_dump`, `routine` and `ens` have their own rows below) | 20 GB | yes |
 | `W/build/` | Oracle builds; `build/sp/run/cm1.exe` and `build/dp/run/cm1.exe` | 1.1 GB | yes |
 | `W/tools/` | Build and comparison scripts (`cmpdump.py`) | 80 KB | yes |
 | `W/env_cpu.sh` | Modules for the GNU CPU builds | small | yes |
@@ -28,6 +26,10 @@ W = `/pscratch/sd/m/mahf708/cm1port` (scratch), C = `/global/cfs/cdirs/m5451/mah
 | `W/runs/stage_dump/dyn_{sp,dp}_n16/`, `W/runs/{bomex,rico}_dump/ref_{sp,dp}_n16/` | 16-rank Fortran dumps with halos, for `cm1k_validate ... halos` | in the rows above and below | yes |
 | `W/micro/` | Morrison port: `build/` (`mkcpu.sh`, `mkgpu.sh`), synthetic ice columns `synth_{sp,dp}`, test logs `log2_*`, reviews in `t/` | a few GB | yes |
 | `W/sgs/` | Surface layer and turbulence port: `build/` (`mkcpu.sh`, `mkgpu.sh`), Fortran references for other options (`ref/` 16 ranks, `ref1/` one rank and ice columns), test logs `logs/`, `gpu3/`, reviews `review/` | 125 GB | yes |
+| `W/rad/` | Radiation port ([report 07](reports/07_rrtmg.md)): builds (`mk_{cpu,cuda}.sh`), `final3/`, `exact/`, `couple/`, `cost/`, reviews | not measured | yes |
+| `W/io/` | Output tests ([report 06](reports/06_io.md)), see "Output tests" below | not measured | yes |
+| `W/audit/` | Audit of 20 Dec ([report 12](reports/12_audit.md)): `fix/` (worktree of the fixes), `mk.sh`, `mkgpu.sh`, `exact/` (16- and 64-rank Fortran dumps with the exact dry-mass sum), `runs/` (logs), `review/` (codex and agy) | not measured | yes |
+| `W/sgs/oracle_exact/`, `W/build/exact_dp/` | Fortran in double precision with the exact dry-mass sum. **Use the first.** `exact_dp` is an early test build that also rounds the domain means; it is not a reference | small | yes |
 | `W/restart/` | Restart files ([report 05](reports/05_restart.md)): `cm1k/` (clone), `mkcpu.sh`, `mkgpu.sh`, `cases/` (test scripts and runs), `bw/` (speed; large files), `logs/`, `review/` | 1.5 TB of test files, deletable | yes |
 | `W/speed/` | A100 speed work ([report 11](reports/11_a100_speed.md)): `bench.sh`, `giga.sh`, `gputest.sbatch` (all A100 checks), `ktimer/` (kernel timer), `val/` (tested binaries), `runs/` (logs) | not measured | yes |
 | `W/cases/` | Full BOMEX and RICO ([report 08](reports/08_bomex_rico.md)): `cm1k/` (clone), `ref/` (Fortran with `adapt_dt = 1`; `*_g` one-rank dumps; `*_dpx` with the exact dry-mass sum), `runs/` (step-by-step checks, A100 runs), `ens/` (cm1k members), `fig/` (scripts), `mkcpu.sh`, `mkgpu.sh` | 45 GB | yes |
@@ -54,6 +56,7 @@ Extra archives are tar files with `SHA256SUMS`. BOMEX and RICO are warm: only th
 | Whole steps with ice | `W/runs/cloudy_ref/supercell_{sp,dp}/dump` | `C/reference/cloudy_stages/supercell_{sp,dp}.tar` | One-rank cases: states 0 224 225 299 300 599 600 899 900, all stages at 225 300 600 900. `cm1k_validate <case> stages N...` reads them since the Morrison ice check of 19 Dec (no large-scale forcing in this case) |
 | Moving domain (`imove=1`) | `W/runs/cloudy_ref/rico_mv{100,50}_{sp,dp}/` | `C/reference/cloudy_stages/rico_mv*.tar` | One-rank cases, RICO with `sfcmodel=3` moving at (-9.9, -3.2) m/s, dx 100 m and 50 m. Steps 1 100 2881 2890 2980, all stages |
 | Surface translation (`movesfc`) | `movesfc/step_*/{in,out}` in the two cases above and in `ss11_{sp,dp}` | `C/reference/routines/movesfc_{sp,dp}.tar` | The moved surface fields before and after |
+| Double precision, all bits | `W/audit/exact/{bomex,rico,dyn,dynz,cecd3}_x16`, `radset_x64` | not archived; `oracle/README.md` says how to remake them | Stage dumps of a Fortran with `exact_mass.patch`. cm1k must match with `--tol 0` on any number of ranks |
 | RRTMG, longwave and shortwave | `W/runs/cloudy_ref/{rico_radday,rico_raddusk,rico_radset,ss11}_{sp,dp}/rrtmg/step_*/{in,lw,sw,out}` | `C/reference/routines/rrtmg_{sp,dp}.tar` | Arguments and results, 128x128 (SS11: 64x64) columns; also the tables (4-byte in `sp`, 8-byte in `dp`) |
 | Whole steps with radiation | the same directories, `dump/` | `C/reference/cloudy_stages/{rico_radday,rico_radset,ss11}_{sp,dp}.tar` (`radday` without `.s1 .s2 .mp`) | One-rank cases. `ss11` is the Sandu and Stevens case on a small grid |
 | Radiation with ice clouds | `W/runs/cloudy_ref/superrad_{sp,dp}/` (`rrtmg/step_000{300,600,900}`, `dump/` at 0 1 and around 300 600 900) | `C/reference/routines/rrtmg_superrad_{sp,dp}.tar`, `C/reference/cloudy_stages/superrad_{sp,dp}.tar` | The supercell over water with RRTMG every 60 s, 120x120 columns, 40 levels; made by `W/rad/69-cm1k-rad-ice-{sp,dp}.sh` |
@@ -66,8 +69,9 @@ Extra archives are tar files with `SHA256SUMS`. BOMEX and RICO are warm: only th
 Checked: the dump code leaves the model's results bit-identical; the original routines, called on the dumped inputs, reproduce the dumped
 outputs bit for bit (BOMEX and RICO, SP and DP); `cm1k_validate` at the version of PR 4 gives 123 of 123 comparisons identical on each of
 the four cloudy cases, and all comparisons (205 or 123) identical on the six `rico_sfc3` cases
-and on the `rico_mv*`, `rico_radday`, `rico_raddusk` and `rico_irain1` cases. On `rico_radset_dp` 3 of 164 differ in the last bit (relative 1e-16).
-It runs the supercells (graupel and hail) too, but not `ss11` (`testcase=16`).
+and on the `rico_mv*`, `rico_radday`, `rico_raddusk` and `rico_irain1` cases. On `rico_radset_dp` 3 fields of `solve2` differ in the last bit (relative 1e-16), because
+this Fortran build does not have the exact dry-mass sum; with it all are identical ([report 12](reports/12_audit.md)).
+`cm1k_validate` runs the supercells (graupel and hail) too, but not `ss11` (`testcase=16`).
 
 ## Seed ensembles
 
@@ -98,6 +102,8 @@ the log, all output and the restart files.
 
 `W/io`: `cmp/` (netCDF files of cm1k on CPU), `gpu/` (on A100), `unit/`, `bench/` (PnetCDF, netCDF-4 and ADIOS2 write rates),
 `cls/` (full BOMEX and RICO runs with cloud averages), `mini/` (reproducer of the PnetCDF zero-writing bug), `review/`. Compare two files with `oracle/cmpcm1nc.py REF NEW`.
+
+`W/audit/runs/radout/{f,h,g}_{sp,dp}`: RICO with radiation on a moving grid, 1800 s, Fortran (`f`), cm1k on CPU (`h`) and A100 (`g`): radiation fluxes, heating and both rain totals.
 
 ## Frontier (OLCF)
 

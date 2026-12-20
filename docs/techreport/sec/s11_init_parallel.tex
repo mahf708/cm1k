@@ -67,8 +67,8 @@ terms and carries between them, so domains of any size are summed without overfl
 
 \paragraph{Other ingredients of reproducibility.}
 \begin{itemize}
-\item \fn{share/cm1k_libm.hpp}: \fn{expf}, \fn{logf} and \fn{powf} with glibc's algorithms, so
-  that the device gives the bits of the CPU build; double precision uses the vendor functions.
+\item \fn{share/cm1k_libm.hpp}: \fn{exp}, \fn{log} and \fn{pow} with glibc's algorithms in
+  both precisions, so that the device gives the bits of the CPU build.
 \item No fused multiply-add in device code unless \fn{CM1K_DEVICE_FMA=ON}.
 \item Each kernel evaluates its expression in the Fortran's order. Iteration-space tiling
   (\fn{box3}: 128$\times$2$\times$1 on HIP, 64$\times$4$\times$1 on CUDA) changes only the speed.

@@ -50,12 +50,13 @@ fluxes of a call from the model's state; `stages` every part of a step; `run` a 
 | Case | Check | SP, CPU | SP, A100 | DP, CPU | DP, A100 |
 |---|---|---|---|---|---|
 | RICO sunset | `rad 0 360 372 384` | identical | identical | identical | see below |
-| RICO sunset | `stages 1 361 373 385` | identical | identical | 3 of 468 fields differ in the last bit (known, `solve2`) | below 2e-10 |
+| RICO sunset | `stages 1 361 373 385` | identical | identical | 3 of 468 fields differ in the last bit; a free run through these steps is identical if the Fortran sums the dry mass exactly ([report 12](12_audit.md)) | below 2e-10 |
 | Supercell with ice | `rad 300 600 900` | identical | identical | identical | see below |
 | Supercell with ice | `stages 301 601 901` | identical | identical | identical | below 2e-10 |
 | RICO sunset | `run`, 384 steps (64 CPU ranks, 4 A100s) | identical | identical | identical for 390 steps, if the Fortran has `exact_mass.patch` | not bitwise comparable |
 
-**Double precision on the A100** has its own exponential and power functions. The
+**Double precision on the A100** had its own exponential and power functions when this table was made. (With glibc's, all
+114 comparisons of a 600-step run with radiation have the Fortran's bits, [report 12](12_audit.md).) The
 cloud fraction jumps where the humidity reaches saturation: there, a change in the
 last bit turns 1 into 0.99. This happened at about 1500 points of the RICO steps and
 changes the heating there by up to 0.5%. `rad` therefore reports a failure in this
@@ -87,7 +88,7 @@ Cloudy columns by day cost most: 1.7 times the cost of clear columns at night.
 
 - A call costs about as much as five time steps of the rest of the model (0.14 s each in SP).
   With `dtrad = 60` s and a time step below 1 s this adds less than 10%.
-- Each block takes 0.2 s however small it is: one GPU thread computes a whole column, so
+- (Report 11 halved the cost after this table.) Each block takes 0.2 s however small it is: one GPU thread computes a whole column, so
   fewer than about 50 000 columns leave the A100 partly idle. A production grid with
   many levels has few columns per GPU, so its cost per column will be higher than
   here. Running the 112 and 140 spectral points in parallel would help and can keep the
@@ -105,7 +106,7 @@ Kept by default, because the references have them. Reported in
    no layer is above 96 hPa and these bands stay dark. In the Fortran's own output
    for RICO the sunlight at the top is 949.7 W/m2 instead of 1023.5 (7.2% less); SS11
    loses the same share; the supercell, with its top at 58 hPa, loses nothing. The 20 m grid with
-   an 8 km top is affected. `rad_full_sun = 1` (`cm1k_run --set rad_full_sun=1`)
+   an 8 km top is affected. `rad_full_sun = 1` (`cm1k_run --set rad_full_sun=1`, which `cm1k_run` refused until 20 Dec)
    gives these bands their light; then the flux at the top equals the solar constant
    times the cosine of the zenith angle to 2e-5, and runs with a high top do not change.
 2. **The start minute does not move the sun.** The hour angle uses `hour` but not `minute` and
@@ -114,7 +115,7 @@ Kept by default, because the references have them. Reported in
 
 ## Tests
 
-`tests/radiation/rrtmg_tests` (CI; 1, 3 and 4 ranks): 64 columns of the references in each
+`tests/radiation/rrtmg_tests` (CI; 1 to 4 ranks): 64 columns of the references in each
 precision, size of the blocks, sunlight at the top, missing and damaged files, the sun, the schedule, refused
 options, and seven steps of RICO on several decompositions against one rank.
 `rrtmg_check` compares and times whole reference calls. `tools/pack_rrtmg_dump.py` made the small files.
@@ -128,11 +129,12 @@ the memory fallback, the rank and columns in error messages, the cost of the slo
 
 - **Not supported:** a background from `input_sounding` in the time step (SS11 needs it). The scheme has it and is
   tested with it; the process must set it when that initial state is ported.
-- **Not tested:** land, more than 4 GPUs.
-- **Not done:** the radiation fields are in the restart file but not yet in the netCDF output.
+- **Not tested:** land. (On thousands of GPUs it ran in [report 10](10_scaling.md).)
+- **Random numbers in single precision.** McICA seeds its random cloud samples from the fraction of the pressure in Pa. Single precision has few
+  such fractions: codex counted 9,088 different seeds in 16,384 columns of RICO (all different in double precision). So some cloudy columns share their
+  samples, in CM1 too. The effect on the mean fluxes is not measured.
 - If `dtrad` changes at a restart, the next call still comes at the old time.
-- Faster: spectral points in parallel (above); clear columns compute the clear-sky shortwave twice; smaller kernel
-  arguments.
+- Faster: more spectral points in parallel (report 11 does four at a time). (Clear columns no longer compute the clear-sky shortwave twice, report 11.)
 - A column whose pressure rises with height near 96 hPa would read outside the gas tables, as in the Fortran.
 
 ## Where

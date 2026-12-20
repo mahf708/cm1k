@@ -37,13 +37,14 @@ Double precision (measured): all comparisons within 2e-10 of the field's
 maximum, or within 4 units of round-off of 1 for Exner perturbations. After 100
 steps of dyn on CPU, w differs by 5.5e-14 m/s (maximum 0.32 m/s). Two causes:
 the port sums the dry mass exactly while the Fortran rounds in loop order, and
-on the GPU `pow` rounds differently. Results do not depend on the number of
+on the GPU `pow` rounded differently. Both are settled since: with an exact sum in the
+Fortran and glibc's `exp`, `log` and `pow` on the GPU the bits are equal ([report 12](12_audit.md)). Results do not depend on the number of
 ranks or GPUs (equal checksums for 1, 4, 6, 12 ranks; 1 and 4 GPUs).
 
-**Verdict: pass.** Not tested: cloudy states (no dump with cloud was used),
-domains above 1536 x 1536 x 75, more than one node of GPUs.
+**Verdict: pass.** Not tested here, but later: cloudy states (reports [03](03_driver.md), [04](04_turbulence_surface.md)),
+many nodes ([03](03_driver.md)) and the full domain ([10](10_scaling.md)).
 
-Speed, dynamics with one water species, grid-point steps per second (measured,
+Speed at the time (it is 1.3 to 1.7 times higher now, [report 11](11_a100_speed.md)): dynamics with one water species, grid-point steps per second (measured,
 60 steps, dyn tiled to a larger domain, A100 SXM4 40 GB):
 
 | Precision | Points per GPU | GPUs | Seconds per step | Point-steps/s per GPU |
@@ -71,12 +72,9 @@ Letting the compiler fuse multiply-adds gained less than 1%.
 ## Open problems and follow-ups
 
 - Each field and face of a halo exchange is its own GPU kernel, with a global
-  fence per exchange. Harmless on one node at 768 x 768 points per GPU; to be
-  measured with 10 species and on many nodes.
-- The acoustic solver recomputes the elimination factors of its tridiagonal
-  matrix at every acoustic step although they change once per RK stage.
-- Memory: about 77 3-d arrays for Morrison plus TKE (estimated by counting),
-  31 GB in single precision at 1e8 points. A 40 GB A100 will hold fewer.
+  fence per exchange. With ten species it costs 15 to 22 ms per step on 4 or 64 A100s (report 11).
+- Done since: the tridiagonal matrix of the acoustic solver is factored once per RK stage (report 11).
+- Memory: 93 3-d arrays with all physics; measured peaks in reports 10 and 11.
 - WENO5 keeps the Fortran's double-precision weights.
 
 ## Where the files are

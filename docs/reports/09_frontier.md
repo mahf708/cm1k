@@ -7,7 +7,7 @@ Fortran's bits** for BOMEX, RICO and the ice supercell. After tuning, one GCD (h
 dynamics at 0.7 of the speed of an A100 (0.6 before), and 64 GCDs keep 97% of the speed of one at fixed work per GCD.
 
 Set `GTL_ENABLE_HSA_IPC_SIGNAL_CACHE=1` in every run (`scripts/frontier/env.sh` does): without it Cray MPI can crash the
-GPU. Long double-precision runs do not stay with the Fortran.
+GPU. Long double-precision runs did not stay with the Fortran; the likely causes are fixed, not yet retested here.
 
 ## Build
 
@@ -38,8 +38,9 @@ Runs on 1 and 4 GCDs end with equal state checksums, in double precision too.
 
 **Double-precision drift.** RICO in double differs from the Fortran by 7e-15 in the Exner perturbation after one step and
 is a different realisation after 4 h. Two sources of round-off are known: the Fortran's dry-mass sum depends on the loop order
-(report [04](04_turbulence_surface.md)), and the GPU's `pow` rounds differently (report [01](01_dynamics_core.md)). That these two explain all
-of it on Frontier is likely, but was not tested: that needs the oracle with `exact_mass.patch` and a CPU build of cm1k.
+(report [04](04_turbulence_surface.md)), and the GPU's `pow` rounds differently (report [01](01_dynamics_core.md)). On an A100 these two explain
+all of it: with both removed the bits are equal ([report 12](12_audit.md)). The same code now runs on AMD GPUs, but it was not tested there:
+that needs the oracle with `exact_mass.patch` on Frontier.
 
 ## Restart
 
@@ -128,7 +129,8 @@ precision 351/351, 351/351, 348/348, 99/99 identical, in double within 2e-10; BO
 
 - The vertical solver is still the largest kernel.
 - Other subdomain shapes may like other tiles.
-- Not run on Frontier: radiation in a full run (its unit tests pass), the moving grid, output speed on Orion. Larger runs: report 10.
+- Radiation in full runs, the moving grid and the output speed on Orion came later: [report 10](10_scaling.md). Double precision with the new
+  `exp`, `log` and `pow` has not run here ([issue 25](https://github.com/mahf708/cm1k/issues/25)).
 
 ## Where it is
 

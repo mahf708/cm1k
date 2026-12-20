@@ -20,7 +20,8 @@ File & Interval & Contents\\
 \end{center}
 A variable that is switched on but not available (not ported, or its process is not in the run)
 is left out and listed at start-up. \fn{cm1k_run --files N} splits each snapshot into $N$ files by
-bands of rows, and \fn{--stripes N} sets the Lustre striping of new files. On Perlmutter, write
+bands of rows, and \fn{--stripes N} sets the Lustre striping of new files (default: one stripe per
+GB, at most four per node and 128). On Perlmutter, write
 through the \fn{NcFile} wrapper only: PnetCDF 1.12.3 there writes zeros when it converts
 \fn{float} or \fn{int} to \fn{NC_DOUBLE}.
 

@@ -58,8 +58,9 @@ original Fortran routine (`oracle/replay/replay_morrison.F`).
 the GPU in double: the root-mean-square error of every prognostic field is
 at most 1.1e-12 of the rms change that the scheme makes (below 1e-13 on RICO with `irain = 0`), and
 the largest difference in the whole step is 1e-12 of the field's maximum. The
-cause is that the GPU's own `exp`, `log` and `pow` round differently. In single precision the
-port carries glibc's algorithms (`cm1k_libm.hpp`). Compared with glibc 2.38 over
+cause was that the GPU's own `exp`, `log` and `pow` round differently. Since 20 Dec the port has glibc's
+algorithms in double precision too, and the bits are equal ([report 12](12_audit.md)). In single precision it
+always carried them (`cm1k_libm.hpp`). Compared with glibc 2.38 over
 all 2^32 floats, `exp` differs for 2 values and `log` for none; `pow` differs for
 5 of 4.9e9 pairs; all in the last bit.
 
@@ -70,8 +71,8 @@ and in single precision on the A100. The same holds for the supercell with hail
 fields since the turbulence was added.
 
 The whole step of SS11 was not run: the validator does not support
-`testcase = 16`. SS11 has two rain totals because its domain moves. Only the first
-is compared; the second is not ported.
+`testcase = 16`. SS11 has two rain totals because its domain moves. The second was ported
+later and is checked on RICO with a moving grid ([report 12](12_audit.md)).
 
 **Verdict: pass** for warm clouds with both rain options, and for ice with
 graupel or hail and Khairoutdinov-Kogan rain. Seifert-Beheng rain together with
@@ -108,32 +109,30 @@ Tall columns cost more per point, because fewer of them fit in the work space
 with the default 1.5 GB and 141 million with 5.9 GB.
 
 A block of 114,688 such columns crashed with an illegal memory access. Its work
-array has 2.9e9 elements. The likely cause is the 32-bit index of Kokkos device
-views; this was not confirmed with a separate test. The block is now limited to
-2^31 elements. The same limit would apply to any array of the model, for example
-`q3d` with 10 species above 2.1e8 points per GPU.
+array has 2.9e9 elements. The cause is the 32-bit index of Kokkos device
+views ([report 03](03_driver.md), "Arrays above 2^31 elements"). The block is now limited to
+2^31 elements. Species arrays above that size work since report 03.
 
 ## Not ported
 
 `do_subcloud_homog`, `efall = 1` (both stop the run with an error), radar
-reflectivity, fall-speed output (`output_fallvel`), the budget diagnostics, and
-the second rain total of a moving grid. None changes the state in the BOMEX,
-RICO, SS11 and LBA set-ups. Restarting the rain total waits for restart I/O.
+reflectivity, fall-speed output (`output_fallvel`) and the budget diagnostics. None
+changes the state in the BOMEX, RICO, SS11 and LBA set-ups. Both rain totals are in the
+restart file.
 
 ## Notes on the Fortran
 
 - The removal of small water amounts (`pdefqtest`) rescales a column with
   `rho*q`, without the layer depth. On a stretched grid this does not conserve
   the column's water exactly. The port does the same.
-- In the melting layer, the limiter of rain divides by `-PRE`, which can be zero.
-  No test reached this; the port keeps it (found by agy, not confirmed).
+- In the melting layer, the limiter of rain divides by `-PRE`. agy warned that it could be zero;
+  codex and agy later both found from the code that the branch is not reached then.
 
 ## Open problems and follow-ups
 
 - A reference run with both ice and `irain = 1`, which the LBA set-up uses.
-- The second rain total of a moving grid, which SS11 and MAGPIE need for output.
-  The Fortran moves it in `movesfc`.
-- Less work space and skipping clear columns, for tall domains.
+- The work space of 1.5 GB is held for the whole run. Clear columns are skipped since report 11.
+- Clipping on a stretched grid (above) loses or gains a little water; how much over a long run is not measured.
 
 ## Where the files are
 

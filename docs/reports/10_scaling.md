@@ -16,8 +16,9 @@ extrapolated from those 6 hours, those of B and C from 60 steps with the cloud c
 
 Setup: the RICO sounding and forcing with the physics switches of the MAGPIE runs (Morrison, RRTMG, `sfcmodel` 3, `tconfig` 2, moving
 grid). It is **not** the MAGPIE case, whose code and inputs are not in this repository. The RICO sounding ends at 4 km, so the levels of
-A and B fill 4 km; C has the 400 levels of a 20 m isotropic grid to 8 km squeezed into the same 4 km. The cost per point does not depend on the level
-heights, the clouds do. 30 acoustic steps per step.
+A and B fill 4 km; C has the 400 levels of a 20 m isotropic grid to 8 km squeezed into the same 4 km. The work per point and acoustic step does not depend
+on the level heights, but the clouds do, and so can the time step and the number of acoustic steps (30 per step here). The sun is that of the stock RICO namelist
+(36.68 N, 98.35 W, 15 May), not of Barbados, and `rad_full_sun` was off.
 
 ## Memory
 
@@ -217,6 +218,8 @@ What could move these numbers:
 - The MAGPIE case itself, and its cost with deeper convection.
 - The same with grids B and C.
 - Double precision at this size, and strong scaling on Perlmutter.
+- The efficiency of the faster kernels on 512 nodes (77% is the first version's).
+- The same with the sun of Barbados and `rad_full_sun = 1`.
 - Where the time goes at 4 million points per GCD (halo exchange is the likely cause of the 77%; not measured).
 
 ## Where it is
@@ -229,7 +232,7 @@ deleted after timing. Scripts in `scripts/scaling` (copies of `S/jobs`; `common.
 | 6204892 (`s1`) | 9 | Weak scaling to 64 GCDs, memory, cloudy run, files of A; `iotest.sh` and the memory limit after the fix ran on its idle nodes |
 | 6204987 (`s2`) | 512 | Strong and weak scaling to 4096 GCDs, 11 minutes (92 node-hours) |
 | 6205027 (`s3`) | 128 | Files of B, 3 minutes (6 node-hours) |
-| 6205105 (`s4`) | 128 | Grid A for 6 h with dt 2 s and 3 s, 52 minutes (110 node-hours); `cmp_dt.py` compares them. The last snapshot (414 GB) is kept: `S/runs/s4.6205105/dt2b/cm1out_000002.nc` |
+| 6205105 (`s4`) | 128 | Grid A for 6 h with dt 2 s and 3 s, 52 minutes (110 node-hours). The table above came from commands that were not kept; `cmp_dt.py`, rewritten on 20 Dec, computes the same quantities and was tested on BOMEX only. The last snapshot (414 GB) is kept: `S/runs/s4.6205105/dt2b/cm1out_000002.nc` |
 | 6205613 (`s5`) | 256 | First version against PR 16, two cloudy hours, memory, 17 minutes (72 node-hours) |
 | 6205857 (`s6`) | 64 | Grid A for 6 h with PR 17, 43 minutes (46 node-hours) |
 | 6205612, 6205856 (`val16`) | 3 | Tests of PR 16 and of PR 16 with 17; results in `S/runs/val_<job>` |

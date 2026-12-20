@@ -37,7 +37,7 @@ Three kinds of test, all with `cm1k_validate` and all physics of the case on
 
 | Test | CPU single | CPU double | A100 single | A100 double |
 |---|---|---|---|---|
-| One call, all references | identical | identical, except 3 of 436 fields in the `cecd = 3` case | identical | round-off |
+| One call, all references | identical | identical; 3 of 436 fields of the `cecd = 3` case need the exact dry-mass sum in the Fortran ([report 12](12_audit.md)) | identical | round-off; identical since report 12 |
 | Free runs | identical | round-off; cold-water RICO and supercell drift, see below | identical | same as CPU |
 
 - "Identical" means the same bits in every field at every owned point, up to
@@ -91,7 +91,7 @@ References: RICO with Charnock roughness, moving at (-9.9, -3.2) m/s, dx = 100 m
 - A100 free runs from t = 0 were made at 50 m only.
 - Not moved, as in the Fortran: `mol`. Not moved, unlike the Fortran: `hfx`, `qfx`
   and `qsfc`, which the scheme overwrites before it reads them, and the soil fields.
-- Not ported: the second rain total, which follows the ground. A grid that follows
+- The second rain total, which stays with the ground, was ported later ([report 12](12_audit.md)). A grid that follows
   a vortex (`do_adapt_move`) stops with an error.
 
 **Verdict: pass.** cm1k now integrates the full BOMEX and RICO physics, and a storm
@@ -100,7 +100,7 @@ GPU.
 
 There is no figure: the single-precision differences are zero everywhere.
 
-Speed of the **whole model** on one A100 (40 GB, pool node, 384 x 384 x 75 points in single and
+Speed of the **whole model** at the time (faster now, [report 11](11_a100_speed.md)) on one A100 (40 GB, pool node, 384 x 384 x 75 points in single and
 256 x 256 x 75 in double, mean over 50 steps):
 
 | Set-up | Precision | Million point-steps/s |
