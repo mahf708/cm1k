@@ -1,9 +1,13 @@
 #include <catch2/catch.hpp>
 
 #include "cm1k_testing.hpp"
+#include "init/cm1k_init.hpp"
 #include "io/cm1k_ncfile.hpp"
+#include "io/cm1k_output.hpp"
 
+#include <cmath>
 #include <cstdio>
+#include <filesystem>
 
 using namespace cm1k;
 
@@ -171,5 +175,109 @@ TEST_CASE("Fields are written at their global place, in one file or in bands", "
     MPI_Barrier(d.comm);
     band.free();
   }
+}
+
+TEST_CASE("CM1 output files: contents, parts, continuation after a restart", "[io]") {
+  if (!NcFile::available()) return;
+  const int nx = 18, ny = 16, nk = 60;
+  Namelist nl = testing::dry_case(nx, ny, nk);
+  for (const auto& [k, v] : std::vector<std::pair<const char*, const char*>>{{"testcase", "3"}, {"isnd", "19"}, {"iwnd", "9"}, {"iinit", "1"},
+                             {"irandp", "1"}, {"iorigin", "2"}, {"ibalance", "0"}, {"stretch_z", "0"}, {"icor", "1"}, {"lspgrad", "2"}, {"fcor", "0.376e-4"},
+                             {"tapfrq", "6.0"}, {"output_th", "1"}, {"output_u", "1"}, {"output_v", "1"}, {"output_w", "1"}, {"output_km", "1"},
+                             {"stat_w", "1"}, {"stat_tmass", "1"}})
+    nl.set(k, v);
+  const Config c = Config::from_namelist(nl);
+  const Decomp d = testing::decomp(nx, ny);
+  const std::string dir = "io_tests_output_" + std::to_string(sizeof(Real)) + "_np" + std::to_string(d.numprocs);
+  if (d.myid == 0) { std::filesystem::remove_all(dir); std::filesystem::create_directories(dir); }
+  MPI_Barrier(d.comm);
+
+  Model m(c, d);
+  initialize_case(m, InitConfig::from_namelist(nl, c));
+  m.add_default_processes();
+  Output out(m, nl, dir);
+  OutputOptions split;
+  split.files = d.nodey;
+  Output parts(m, nl, dir, split);
+  REQUIRE(out.missing() == std::vector<std::string>{"kmh", "kmv"});
+  // the first rank writes these files; the barrier lets all ranks read them
+  auto series = [&](Output& o) { o.write_statistics(); o.write_profiles(); MPI_Barrier(d.comm); };
+  series(out);
+  REQUIRE(out.snapshot_number() == 1);
+  m.step(); m.step();
+  series(out);
+  m.write_dump(dir + "/dump");
+  REQUIRE(out.snapshot_number() == 2);
+  REQUIRE(out.write_snapshot() == "cm1out_000002.nc");
+  if (d.nodey > 1) parts.write_snapshot();
+  REQUIRE_THROWS(Output(m, nl, dir, OutputOptions{d.nodey + 1, 0}));
+
+  auto read = [&](const std::string& f, const std::string& name) {
+    NcFile g = NcFile::open(MPI_COMM_SELF, dir + "/" + f);
+    const auto shape = g.shape(g.var(name));
+    size_t n = 1;
+    for (auto x : shape) n *= size_t(x);
+    std::vector<double> x(n);
+    g.get(g.var(name), std::vector<std::int64_t>(shape.size(), 0), shape, x.data());
+    g.close();
+    return x;
+  };
+  // the snapshot holds the state
+  const std::string snap = "cm1out_000002.nc";
+  REQUIRE(read(snap, "time") == std::vector<double>{6.0});
+  const int io = d.myi1 - 1, jo = d.myj1 - 1;
+  const auto th = read(snap, "th"), u = read(snap, "u"), v = read(snap, "v"), w = read(snap, "w");
+  REQUIRE(w.size() == size_t(nx * ny * (nk + 1)));
+  const auto tha = m.state().tha.to_host(), ua = m.state().ua.to_host(), va = m.state().va.to_host(), wa = m.state().wa.to_host();
+  const auto th0 = m.grid().th0.to_host();
+  long bad = 0;
+  for (int k = 1; k <= nk; ++k) for (int j = 1; j <= d.nj; ++j) for (int i = 1; i <= d.ni; ++i) {
+    const size_t ig = size_t(i + io - 1), jg = size_t(j + jo - 1), kg = size_t(k - 1);
+    bad += float(th[ig + nx * (jg + ny * kg)]) != float(Real(th0(k) + tha(i, j, k)));
+    bad += float(u[ig + (nx + 1) * (jg + ny * kg)]) != float(ua(i, j, k));
+    bad += float(v[ig + nx * (jg + (ny + 1) * kg)]) != float(va(i, j, k));
+    bad += float(w[ig + nx * (jg + ny * kg)]) != float(wa(i, j, k));
+  }
+  REQUIRE(bad == 0);
+  // the parts, one after the other, are the whole
+  if (d.nodey > 1) {
+    std::vector<std::vector<double>> got;
+    for (int n = 0; n < d.nodey; ++n) got.push_back(read("cm1out_000002_part000" + std::to_string(n) + ".nc", "v"));
+    long differ = 0;
+    for (int k = 0; k < nk; ++k) {
+      size_t at = size_t(nx * (ny + 1) * k);
+      for (const auto& g : got) { const size_t n = g.size() / nk; for (size_t l = 0; l < n; ++l) differ += g[n * k + l] != v[at++]; }
+    }
+    REQUIRE(differ == 0);
+  }
+  // horizontal means and the maximum, from the fields
+  const auto mean = read("cm1out_diag.nc", "th");
+  REQUIRE(mean.size() == size_t(2 * nk));
+  double wmax = -1e30;
+  for (double x : w) wmax = std::fmax(wmax, x);
+  REQUIRE(read("cm1out_stats.nc", "wmax").back() == Approx(wmax).epsilon(1e-6));
+  for (int k = 0; k < nk; ++k) {
+    double t = 0;
+    for (int n = 0; n < nx * ny; ++n) t += th[size_t(nx * ny * k + n)] / (nx * ny);
+    REQUIRE(mean[size_t(nk + k)] == Approx(t).epsilon(1e-6));
+  }
+
+  // a run that stopped after step 4 and is continued from step 2 replaces the later record
+  m.step(); m.step();
+  series(out);
+  const auto before = read("cm1out_diag.nc", "thvarr_zh"), stats_before = read("cm1out_stats.nc", "wmax");
+  Model again(c, d);
+  again.add_default_processes();
+  again.load_dump(dir + "/dump", 2);
+  Output more(again, nl, dir);
+  again.step(); again.step();
+  series(more);
+  REQUIRE(read("cm1out_stats.nc", "time") == std::vector<double>{0.0, 6.0, 12.0});
+  REQUIRE(read("cm1out_diag.nc", "thvarr_zh") == before);
+  REQUIRE(read("cm1out_stats.nc", "wmax") == stats_before);
+  series(more);
+  REQUIRE(read("cm1out_stats.nc", "time").size() == 4);
+  if (d.myid == 0) std::filesystem::remove_all(dir);
+  MPI_Barrier(d.comm);
 }
 #endif

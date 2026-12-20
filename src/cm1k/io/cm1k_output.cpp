@@ -1,5 +1,6 @@
 #include "io/cm1k_output.hpp"
 #include "io/cm1k_output_impl.hpp"
+#include "share/cm1k_saturation.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -115,6 +116,14 @@ void Output::choose_variables() {
       }, "", ""});
       continue;
     }
+    if ((f == "hfx" || f == "qfx") && SurfaceHeatFluxes::available(reg)) {
+      const auto h = SurfaceHeatFluxes::of(m);
+      const bool latent = f == "qfx";
+      m_vars.push_back({s.name, s.long_name, s.units, Var::D2, [=, this](NcFile& nc, int v) {
+        m_w.put_level(nc, v, 0, KOKKOS_LAMBDA(int i, int j, int) { return latent ? h.latent(i, j) : h.sensible(i, j); }, 1);
+      }, s.former, ""});
+      continue;
+    }
     if (!reg.f2.count(f)) { missing(s.name); continue; }
     const auto a = reg.f2.at(f);
     m_vars.push_back({s.name, s.long_name, s.units, Var::D2, [=, this](NcFile& nc, int v) { m_w.put_level(nc, v, 0, a); }, s.former, s.comment});
@@ -140,6 +149,43 @@ void Output::choose_variables() {
   if (on("output_rhopert")) scalar("rhopert", "dry-air density perturbation", "kg/m^3", KOKKOS_LAMBDA(int i, int j, int k) { return rho(i, j, k)-rho0(k); });
   if (moist) {
     const auto& c = m.config();
+    // column water paths: sums over the species first..last (none if last < first)
+    const Real dz = c.dz, eps = m.constants().eps;
+    const auto rmh = g.rmh;
+    const auto qa = st.qa;
+    auto path = [&](const char* name, const char* longname, std::pair<int, int> one, std::pair<int, int> two = {1, 0}) {
+      m_vars.push_back({name, longname, "kg/m^2", Var::D2, [=, this](NcFile& nc, int v) {
+        m_w.put_level(nc, v, 0, KOKKOS_LAMBDA(int i, int j, int) {
+          Real sum = 0;
+          for (int k = 1; k <= nk; ++k) {
+            Real q = 0;
+            for (int n = one.first; n <= one.second; ++n) q = q+qa(i, j, k, n);
+            for (int n = two.first; n <= two.second; ++n) q = q+qa(i, j, k, n);
+            sum = sum+rho(i, j, k)*q*dz*rmh(k);
+          }
+          return sum;
+        }, 1);
+      }, "", ""});
+    };
+    auto number = [&](const char* q) -> std::pair<int, int> {
+      for (int n = 1; n <= c.numq; ++n) if (c.qname[size_t(n - 1)] == q) return {n, n};
+      return {1, 0};
+    };
+    const std::pair<int, int> none{1, 0}, ice = c.nqs1 > 0 ? std::pair<int, int>{c.nqs1, c.nqs2} : none, liquid = c.nql1 > 0 ? std::pair<int, int>{c.nql1, c.nql2} : none;
+    if (on("output_wpaths")) {
+      path("cwp", "cloud water path (qc only)", number("qc"));
+      path("lwp", "liquid water path (qc+qr; differs from CF clwvi)", number("qc"), number("qr"));
+      if (ice.second >= ice.first) path("fwp", "frozen water path (all ice species)", ice);
+      if (on("output_wpaths", 2)) path("tcwp", "total condensate water path (all liquid + all ice)", liquid, ice);
+      path("pwat", "water vapor path (qv only; CF: prw, precipitable water)", {c.nqv, c.nqv});
+      m_vars.push_back({"spwr", "saturated water vapor path wrt liquid (column RH = pwat/spwr)", "kg/m^2", Var::D2, [=, this](NcFile& nc, int v) {
+        m_w.put_level(nc, v, 0, KOKKOS_LAMBDA(int i, int j, int) {
+          Real sum = 0;
+          for (int k = 1; k <= nk; ++k) sum = sum+rho(i, j, k)*rslf(prs(i, j, k), (th0(k)+tha(i, j, k))*(pi0(k)+ppi(i, j, k)), eps)*dz*rmh(k);
+          return sum;
+        }, 1);
+      }, "", ""});
+    }
     for (int n = 1; n <= c.numq; ++n) {
       const std::string q = c.qname[size_t(n - 1)];
       if (!on(n == c.nqv ? "output_qv" : "output_q")) continue;
@@ -182,7 +228,7 @@ void Output::choose_variables() {
   if (on("output_sfcdiags", 2)) missing("zi");
   if (on("output_sfclayer")) missing("psiq");
   for (const char* sw : {"output_coldpool", "output_zs", "output_zh", "output_basestate", "output_buoyancy", "output_upert", "output_vpert", "output_vort",
-                         "output_pv", "output_uh", "output_pblten", "output_fallvel", "output_radten", "output_wpaths", "output_thbudget",
+                         "output_pv", "output_uh", "output_pblten", "output_fallvel", "output_radten", "output_thbudget",
                          "output_qvbudget", "output_ubudget", "output_vbudget", "output_wbudget", "output_albedo"})
     if (on(sw)) missing(std::string("all of ") + sw);
 }

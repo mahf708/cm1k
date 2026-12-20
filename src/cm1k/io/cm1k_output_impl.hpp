@@ -3,12 +3,30 @@
 
 // Reductions shared by the output files.
 
+#include "driver/cm1k_model.hpp"
 #include "share/cm1k_comm.hpp"
 #include "share/cm1k_farray.hpp"
 
 #include <vector>
 
 namespace cm1k {
+
+// misclibs.F, calcshflhf: heat fluxes from the kinematic fluxes that the model
+// applies, the same for every surface scheme (hfx and qfx of the schemes have
+// other definitions; qfx is a mass flux).
+struct SurfaceHeatFluxes {
+  FArray2 thflux, qvflux, tsk;
+  FArray3 rf, qv;
+  Real cp, lv1, lv2;
+  static bool available(const FieldRegistry& r) { return r.f2.count("thflux") && r.f2.count("qvflux") && r.f2.count("tsk"); }
+  static SurfaceHeatFluxes of(Model& m) {
+    const auto& f = m.fields().f2;
+    const Constants k = m.constants();
+    return {f.at("thflux"), f.at("qvflux"), f.at("tsk"), m.state().rf, species(m.state().qa, m.config().nqv), k.cp, k.lv1, k.lv2};
+  }
+  KOKKOS_INLINE_FUNCTION Real sensible(int i, int j) const { return rf(i, j, 1)*cp*(1.0_r+0.8_r*qv(i, j, 1))*thflux(i, j); }
+  KOKKOS_INLINE_FUNCTION Real latent(int i, int j) const { return rf(i, j, 1)*(lv1-lv2*tsk(i, j))*qvflux(i, j); }
+};
 
 // magnitude of the surface stress over density at a scalar point (turb.F)
 KOKKOS_INLINE_FUNCTION Real surface_stress(const FArray3& t13, const FArray3& t23, const FArray3& rf, int i, int j) {

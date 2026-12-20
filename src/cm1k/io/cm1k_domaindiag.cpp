@@ -151,7 +151,6 @@ SeriesList domain_diagnostics(Model& m) {
       {"tsk", "tsk", "surface skin temperature (soil/ocean)", "K", ""}, {"psfc", "psfc", "surface pressure", "Pa", ""},
       {"qvsfc", "qsfc", "surface water vapor mixing ratio (sfcmodel=7: approximate)", "kg/kg", "qsfc"},
       {"thflux", "thflux", "surface potential temperature flux", "K m/s", ""}, {"qvflux", "qvflux", "surface water vapor mixing ratio flux", "kg/kg m/s", ""},
-      {"shf", "hfx", "surface sensible heat flux, rho*cpm*thflux", "W/m^2", "hfx"}, {"lhf", "qfx", "surface latent heat flux, rho*Lv(tsk)*qvflux", "W/m^2", "qfx"},
       {"u10", "u10", "diagnostic 10 m u wind component (ground-relative)", "m/s", ""}, {"v10", "v10", "diagnostic 10 m v wind component (ground-relative)", "m/s", ""},
       {"s10", "s10", "diagnostic 10 m wind speed (same frame as u10, v10)", "m/s", ""}, {"t2", "t2", "diagnostic 2 m temperature", "K", ""},
       {"qv2", "q2", "diagnostic 2 m water vapor mixing ratio", "kg/kg", "q2"}, {"th2", "th2", "diagnostic 2 m potential temperature", "K", ""},
@@ -163,6 +162,12 @@ SeriesList domain_diagnostics(Model& m) {
       {"rain", "rain", "surface precip. accumulated since model start, all species (liquid equiv.)", "cm", ""},
       {"prate", "prate", "sfc precip. rate, last time step only (ptype=2,4: last fallout species only)", "kg/m^2/s", ""}};
   for (const auto& x : surface) if (f2.count(x.field)) scalar(x.name, x.long_name, x.units, mean2(f2.at(x.field)), x.former);
+  if (SurfaceHeatFluxes::available(m.fields())) {
+    const auto h = SurfaceHeatFluxes::of(m);
+    const auto r = domain_sums<2>(d, 1, 1, KOKKOS_LAMBDA(int i, int j, int, double* t) { t[0] += h.sensible(i, j); t[1] += h.latent(i, j); });
+    scalar("shf", "surface sensible heat flux, rho*cpm*thflux", "W/m^2", r.v[0] / points, "hfx");
+    scalar("lhf", "surface latent heat flux, rho*Lv(tsk)*qvflux", "W/m^2", r.v[1] / points, "qfx");
+  }
   if (f3.count("t13")) {
     const auto t13 = f3.at("t13").a, t23 = f3.at("t23").a;
     scalar("stau", "surface kinematic stress magnitude (tau/rho)", "m^2/s^2",
