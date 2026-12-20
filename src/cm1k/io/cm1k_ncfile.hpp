@@ -9,6 +9,7 @@
 #include "share/cm1k_comm.hpp"
 #include "share/cm1k_farray.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -101,22 +102,50 @@ struct NcBand {
 };
 
 // One rank's part of a horizontally decomposed field: gathers the owned points
-// a(1:ni, 1:nj, k1:k2) on the device into a contiguous host buffer and writes
+// (1:ni, 1:nj, k1:k2) on the device into a contiguous host buffer and writes
 // them. A face on a rank boundary belongs to the rank east or north of it; the
 // last face of the domain to the last rank. `record` < 0: no time dimension.
+// The field is an FArray3 or any device function (i, j, k) -> Real.
 class FieldWriter {
 public:
   FieldWriter(const Decomp& d, const NcBand& band) : m_d(d), m_band(band) {}
-  void put(NcFile& f, int var, int record, const FArray3& a, Stagger s, int k1, int k2);
-  // the same without vertical dimension, from level k of a
-  void put_level(NcFile& f, int var, int record, const FArray3& a, int k);
-  void put_level(NcFile& f, int var, int record, const FArray2& a);
-  // a(1:ni, 1:nj, k1:k2) to host_data() (public for nvcc)
-  void gather(const FArray3& a, int ni, int nj, int k1, int k2);
+  template <typename F>
+  void put(NcFile& f, int var, int record, const F& a, Stagger s, int k1, int k2) {
+    const int ni = m_d.ni + (s == Stagger::U && m_d.myi == m_d.nodex), nj = m_d.nj + (s == Stagger::V && m_d.myj == m_d.nodey);
+    gather(a, ni, nj, k1, k2);
+    write(f, var, record, ni, nj, k2 - k1 + 1);
+  }
+  // the same without vertical dimension: a(i, j, k) at one level k
+  template <typename F>
+  void put_level(NcFile& f, int var, int record, const F& a, int k) {
+    gather(a, m_d.ni, m_d.nj, k, k);
+    write(f, var, record, m_d.ni, m_d.nj, 0);
+  }
+  void put_level(NcFile& f, int var, int record, const FArray2& a) { put_level(f, var, record, as_level(a), 1); }
+
+  // a(1:ni, 1:nj, k1:k2) to host_data(), through a device buffer of a few
+  // levels, so that output needs little GPU memory (public for nvcc)
+  template <typename F>
+  void gather(const F& a, int ni, int nj, int k1, int k2) {
+    const size_t nij = size_t(ni) * nj, n = nij * (k2 - k1 + 1);
+    const int per = int(std::min<size_t>(k2 - k1 + 1, std::max<size_t>(1, buffer_points / nij)));
+    reserve(nij * per, n);
+    const auto buf = m_dev;
+    for (int ka = k1; ka <= k2; ka += per) {
+      const int kb = std::min(k2, ka + per - 1);
+      Kokkos::parallel_for("output_gather", box3(1, ni, 1, nj, ka, kb), KOKKOS_LAMBDA(int i, int j, int k) {
+        buf((i - 1) + ni * ((j - 1) + nj * (k - ka))) = a(i, j, k);
+      });
+      to_host(nij * (ka - k1), nij * (kb - ka + 1));
+    }
+  }
   const Real* host_data() const { return m_host.data(); }
   static constexpr size_t buffer_points = 8u << 20;   // device buffer, unless one level is larger
 
 private:
+  void reserve(size_t device_points, size_t host_points);
+  void to_host(size_t offset, size_t n);
+  void write(NcFile& f, int var, int record, int ni, int nj, int nk);   // nk = 0: no vertical dimension
   Decomp m_d;
   NcBand m_band;
   Kokkos::View<Real*, Device> m_dev;
