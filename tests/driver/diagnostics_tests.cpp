@@ -11,6 +11,7 @@
 #include "io/cm1k_output.hpp"
 #include "microphysics/cm1k_reflectivity.hpp"
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -30,6 +31,18 @@ Namelist wet() {
     nl.set(s.substr(0, s.find('=')), s.substr(s.find('=') + 1));
   }
   return nl;
+}
+// In a column of 10 levels with `low` up to level 5 and `high` above: the level
+// above which nothing has melted, and dBZ of `low` at level k, dry and with the
+// melting. On the device, where the scheme's table is.
+std::array<double, 3> reflectivity(const morrison::Reflectivity& z, const morrison::Reflectivity::Point& low, const morrison::Reflectivity::Point& high, int k) {
+  const Kokkos::View<double[3], Device> r("reflectivity");
+  Kokkos::parallel_for("reflectivity", Kokkos::RangePolicy<ExeSpace>(0, 1), KOKKOS_LAMBDA(int) {
+    const auto ref = z.melting_level(10, [&](int level) { return level <= 5 ? low : high; });
+    r(0) = ref.k0; r(1) = z.dbz(low, k, {}); r(2) = z.dbz(low, k, ref);
+  });
+  const auto h = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, r);
+  return {h(0), h(1), h(2)};
 }
 double sum_all(const Decomp& d, double x) {
 #ifdef CM1K_HAVE_MPI
@@ -265,16 +278,17 @@ TEST_CASE("Reflectivity of rain", "[reflectivity]") {
   const double q = 1.0e-3, n = 2.0e3, rho = 1.1;
   const double lam = std::cbrt(3.141592653589793 * 997.0 * n / q), expect = 10 * std::log10(1e18 * 720 * n / std::pow(lam, 6));
   const morrison::Reflectivity::Point rain{290.0_r, Real(rho), Real(q), 0.0_r, 0.0_r, Real(n), 0.0_r, 0.0_r}, dry{290.0_r, 1.1_r, 0.0_r, 0.0_r, 0.0_r, 0.0_r, 0.0_r, 0.0_r};
-  REQUIRE(z.melting_level(10, [&](int) { return rain; }).k0 == 0);
-  REQUIRE(z.dbz(rain, 1, {}) == Approx(expect).margin(0.05));
-  REQUIRE(z.dbz(dry, 1, {}) <= -30);
+  const auto r = reflectivity(z, rain, rain, 1);
+  REQUIRE(r[0] == 0);
+  REQUIRE(r[1] == Approx(expect).margin(0.05));
+  REQUIRE(reflectivity(z, dry, dry, 1)[1] <= -30);
   // ice: dry snow scatters less than the same mass that melts below the level k0
   auto snow = rain;
   snow.qr = 1.0e-4_r; snow.qs = 1.0e-3_r; snow.ns = 5.0e3_r; snow.t = 275.0_r;
   auto above = snow; above.t = 272.0_r; above.qs = 2.0e-3_r;
-  const auto ref = z.melting_level(10, [&](int k) { return k <= 5 ? snow : above; });
-  REQUIRE(ref.k0 == 6);
-  REQUIRE(z.dbz(snow, 4, ref) > z.dbz(snow, 4, {}) + 1);
+  const auto melts = reflectivity(z, snow, above, 4);
+  REQUIRE(melts[0] == 6);
+  REQUIRE(melts[2] > melts[1] + 1);
 }
 
 TEST_CASE("CAPE of dry columns", "[cape]") {

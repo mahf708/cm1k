@@ -27,6 +27,16 @@ How to use it: [STATE.md](../STATE.md), "Restart".
   fields and columns. The sub-grid turbulence stores nothing: its fields are
   recomputed from the state, which saves 11 3-d arrays.
 
+## Files in parts, and in the background (20 Dec)
+
+- `--restart-files N` splits a restart into N files (bands of rows), `restart_NNNNNNNN_part0000.nc` and so on. Any number of ranks can
+  read them: give `--restart-file` the name without `_partNNNN`. Every part holds the number of parts and an identifier of the
+  restart, so parts of different restarts cannot be mixed.
+- The first part is removed first and renamed last. Without it the others are not read, so a killed run leaves either a complete restart or none under that name.
+- `--background-io` copies what is to be written into the memory of the node and goes on. One thread per rank writes, for restarts and snapshots. If the
+  node has too little free memory for the copy, the model waits for the write as before. It needs an MPI with `MPI_THREAD_MULTIPLE`.
+- An error in the thread stops the run at the next output, and at the end at the latest.
+
 ## Same bits after a restart
 
 "Identical" means that the checksums of all arrays, the step, the time and the dry

@@ -127,10 +127,22 @@ Fortran names, no valid halo, kept in the restart file:
 | `glw gsw olr lwcf swcf` (2-d) | longwave down and net shortwave at the surface, outgoing longwave, effect of clouds |
 | `swddir swddni swddif`, `swdownc swddnic swddirc` (2-d) | direct, direct normal, diffuse; without clouds |
 
-Settings that CM1 does not have: `rad_full_sun = 1` (`cm1k_run --set rad_full_sun=1`, or the namelist group `&cm1k`, on which CM1 itself stops) corrects the sunlight that CM1 loses
-under a low model top ([report 07](reports/07_rrtmg.md)); `CM1K_RRTMG_DATA_DIR` is where
-`RRTMG_LW_DATA` and `RRTMG_SW_DATA` are, if not in the working directory; `CM1K_RRTMG_SCRATCH_GIB`
-limits the memory of a call.
+`CM1K_RRTMG_DATA_DIR` is where `RRTMG_LW_DATA` and `RRTMG_SW_DATA` are, if not in the working directory;
+`CM1K_RRTMG_SCRATCH_GIB` limits the memory of a call.
+
+## Settings that CM1 does not have
+
+Give them with `cm1k_run --set name=1` or in the namelist group `&cm1k`, on which CM1 itself stops. All are off by default.
+
+| Name | What it does |
+|---|---|
+| `rad_full_sun` | corrects the sunlight that CM1 loses under a low model top ([report 07](reports/07_rrtmg.md)) |
+| `rad_index_seeds` | random cloud samples from the column's number, not from its pressure (report 07) |
+| `fix_swddni` | direct normal sunlight stays finite at sunrise (output only) |
+| `fix_wdiff` | vertical diffusion of w with the vertical viscosity, if `tconfig = 2` ([report 04](reports/04_turbulence_surface.md)) |
+| `fix_free_slip` | no stress at a free-slip boundary (report 04) |
+| `fix_calm_znt` | with `set_ust = 1`, the roughness is at most the height of the lowest level (report 04) |
+| `budgets` | budgets of theta, vapour, wind, water and energy in the output ([report 06](reports/06_io.md)). Changes no results |
 
 ## Adding a component
 
@@ -242,7 +254,8 @@ Reading throws if a checksum fails, if the grid, precision, `ptype`, `testcase` 
 `cm1setup` differ, or if the file holds a field that the run does not use. Other
 options may change; `cm1k_run` prints a warning for each. The file is written as
 `<path>.tmp` and renamed when complete, so a killed run leaves no half file under
-the final name. Two restart files hold the same state if the `checksum` attributes
+the final name. `--restart-files N` splits it into N files, `--background-io` writes while the
+model runs on ([report 05](reports/05_restart.md)). Two restart files hold the same state if the `checksum` attributes
 in `ncmpidump -h` are equal.
 
 `Model::write_dump` and `load_dump` are for comparisons with the Fortran: one
