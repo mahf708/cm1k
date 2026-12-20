@@ -161,6 +161,31 @@ TEST_CASE("Restart continues with the same bits on any decomposition", "[restart
   if (d.myid == 0) { std::remove(many.c_str()); std::remove(single.c_str()); }
 }
 
+TEST_CASE("A restart in several files replaces an older one in one file", "[restart]") {
+  const Namelist nl = bomex(18, 17, 60);
+  const Config c = Config::from_namelist(nl);
+  const Decomp rows = testing::rows_of(testing::decomp(c.nx, c.ny));
+  if (rows.nodey < 2) return;                      // one rank writes one file
+  const std::string path = file_name("replace", rows);
+  Model m(c, rows);
+  add_processes(m);
+  initialize_case(m, InitConfig::from_namelist(nl, c));
+  for (const int files : {1, 2, 1}) {
+    m.step();
+    RestartOptions o;
+    o.files = files;
+    m.write_restart(path, o);
+    barrier();
+    Model again(c, rows);
+    add_processes(again);
+    again.load_restart(path);
+    REQUIRE(again.nstep() == m.nstep());
+    REQUIRE(again.restart_checksums() == m.restart_checksums());
+  }
+  barrier();
+  if (rows.myid == 0) for (const auto& f : {path, restart_part(path, 0), restart_part(path, 1)}) std::remove(f.c_str());
+}
+
 TEST_CASE("A restart in several files, and in the background", "[restart]") {
   const Namelist nl = bomex(18, 17, 60);
   const Config c = Config::from_namelist(nl);

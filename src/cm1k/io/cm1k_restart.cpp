@@ -562,7 +562,9 @@ RestartStats Model::write_restart(const std::string& path, const RestartOptions&
     };
     if (split) {
       int err = 0;
-      if (rank == 0 && band->index == 0 && std::remove(mine.c_str()) && errno != ENOENT) err = errno;
+      // a restart in one file at this path too, because reading looks for that first
+      for (const std::string& old : {mine, path})
+        if (rank == 0 && band->index == 0 && std::remove(old.c_str()) && errno != ENOENT) err = errno;
       on_all(err, "replace " + restart_part(path, 0));
     }
     for (const bool first : {false, true}) {

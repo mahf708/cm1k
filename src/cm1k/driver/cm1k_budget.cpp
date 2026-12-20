@@ -47,6 +47,7 @@ void Budget::pack() {
 void Budget::unpack() {
   if (!m_unpack) return;
   m_unpack = false;
+  if (!(m_interval > 0)) return;                 // also after a state dump, which does not hold the interval and the totals
   const auto a = m_part[0].to_host(), b = m_part[1].to_host(), c = m_part[2].to_host();
   for (std::size_t i = 0; i < m_mean.size(); ++i) m_mean[i] = (double(c(int(i) + 1)) + double(b(int(i) + 1))) + double(a(int(i) + 1));
 }
@@ -92,7 +93,7 @@ void Budget::sum_levels(Model& m, bool of_tendencies, std::vector<double>& out) 
   } else {
     // a change of theta and qv at constant density changes the temperature
     // through the Exner function too: pi = (rho theta (rd + rv qv)/p00)**(rd/cv)
-    const auto tt = m.ten().thten1, ut = m.ten().uten1, vt = m.ten().vten1;
+    const auto tt = m.ten().thten1, ut = m.ten().uten1, vt = m.ten().vten1, wt = m.ten().wten1;
     const auto qten = m.ten().qten;
     r = local_level_sums<NQuantity>(m.decomp(), 1, nk, KOKKOS_LAMBDA(int i, int j, int k, double* t) {
       double ql = 0, qi = 0, dql = 0, dqi = 0;
@@ -102,9 +103,12 @@ void Budget::sum_levels(Model& m, bool of_tendencies, std::vector<double>& out) 
       const double theta = double(th0(k))+double(th(i, j, k)), T = theta*(double(pi0(k))+double(pp(i, j, k))), dth = tt(i, j, k);
       const double dT = T*(dth/theta+rddcv*(dth/theta+rv*dq/(rd+rv*q)));
       const double du = 0.5*(double(u(i, j, k))*ut(i, j, k)+double(u(i + 1, j, k))*ut(i + 1, j, k)), dv = 0.5*(double(v(i, j, k))*vt(i, j, k)+double(v(i, j + 1, k))*vt(i, j + 1, k));
+      const double dw = 0.5*(double(w(i, j, k))*wt(i, j, k)+double(w(i, j, k + 1))*wt(i, j, k + 1));
+      auto sq = [](double x) { return x*x; };
+      const double ek = 0.25*(sq(u(i, j, k))+sq(u(i + 1, j, k))+sq(v(i, j, k))+sq(v(i, j + 1, k))+sq(w(i, j, k))+sq(w(i, j, k + 1)));
       t[Theta] += dth; t[Qv] += dq; t[U] += ut(i, j, k); t[V] += vt(i, j, k);
       t[Water] += mass*dqt;
-      t[Energy] += mass*((1.0+q+ql+qi)*(du+dv)+dqt*grav*double(zh(k))+(cv+cvv*q+cpl*ql+cpi*qi)*dT+cvv*T*dq+dql*(cpl*T-lv1)+dqi*(cpi*T-ls1));
+      t[Energy] += mass*((1.0+q+ql+qi)*(du+dv+dw)+dqt*(ek+grav*double(zh(k)))+(cv+cvv*q+cpl*ql+cpi*qi)*dT+cvv*T*dq+dql*(cpl*T-lv1)+dqi*(cpi*T-ls1));
     });
   }
   out.resize(std::size_t(nk)*NQuantity);
@@ -185,13 +189,10 @@ std::vector<Series> Budget::profiles(const Model& m, bool keep) {
     const bool wind = x.q == U || x.q == V;
     for (int t = 0; t < NTerm; ++t) {
       std::vector<double> v;
-      bool zero = true;
       for (int k = 0; k < m_nk; ++k) {
         v.push_back(m_interval > 0 ? mean(Term(t), k, x.q)/m_interval : double(missing_value));
         if (m_interval > 0) sum[std::size_t(k)] += v.back();
-        zero = zero && (m_interval > 0 ? v.back() == 0.0 : true);
       }
-      if (t == Other && zero) continue;            // a process that is not cm1k's own
       const std::string text = t == Damp && wind && forced ? "Rayleigh damping and geostrophic forcing" : kTermText[t];
       out.push_back({x.prefix + std::string(kTerm[t]), std::string(x.what) + " budget, mean since the last output: " + text, x.units, Series::AtS, std::move(v), ""});
     }
@@ -210,7 +211,6 @@ std::vector<Series> Budget::totals(const Model&) const {
     for (int t = 0; t < NTerm; ++t) {
       const double v = m_total[std::size_t(t)][std::size_t(q)];
       sum += v;
-      if (t == Other && v == 0.0) continue;
       add(kTerm[t], std::string("domain-mean ") + x[q].what + " brought since the start by " + kTermText[t], v);
     }
     add("tot", std::string("domain-mean ") + x[q].what + ": change since the start", sum);

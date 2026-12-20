@@ -280,8 +280,10 @@ void Sgs::stresses(Model& m) {
   const auto& w = m.dyn().scratch();
   const auto exy = w.w3, exz = w.w4, eyz = w.w5, ediv = w.w1, ezz = w.w2;
 
+  const bool wdiff = m.config().fix_wdiff;
   Kokkos::parallel_for("sgs_tau_diag", box3(0, ni + 1, 0, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
     const Real tem = f.kmh(i, j, k)+f.kmh(i, j, k + 1);       // 2 * 0.5
+    const Real temv = wdiff ? f.kmv(i, j, k)+f.kmv(i, j, k + 1) : tem;
     const Real r = rho(i, j, k);
     Real e11 = 0.0_r, e22 = 0.0_r;
     const bool in_i = i >= 1 && i <= ni, in_j = j >= 1 && j <= nj;
@@ -297,7 +299,7 @@ void Sgs::stresses(Model& m) {
     }
     if (in_i && in_j) {
       const Real dw = wa(i, j, k + 1)-wa(i, j, k);
-      f.t33(i, j, k) = r*dw*(rdz*mh(k))*tem;
+      f.t33(i, j, k) = r*dw*(rdz*mh(k))*temv;
       ediv(i, j, k) = e11+e22;
       ezz(i, j, k) = dw*rdz*mh(k)*f.t33(i, j, k);
     }

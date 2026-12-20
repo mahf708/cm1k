@@ -289,7 +289,7 @@ NcBand NcBand::make(const Decomp& d, int files) {
                              std::to_string(d.nodey) + " rows of ranks");
   NcBand b;
   b.count = files;
-  auto band_of = [&](int myj) { return (myj - 1) * files / d.nodey; };   // myj = 1..nodey
+  auto band_of = [&](int myj) { return int(std::int64_t(myj - 1) * files / d.nodey); };   // myj = 1..nodey
   b.index = band_of(d.myj);
   b.last = b.index == files - 1;
   // rows of ranks in this file, and their points (the split of Decomp::layout)

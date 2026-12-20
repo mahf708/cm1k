@@ -125,13 +125,19 @@ Output::Output(Model& m, const Namelist& nl, const std::string& dir, const Outpu
   if (!NcFile::available()) throw std::runtime_error("cm1k: netCDF output needs a build with PnetCDF");
   m_tapfrq = m.config().tapfrq;
   m_start = m.mtime();
+#ifdef CM1K_HAVE_MPI
+  if (m_o.queue) MPI_Comm_dup(MPI_COMM_SELF, &m_self_io);
+#endif
   choose_variables();
 }
 
 Output::~Output() {
   if (std::uncaught_exceptions() > 0) return;      // freeing is collective
 #ifdef CM1K_HAVE_MPI
-  if (m_o.queue) m_o.queue->wait();                // its jobs use this object
+  if (m_o.queue) {                                 // its jobs use this object
+    try { m_o.queue->wait(); } catch (const std::exception& e) { std::fprintf(stderr, "cm1k: output in the background failed: %s\n", e.what()); return; }
+  }
+  if (m_self_io != MPI_COMM_NULL) MPI_Comm_free(&m_self_io);
   if (m_band_io != MPI_COMM_NULL) MPI_Comm_free(&m_band_io);
 #endif
   m_band.free();
@@ -527,6 +533,9 @@ void Output::append(const std::string& file, const SeriesList& s) {
 void Output::append_record(const std::string& file, const SeriesList& s, bool first, double now, int nstep, double dt, const Real* zh_m, const Real* zf_m) const {
   const std::string path = m_dir + "/" + file;
   const int nk = m_m.config().nz;
+#ifdef CM1K_HAVE_MPI
+  const MPI_Comm self = m_self_io != MPI_COMM_NULL ? m_self_io : MPI_COMM_SELF;      // the writer thread has its own
+#endif
   const bool profiles = std::any_of(s.begin(), s.end(), [](const Series& v) { return v.kind != Series::Scalar; });
   auto count = [&](const Series& v) { return v.kind == Series::Scalar ? 1 : v.kind == Series::AtS ? nk : nk + 1; };
   for (const auto& v : s)
@@ -544,7 +553,7 @@ void Output::append_record(const std::string& file, const SeriesList& s, bool fi
     }
   };
   if (!first) {
-    NcFile f = NcFile::open(MPI_COMM_SELF, path, true);
+    NcFile f = NcFile::open(self, path, true);
     put_series(f, int(f.dim_len("time")));
     f.close();
     return;
@@ -552,7 +561,7 @@ void Output::append_record(const std::string& file, const SeriesList& s, bool fi
 
   const std::string tmp = path + ".new";
   {
-    NcFile f = NcFile::create(MPI_COMM_SELF, tmp, NcFile::Format::Classic);
+    NcFile f = NcFile::create(self, tmp, NcFile::Format::Classic);
     const int xh = f.def_dim("xh", 1), yh = f.def_dim("yh", 1), zh = f.def_dim("zh", profiles ? nk : 1);
     const int zf = profiles ? f.def_dim("zf", nk + 1) : -1, time = f.def_dim("time", NcFile::unlimited);
     auto coord = [&](const char* n, int dim, const char* long_name, const char* units, const char* axis, NcType t = NcType::Float) {
@@ -587,7 +596,7 @@ void Output::append_record(const std::string& file, const SeriesList& s, bool fi
 
     int record = 0;
     if (nstep > 0 && std::filesystem::exists(path)) {
-      NcFile old = NcFile::open(MPI_COMM_SELF, path);
+      NcFile old = NcFile::open(self, path);
       std::vector<double> t(size_t(old.dim_len("time")));
       old.get(old.var("time"), {0}, {std::int64_t(t.size())}, t.data());
       const double tol = 0.1 * dt;

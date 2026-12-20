@@ -18,6 +18,7 @@
 #include "io/cm1k_background.hpp"
 #include "io/cm1k_ncfile.hpp"
 
+#include <atomic>
 #include <functional>
 #include <string>
 #include <vector>
@@ -87,6 +88,7 @@ private:
 #ifdef CM1K_HAVE_MPI
   void append_record(const std::string& file, const SeriesList& s, bool first, double now, int nstep, double dt, const Real* zh, const Real* zf) const;
   MPI_Comm m_band_io = MPI_COMM_NULL;   // of the band, for the jobs in the background
+  MPI_Comm m_self_io = MPI_COMM_NULL;          // of the first rank alone, for the jobs
 #endif
   Model& m_m;
   const Namelist m_nl;
@@ -98,7 +100,8 @@ private:
   std::vector<std::string> m_missing;
   std::vector<std::string> m_started;   // statistics files this run has opened
   double m_start = 0;                   // model time when this object was made: a restart continues from here
-  double m_tapfrq = 0, m_seconds = 0, m_bytes = 0;
+  double m_tapfrq = 0, m_seconds = 0;
+  std::atomic<double> m_bytes{0};       // on_snapshot may read it in the writer thread
 };
 
 } // namespace cm1k
