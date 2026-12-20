@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <set>
 #include <stdexcept>
 
 namespace cm1k {
@@ -48,6 +49,7 @@ void Model::register_fields() {
                         m_g.v0, m_g.tauh, m_g.taus, m_g.tauf, m_f.wprof, m_f.ufrc, m_f.vfrc, m_f.thfrc, m_f.qvfrc,
                         m_f.ug, m_f.vg})
     r.add(a.label(), a);
+  m_core = r.names();
 }
 
 std::string Model::dump_dir(const std::string& root, int nstep, const std::string& stage) const {
@@ -173,11 +175,20 @@ void Model::write_dump(const std::string& root) const {
   for (const auto& q : m_c.qname) w.write<3>("qa_" + q, m_fields.f3.at("qa_" + q).a);
   if (m_c.use_tke()) w.write<3>("tkea", m_s.tkea);
   if (m_c.ptype >= 1) for (const char* n : {"qpten", "qtten", "qvten", "qcten"}) w.write<3>(n, m_fields.f3.at(n).a);
-  for (const auto& p : m_proc) p->write_restart(w);
+  for (const auto& p : m_proc) {
+    RestartFields r;
+    p->restart_fields(r);
+    if (!r.scalars().empty()) throw std::runtime_error("cm1k: dumps cannot hold the scalars of process '" + p->name() + "'; use write_restart()");
+    for (const auto& x : r.carried()) {
+      if (m_fields.f2.count(x.name)) w.write<3>(x.name, as_level(m_fields.f2.at(x.name)));   // as read_field expects
+      else if (m_fields.f3.count(x.name)) w.write<3>(x.name, m_fields.f3.at(x.name).a);   // columns: above
+    }
+  }
   w.close();
 }
 
 void Model::start(int nstep, double mtime, double mass1) {
+  if (nstep == 0) m_restart.reset();   // a cold start after load_dump
   m_g.set_extrapolation_weights();
   // Grid and Forcing hold views, so the dynamics sees the new columns, but the
   // extrapolation weights are plain values: rebuild it (freeing the old one
@@ -189,12 +200,31 @@ void Model::start(int nstep, double mtime, double mass1) {
   m_nstep = nstep;
   m_mtime = mtime;
   m_started = true;
-  for (auto& p : m_proc) p->initialize(*this);
+  m_from_restart = false;
+  for (std::size_t n = 0; n < m_proc.size(); ++n) initialize_process(n);
+}
+
+void Model::initialize_process(std::size_t n) {
+  const auto before = m_fields.names();
+  m_proc[n]->initialize(*this);
+  for (const auto& name : m_fields.names()) if (!before.count(name)) m_owned[n].push_back(name);
+  if (m_reader) restore_process(*m_proc[n], m_owned[n]);
+  else if (restoring()) {      // cm1k's own dump, halos included
+    RestartFields r;
+    m_proc[n]->restart_fields(r);
+    for (const auto& x : r.carried()) {
+      if (m_fields.f1.count(x.name)) load_column(*m_restart, x.name, m_fields.f1.at(x.name));
+      else if (m_fields.f2.count(x.name)) read_field(*m_restart, x.name, as_level(m_fields.f2.at(x.name)), Stagger::C);
+      else read_field(*m_restart, x.name, m_fields.f3.at(x.name).a, m_fields.f3.at(x.name).stag);
+    }
+  }
 }
 
 void Model::add(std::unique_ptr<Process> p) {
-  if (m_started) p->initialize(*this);
+  if (m_from_restart) throw std::runtime_error("cm1k: add process '" + p->name() + "' before load_restart()");
   m_proc.push_back(std::move(p));
+  m_owned.emplace_back();
+  if (m_started) initialize_process(m_proc.size() - 1);
   m_complete = false;
 }
 

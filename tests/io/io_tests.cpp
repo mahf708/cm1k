@@ -14,7 +14,14 @@ using namespace cm1k;
 namespace {
 KOKKOS_INLINE_FUNCTION Real tag(int ig, int jg, int k) { return Real(ig + 100 * (jg + 100 * k)); }
 // single and double precision tests may run side by side in one directory
-std::string file(const std::string& name) { return "io_tests_" + std::to_string(sizeof(Real)) + "_" + name + ".nc"; }
+// the runs on 1, 3 and 4 ranks may share a directory
+std::string file(const std::string& name) {
+  int np = 1;
+#ifdef CM1K_HAVE_MPI
+  MPI_Comm_size(MPI_COMM_WORLD, &np);
+#endif
+  return "io_tests_" + std::to_string(sizeof(Real)) + "_np" + std::to_string(np) + "_" + name + ".nc";
+}
 void remove_file(const Decomp& d, const std::string& p) {
 #ifdef CM1K_HAVE_MPI
   MPI_Barrier(d.comm);
@@ -294,6 +301,7 @@ TEST_CASE("CM1 output files: contents, parts, continuation after a restart", "[i
   REQUIRE(!late.at_output_time());
   REQUIRE(late.write_snapshot(false) == "cm1out_step_00000007.nc");
   REQUIRE(read(snap, "time") == std::vector<double>{6.0});
+  MPI_Barrier(d.comm);   // the other ranks may still be reading
   if (d.myid == 0) std::filesystem::remove_all(dir);
   MPI_Barrier(d.comm);
 }

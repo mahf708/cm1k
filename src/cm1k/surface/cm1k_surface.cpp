@@ -56,6 +56,7 @@ void Surface::initialize(Model& m) {
       m_stage_halo = HaloExchange("surface_move", m.decomp(), {HaloField{m_stage, Stagger::C, 3, kFaces, 1, 3}});
     }
   }
+  if (m.restoring()) return;   // the model fills the fields (restart_fields)
   if (m.nstep() == 0) {
     // cm1.F and init_surface.F; LANDUSE.TBL gives 0.01 cm for water
     m_f.for_each([](const char*, const FArray2& a) { a.fill(0.0_r); });
@@ -67,7 +68,7 @@ void Surface::initialize(Model& m) {
   } else {
     // The scheme depends on its own previous values. The Fortran's state dumps
     // are taken before the step's call of sfc_and_turb, so diagnose() must still
-    // run; cm1k's own dumps are taken after it.
+    // run.
     const DumpReader* r = m.restart_dump();
     if (!r) throw std::runtime_error("cm1k: the surface layer cannot start at step > 0 without a dump");
     std::string missing;
@@ -79,13 +80,15 @@ void Surface::initialize(Model& m) {
       if (o.sfcmodel == 3 && std::string(n) == "mol") missing += " mol";
     });
     if (!missing.empty()) throw std::runtime_error("cm1k: the dump lacks surface fields needed to restart:" + missing);
-    if (r->after_diagnose()) m_halo.exchange();
-    else diagnose(m);
+    diagnose(m);
   }
 }
 
-void Surface::write_restart(DumpWriter& w) const {
-  m_f.for_each([&](const char* n, const FArray2& a) { w.write<3>(n, as_level(a)); });
+void Surface::restart_fields(RestartFields& r) {
+  m_f.for_each([&](const std::string& n, const FArray2&) {
+    const bool halo = n == "ust" || n == "znt" || n == "u1" || n == "v1" || n == "s1";
+    r.carry(n, halo ? unsigned(kAll) : 0u);
+  });
 }
 
 void Surface::adjust(Model& m) {

@@ -5,8 +5,8 @@
 
 namespace cm1k {
 
-class DumpWriter;
 class Model;
+class RestartFields;
 
 // A component that plugs into the time step (sub-grid turbulence, surface
 // fluxes, microphysics, radiation, forcing, diagnostics). The model calls the
@@ -27,9 +27,14 @@ class Model;
 // exchange reconciles them: compute uten1 and vten1 there on both ranks, from
 // the same inputs, so that the two copies stay identical.
 //
-// initialize runs once after the state has been set, before the first step. If
-// model.restart_dump() is not null the run continues from that dump: read back
-// there what write_restart has written, so that a restart gives the same bits.
+// initialize runs once after the state has been set, before the first step.
+//
+// restart_fields declares what the process keeps from step to step (see
+// io/cm1k_restart.hpp). On a restart the model calls initialize, which must
+// allocate and register the fields, and then fills those declared as carried.
+// Model::restoring() is true meanwhile: do not advance or reset them there.
+// Processes are restored one after the other, so initialize may recompute
+// derived fields from the state and from processes that were added before.
 class Process {
 public:
   virtual ~Process() = default;
@@ -40,7 +45,7 @@ public:
   virtual void add_tendencies(Model&) {}
   virtual void adjust(Model&) {}
   virtual void diagnose(Model&) {}
-  virtual void write_restart(DumpWriter&) const {}
+  virtual void restart_fields(RestartFields&) {}
 };
 
 } // namespace cm1k

@@ -42,6 +42,7 @@ public:
   void initialize(Model& m) override;
   void add_tendencies(Model& m) override;
   void diagnose(Model& m) override;
+  void restart_fields(RestartFields& r) override;
 
   const SgsFields& fields() const { return m_f; }
 

@@ -169,6 +169,13 @@ void Sgs::initialize(Model& m) {
   diagnose(m);          // also after a restart: everything here follows from the state
 }
 
+// All of it follows from the state and the surface fields: initialize() ends
+// with diagnose(), so nothing is stored (11 three-dimensional fields).
+void Sgs::restart_fields(RestartFields& r) {
+  for (const char* n : {"kmh", "kmv", "khh", "khv", "t11", "t12", "t13", "t22", "t23", "t33", "tkesrc"}) r.derived(n);
+  if (m_keep) for (const char* n : {"nm", "lenscl", "dissten", "epst"}) r.derived(n);
+}
+
 void Sgs::diagnose(Model& m) {
   viscosity(m);
   m_halo.exchange();

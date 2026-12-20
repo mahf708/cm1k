@@ -8,6 +8,8 @@
 //     --dump             write the full state every tapfrq seconds and at the
 //                        end (DIR/dump, cm1dump format, one tree per rank)
 //     --restart DIR N    start from step N of such a dump instead of t = 0
+//     --restart-file F   continue from restart file F, on any number of ranks
+//     --io-hint K=V      MPI-IO or PnetCDF hint for restart files (repeatable)
 //     --checksum         print the state checksum with every statistics line
 //     --files N          split every snapshot into N files (bands of rows)
 //     --stripes N        Lustre stripe count of the snapshot files
@@ -22,6 +24,8 @@
 //   DIR/cm1out_diag.nc          every diagfrq s: CM1's profiles
 //   DIR/cm1out_NNNNNN.nc        every tapfrq s: CM1's 2-d and 3-d fields
 //   DIR/profiles_NNNNNN.txt     every diagfrq s, without netCDF: means and variances
+//   DIR/restart_NNNNNNNN.nc     every rstfrq s and at the end if rstfrq > 0
+//                               (needs a build with CM1K_ENABLE_PNETCDF)
 //   DIR/dump/...                with --dump
 // The text files start with a header line that names the columns.
 
@@ -93,7 +97,8 @@ void check_courant(const Model& m, double c) {
 }
 
 int run(int argc, char** argv) {
-  std::string nml, out = "output", restart;
+  std::string nml, out = "output", restart, restart_file;
+  IoHints hints;
   std::vector<std::pair<std::string, std::string>> sets;
   int last_step = -1, restart_step = 0;
   bool dump = false, sums = false, netcdf = NcFile::available(), write_now = false;
@@ -113,6 +118,13 @@ int run(int argc, char** argv) {
     else if (a == "--write-now") write_now = true;
     else if (a == "--no-netcdf") netcdf = false;
     else if (a == "--restart") { restart = next(); restart_step = std::stoi(next()); }
+    else if (a == "--restart-file") restart_file = next();
+    else if (a == "--io-hint") {
+      const std::string kv = next();
+      const auto eq = kv.find('=');
+      if (eq == std::string::npos) throw std::runtime_error("cm1k_run: --io-hint needs name=value");
+      hints[kv.substr(0, eq)] = kv.substr(eq + 1);
+    }
     else if (a == "--set") {
       const std::string kv = next();
       const auto eq = kv.find('=');
@@ -121,7 +133,10 @@ int run(int argc, char** argv) {
     } else if (a.rfind("--", 0) == 0 || !nml.empty()) throw std::runtime_error("cm1k_run: unknown argument " + a);
     else nml = a;
   }
-  if (nml.empty()) throw std::runtime_error("usage: cm1k_run <namelist.input> [--out DIR] [--set name=value] [--steps N] [--dump] [--restart DIR N] [--checksum] [--files N] [--stripes N] [--write-now] [--no-netcdf]");
+  if (nml.empty()) throw std::runtime_error("usage: cm1k_run <namelist.input> [--out DIR] [--set name=value] [--steps N] [--dump] [--restart DIR N | --restart-file F] [--io-hint K=V] [--checksum] [--files N] [--stripes N] [--write-now] [--no-netcdf]");
+
+  if (!restart.empty() && !restart_file.empty()) throw std::runtime_error("cm1k_run: --restart and --restart-file exclude each other");
+  const bool cold = restart.empty() && restart_file.empty();
 
   Namelist nl = Namelist::from_file(nml);
   for (const auto& [k, v] : sets) {
@@ -146,7 +161,13 @@ int run(int argc, char** argv) {
   // the terms of the sub-grid scheme stay in memory only if the namelist wants them
   m.add_default_processes(netcdf && (nl.geti("output_nm", 0) > 0 || nl.geti("output_def", 0) > 0 || nl.geti("output_dissten", 0) > 0));
   m.require_complete();   // before the work of building a state that cannot be run
-  if (restart.empty()) initialize_case(m, InitConfig::from_namelist(nl, cfg));
+  auto report = [&](const char* what, const std::string& path, const RestartStats& s) {
+    if (root) std::printf("%s %s: %.3f GB in %.2f s (%.2f GB/s), %.2f s in copies and the I/O library (%.2f GB/s)\n", what, path.c_str(), s.bytes*1e-9, s.seconds,
+                          s.bytes*1e-9/s.seconds, s.io_seconds, s.bytes*1e-9/s.io_seconds);
+    if (root) for (const auto& x : s.changed) std::printf("cm1k_run: WARNING: changed since the restart file was written: %s\n", x.c_str());
+  };
+  if (cold) initialize_case(m, InitConfig::from_namelist(nl, cfg));
+  else if (!restart_file.empty()) report("read", restart_file, m.load_restart(restart_file, hints));
   else m.load_dump(restart, restart_step);
   Kokkos::fence();
   if (root) std::printf("initial state in %.2f s; dry mass %.17g kg/m2 x points; %d acoustic steps\n", clock.seconds(), m.dyn().mass1(), m.nsound());
@@ -154,6 +175,13 @@ int run(int argc, char** argv) {
   const double dt = m.dt(), run_time = nl.getr("run_time", -999.0_r);
   const double timax = run_time > 0 ? m.mtime() + run_time : double(nl.getr("timax"));
   Clock stat(nl.getr("statfrq", 0.0_r), m.mtime(), dt), diag(nl.getr("diagfrq", 0.0_r), m.mtime(), dt), tape(nl.getr("tapfrq", 0.0_r), m.mtime(), dt);
+  double rstfrq = nl.getr("rstfrq", 0.0_r);
+  if (rstfrq > 0 && !restart_files_available()) {
+    if (root) std::printf("cm1k_run: WARNING: rstfrq = %g, but this build cannot write restart files (CM1K_ENABLE_PNETCDF)\n", rstfrq);
+    rstfrq = 0;
+  }
+  if (rstfrq > 0) m.restart_checksums();   // an incomplete Process::restart_fields stops the run now, not after hours
+  Clock rst(rstfrq, m.mtime(), dt);
 
   std::unique_ptr<Output> nc;
   if (netcdf) {
@@ -180,7 +208,7 @@ int run(int argc, char** argv) {
   };
   auto profiles = [&] { timed(cost_prof, [&] { if (nc) nc->write_profiles(); else write_profiles(m, out); }); };
 
-  if (root && (restart.empty() || !std::filesystem::exists(out + "/stats.txt"))) {
+  if (root && (cold || !std::filesystem::exists(out + "/stats.txt"))) {
     File f(out + "/stats.txt", "w");
     std::fprintf(f.f, "# step time umax umin vmax vmin wmax wmin thpmax thpmin ppimax ppimin qvmax qvmin cflmax dry_mass_error\n");
   }
@@ -223,13 +251,21 @@ int run(int argc, char** argv) {
     check_courant(m, s.cflmax);
   };
 
+  int last_restart = m.nstep();
+  auto write_restart = [&] {
+    char name[64];
+    std::snprintf(name, sizeof name, "/restart_%08d.nc", m.nstep());
+    const auto s = m.write_restart(out + name, hints);
+    report("wrote", out + name, s);
+    last_restart = m.nstep();
+  };
   int last_dump = restart.empty() ? -1 : restart_step;
   auto write_dump = [&] { m.write_dump(out + "/dump"); last_dump = m.nstep(); };
-  if (restart.empty() || write_now) {
+  if (cold || write_now) {
     statistics();
     if (nl.getr("diagfrq", 0.0_r) > 0) profiles();
     if (nc && nl.getr("tapfrq", 0.0_r) > 0) snapshot(nc->at_output_time());
-    if (dump && restart.empty()) write_dump();
+    if (dump && cold) write_dump();
   }
   bool fresh = true;   // statistics for this step written
   while (last_step >= 0 ? m.nstep() < last_step : m.mtime() < timax) {
@@ -240,15 +276,17 @@ int run(int argc, char** argv) {
     step_seconds += t.seconds();
     ++steps;
     fresh = false;
-    const bool do_tape = tape.due(m.mtime()), do_dump = dump && do_tape;
+    const bool do_tape = tape.due(m.mtime()), do_dump = dump && do_tape, do_restart = rst.due(m.mtime());
     if (stat.due(m.mtime())) { statistics(); fresh = true; }
-    else if (do_tape || m.nstep() % 10 == 0) check_courant(m, m.dyn().courant(m.dt()));
+    else if (do_tape || do_restart || m.nstep() % 10 == 0) check_courant(m, m.dyn().courant(m.dt()));
     if (diag.due(m.mtime())) profiles();
     if (do_tape && nc) snapshot(true);
     if (do_dump) write_dump();
+    if (do_restart) write_restart();
   }
   if (!fresh) statistics();
   if (dump && last_dump != m.nstep()) write_dump();
+  if (rstfrq > 0 && last_restart != m.nstep()) write_restart();
   if (root && nc)
     std::printf("netCDF output: statistics %d x %.3f s, profiles %d x %.3f s, snapshots %d x %.3f s\n", cost_stat.n, cost_stat.seconds / std::max(cost_stat.n, 1),
                 cost_prof.n, cost_prof.seconds / std::max(cost_prof.n, 1), cost_snap.n, cost_snap.seconds / std::max(cost_snap.n, 1));

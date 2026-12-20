@@ -118,7 +118,7 @@ once for the first kind and not for the second.
    `"radiation"`; `Model` refuses to step if the namelist asks for a role that
    nobody fills.
 2. Allocate own fields in `initialize(Model&)` and register those that are
-   output, restarted or tested: `model.fields().add("kmh", kmh, Stagger::W)`.
+   output, restarted or tested, and declare them in `restart_fields` ("Restart" below): `model.fields().add("kmh", kmh, Stagger::W)`.
    2-d (surface) fields are `FArray2`. Use the Fortran name; a name can be
    registered once.
 3. Read options in `Config::from_namelist` (or an own struct built from the
@@ -158,19 +158,52 @@ floating-point numbers do, and must not feed back on the solution.
 - FMA contraction is off on the host and the device (`CM1K_DEVICE_FMA` turns it
   on). Measured on an A100: it would make the dynamics less than 1% faster.
 
-## Initial state, driver and restart
+## Initial state and driver
 
 `initialize_case(model, InitConfig::from_namelist(nl, cfg))` (`src/cm1k/init/`)
 fills the grid, base state, forcing and all "a" arrays, including the initial
 `tkea`, then calls `Model::start`. `src/app/cm1k_run.cpp` is the time loop: a new
 `Process` goes into `Model::add_default_processes` and needs no change there.
 
-`Model::write_dump` and `load_dump` save and restore the dynamics, TKE and
-the microphysics tendencies. A process with its own memory writes it in
-`write_restart` and reads it back in `initialize` from `model.restart_dump()`
-(null for a cold start). The surface layer does; **accumulated rain is not in the
-dump yet**. A dump from several ranks can only be
-read on the same decomposition.
+## Restart
+
+`Model::write_restart(path)` and `load_restart(path)` (`src/cm1k/io/cm1k_restart.hpp`)
+write and read one CDF-5 netCDF file. It holds the owned points of everything that
+a step hands to the next, at working precision. A run continues with the same bits
+on any number of ranks, on CPU or GPU. `cm1k_run` writes
+`DIR/restart_NNNNNNNN.nc` every `rstfrq` seconds and at the end, and
+`--restart-file F` continues from one.
+
+A process declares what it keeps in `restart_fields(RestartFields& r)`:
+
+```cpp
+void Rain::restart_fields(RestartFields& r) {
+  r.carry("rain");                    // in the file; without a halo
+  r.carry("ust", kAll);               // the one-layer halo is exchanged after reading
+  r.derived("kmh");                   // recomputed in initialize() or before its next use
+  r.scalar("next_call", &m_next);     // a double, the same on all ranks
+}
+```
+
+- Every field that the process registers (1-d, 2-d or 3-d) must be named once.
+  Otherwise `write_restart` throws, and `cm1k_run` stops at the start if `rstfrq > 0`.
+  Memory that is not registered is not checked: register it.
+- Register all fields in `initialize`, under the same conditions on all ranks.
+- On a restart the model calls `initialize` first and then fills the carried fields.
+  `model.restoring()` is true meanwhile; do not reset or advance them there.
+- Processes are restored in the order they were added, so `initialize` may compute
+  derived fields from the state and from earlier processes.
+
+Reading throws if a checksum fails, if the grid, precision, `ptype`, `testcase` or
+`cm1setup` differ, or if the file holds a field that the run does not use. Other
+options may change; `cm1k_run` prints a warning for each. The file is written as
+`<path>.tmp` and renamed when complete, so a killed run leaves no half file under
+the final name. Two restart files hold the same state if the `checksum` attributes
+in `ncmpidump -h` are equal.
+
+`Model::write_dump` and `load_dump` are for comparisons with the Fortran: one
+directory per rank, readable only on the same decomposition (or from one rank).
+They use the same declarations, but cannot hold scalars.
 
 ## Testing against the Fortran
 

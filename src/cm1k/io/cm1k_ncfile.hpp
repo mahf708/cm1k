@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,9 @@ template <> inline NcType nctype_of<double>() { return NcType::Double; }
 template <> inline NcType nctype_of<int>() { return NcType::Int; }
 template <> inline NcType nctype_of<std::int64_t>() { return NcType::Int64; }
 
+// Name and value pairs for MPI-IO and PnetCDF, e.g. {"striping_factor", "64"}.
+using IoHints = std::map<std::string, std::string>;
+
 class NcFile {
 public:
   enum class Format {
@@ -30,16 +34,17 @@ public:
     Large      // CDF-5: no such limit; needs netCDF 4.4 (2016) or later
   };
 #ifdef CM1K_HAVE_MPI
-  // stripes: Lustre stripe count of the new file; 0 keeps the directory's
-  static NcFile create(MPI_Comm comm, const std::string& path, Format f, int stripes = 0);
-  static NcFile open(MPI_Comm comm, const std::string& path, bool write = false);
+  // stripes: Lustre stripe count of the new file; 0 keeps the directory's.
+  // hints are added to the defaults and replace those of the same name.
+  static NcFile create(MPI_Comm comm, const std::string& path, Format f, int stripes = 0, const IoHints& hints = {});
+  static NcFile open(MPI_Comm comm, const std::string& path, bool write = false, const IoHints& hints = {});
 #endif
   static bool available();   // built with PnetCDF
 
   NcFile(NcFile&& o) noexcept;
   NcFile& operator=(NcFile&&) = delete;
   NcFile(const NcFile&) = delete;
-// Closes, reporting an error only on stderr: call close() where it matters.
+  // Closes, reporting an error only on stderr: call close() where it matters.
   // While an exception unwinds the file stays open: closing is collective and
   // would hang if the other ranks did not fail.
   ~NcFile();
@@ -59,6 +64,7 @@ public:
   void enddef();
 
   // inquiries
+  std::vector<std::string> var_names() const;
   bool has_var(const std::string& name) const;
   bool has_att(int var, const std::string& name) const;
   int var(const std::string& name) const;

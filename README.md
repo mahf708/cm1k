@@ -90,8 +90,10 @@ N=/pscratch/sd/m/mahf708/cm1port/runs/stage_dump/dyn_sp_n1/namelist.input   # BO
 srun -n 4 --gpus-per-node=4 build-cuda/src/cm1k_run $N --out out --set nx=768 --set ny=768 --steps 100
 ```
 
-It writes `out/stats.txt` and `out/profiles_*.txt`. `--dump` adds full states and
-`--restart DIR N` continues from one. An option that is not ported stops the run
+It writes `out/stats.txt` and `out/profiles_*.txt`. With `--set rstfrq=SECONDS` it
+also writes restart files, and `--restart-file out/restart_NNNNNNNN.nc` continues
+from one with the same bits on any number of ranks. `--dump` adds full states for
+comparison with the Fortran, and `--restart DIR N` continues from one. An option that is not ported stops the run
 with a message.
 
 ### Comparison with the Fortran

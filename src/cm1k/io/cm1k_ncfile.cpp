@@ -43,27 +43,40 @@ void NcFile::check(int status, const std::string& what) const {
   if (status != NC_NOERR) throw std::runtime_error("cm1k: netCDF file '" + m_path + "', " + what + ": " + ncmpi_strerror(status));
 }
 
-NcFile NcFile::create(MPI_Comm comm, const std::string& path, Format f, int stripes) {
+namespace {
+struct Info {
+  MPI_Info info;
+  explicit Info(const IoHints& hints) {
+    MPI_Info_create(&info);
+    for (const auto& [k, v] : hints) MPI_Info_set(info, k.c_str(), v.c_str());
+  }
+  ~Info() { MPI_Info_free(&info); }
+  Info(const Info&) = delete;
+  Info& operator=(const Info&) = delete;
+};
+} // namespace
+
+NcFile NcFile::create(MPI_Comm comm, const std::string& path, Format f, int stripes, const IoHints& hints) {
   int id = -1, np = 1;
   MPI_Comm_size(comm, &np);
-  MPI_Info info;
-  MPI_Info_create(&info);
-  if (np > 1) MPI_Info_set(info, "nc_var_align_size", "1048576");   // variables start on a Lustre block
+  IoHints h = hints;                            // insert() keeps what the caller set
+  if (np > 1) h.insert({"nc_var_align_size", "1048576"});   // variables start on a Lustre block
   if (stripes > 0) {
-    MPI_Info_set(info, "striping_factor", std::to_string(stripes).c_str());
-    MPI_Info_set(info, "striping_unit", "16777216");
+    h.insert({"striping_factor", std::to_string(stripes)});
+    h.insert({"striping_unit", "16777216"});
   }
-  const int rc = ncmpi_create(comm, path.c_str(), NC_CLOBBER | (f == Format::Large ? NC_64BIT_DATA : NC_64BIT_OFFSET), info, &id);
-  MPI_Info_free(&info);
+  const Info info(h);
+  const int rc = ncmpi_create(comm, path.c_str(), NC_CLOBBER | (f == Format::Large ? NC_64BIT_DATA : NC_64BIT_OFFSET), info.info, &id);
   NcFile nc(-1, path);
   nc.check(rc, "create");
   nc.m_id = id;
   return nc;
 }
 
-NcFile NcFile::open(MPI_Comm comm, const std::string& path, bool write) {
+NcFile NcFile::open(MPI_Comm comm, const std::string& path, bool write, const IoHints& hints) {
   int id = -1;
-  const int rc = ncmpi_open(comm, path.c_str(), write ? NC_WRITE : NC_NOWRITE, MPI_INFO_NULL, &id);
+  const Info info(hints);
+  const int rc = ncmpi_open(comm, path.c_str(), write ? NC_WRITE : NC_NOWRITE, info.info, &id);
   NcFile nc(-1, path);
   nc.check(rc, "open");
   nc.m_id = id;
@@ -110,6 +123,17 @@ void NcFile::redef() { check(ncmpi_redef(m_id), "redef"); }
 void NcFile::enddef() { check(ncmpi_enddef(m_id), "enddef"); }
 void NcFile::sync() { check(ncmpi_sync(m_id), "sync"); }
 
+std::vector<std::string> NcFile::var_names() const {
+  int n = 0;
+  check(ncmpi_inq_nvars(m_id, &n), "variables");
+  std::vector<std::string> names;
+  for (int v = 0; v < n; ++v) {
+    char name[NC_MAX_NAME + 1];
+    check(ncmpi_inq_varname(m_id, v, name), "variables");
+    names.push_back(name);
+  }
+  return names;
+}
 bool NcFile::has_var(const std::string& name) const {
   int v;
   const int rc = ncmpi_inq_varid(m_id, name.c_str(), &v);
@@ -204,8 +228,8 @@ namespace {
 } // namespace
 bool NcFile::available() { return false; }
 #ifdef CM1K_HAVE_MPI
-NcFile NcFile::create(MPI_Comm, const std::string&, Format, int) { none(); }
-NcFile NcFile::open(MPI_Comm, const std::string&, bool) { none(); }
+NcFile NcFile::create(MPI_Comm, const std::string&, Format, int, const IoHints&) { none(); }
+NcFile NcFile::open(MPI_Comm, const std::string&, bool, const IoHints&) { none(); }
 #endif
 void NcFile::check(int, const std::string&) const { none(); }
 void NcFile::close() {}
@@ -219,6 +243,7 @@ void NcFile::att(int, const std::string&, double) { none(); }
 void NcFile::redef() { none(); }
 void NcFile::enddef() { none(); }
 void NcFile::sync() { none(); }
+std::vector<std::string> NcFile::var_names() const { none(); }
 bool NcFile::has_var(const std::string&) const { none(); }
 bool NcFile::has_att(int, const std::string&) const { none(); }
 int NcFile::var(const std::string&) const { none(); }

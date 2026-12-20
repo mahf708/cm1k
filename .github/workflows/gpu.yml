@@ -105,7 +105,8 @@ jobs:
             -DKokkos_ENABLE_SERIAL=ON \
             -DKokkos_ENABLE_CUDA=ON \
             -DKokkos_ARCH_${KOKKOS_ARCH}=ON \
-            -DCM1K_DOUBLE_PRECISION=$dp
+            -DCM1K_DOUBLE_PRECISION=$dp \
+            -DCM1K_ENABLE_PNETCDF=ON
 
       - name: Build
         run: |

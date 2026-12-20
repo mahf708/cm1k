@@ -47,7 +47,7 @@ public:
   void initialize(Model& m) override;
   void adjust(Model& m) override;
   void diagnose(Model& m) override;
-  void write_restart(DumpWriter& w) const override;
+  void restart_fields(RestartFields& r) override;
 
   const SurfaceFields& fields() const { return m_f; }
 

@@ -96,6 +96,9 @@ With ten species the limit is at 2.1e8 points per GPU. At about 77 arrays, a
 
 ## Restart and output: what is missing
 
+The restart points below are solved by the restart files of
+[05_restart.md](05_restart.md).
+
 - A dump holds the state of the dynamics, Morrison's tendencies and TKE, but not
   a process's own fields (accumulated rain, surface and radiation fields).
   Components with memory must add theirs.
