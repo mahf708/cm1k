@@ -2,11 +2,12 @@
 """Cost of a production day from the result lines of the scaling jobs (jobs/common.sh, run()).
 
 estimate.py LOG... : table of the runs, then wall time and node-hours per simulated day.
-Assumptions, all printed: cloudy steps cost CLOUDY times a clear step (measured on 8 GCDs), radiation every DTRAD s,
+Assumptions, all printed: cloudy steps cost CLOUDY times a clear step and a cloudy radiation
+call RAD_CLOUDY times a clear one (hour 6 of grid A on 512 GCDs, s4.sh, against A_512), radiation every DTRAD s,
 a snapshot every hour and a restart file every 6 hours at the rates measured on 8 and 128 nodes (rate()).
 """
 import math, re, sys
-CLOUDY, DTRAD, PER_NODE = 2.058/1.843, 300.0, 8
+CLOUDY, RAD_CLOUDY, DTRAD, PER_NODE = (0.2837 - 1.7505/150)/0.234, 1.7505/1.288, 300.0, 8
 BYTES = {"snapshot": 413.4e9/(5000*5000*164), "restart": 465.3e9/(5000*5000*164)}   # per point, measured
 LINE = re.compile(r"^(\w+): (\d+) x (\d+), (\d+) GCDs, rc=0, .*?\| ([\d.]+) s/step, [\d.e+]+ point-steps/s \| radiation: (\d+) calls of ([\d.]+) s, ([\d.]+) s on")
 
@@ -18,7 +19,7 @@ def rate(nodes):
 
 def day(points, dt, step, rad, gbs):
     """Seconds of computing and of files per simulated day."""
-    return 86400/dt*step*CLOUDY + 86400/DTRAD*rad, (24*BYTES["snapshot"] + 4*BYTES["restart"])*points/(gbs*1e9)
+    return 86400/dt*step*CLOUDY + 86400/DTRAD*rad*RAD_CLOUDY, (24*BYTES["snapshot"] + 4*BYTES["restart"])*points/(gbs*1e9)
 
 def grid(label, nx, ny):
     if label[0] in "BC" and nx == ny == 10000: return label[0], (400 if label[0] == "C" else 164), 1.0
@@ -48,7 +49,7 @@ def main(paths):
     for g, n, label, nx, ny, nz, dt, step, rad in rows:
         pts = nx*ny*nz/n
         print(f"{label:12} {n:5} {max(1, n//PER_NODE):5} {pts/1e6:8.1f} {step:7.3f} {rad:9.2f} {pts/step/1e6:15.1f}")
-    print(f"\nPer simulated day: cloudy steps x {CLOUDY:.2f}, radiation every {DTRAD:.0f} s, hourly snapshots and 6-hourly restarts")
+    print(f"\nPer simulated day: cloudy steps x {CLOUDY:.2f}, radiation calls x {RAD_CLOUDY:.2f}, radiation every {DTRAD:.0f} s, hourly snapshots and 6-hourly restarts")
     print(f"{'grid':4} {'nodes':>5} {'dt':>4} {'hours':>6} {'node-hours':>10} {'of it files':>11} {'parallel efficiency':>19}")
     first = {}
     for g, n, label, nx, ny, nz, dt, step, rad in rows:
@@ -60,14 +61,14 @@ def main(paths):
         print(f"{g:4} {nodes:5.0f} {dt:4.1f} {h:6.1f} {h*nodes:10.0f} {files/(compute+files):11.0%} {base/(compute*n):19.0%}")
 
 def a100():
-    """A100s from one measured GPU (80 GB, 625 x 625 x 164, 60 steps with 2 radiation calls in the timing), without files, at 95% parallel
-    efficiency (assumed; Frontier keeps 99% from 1 to 4096 GCDs)."""
-    print(f"\nPerlmutter, estimate from one A100: 64 M points per GPU, 95% efficiency assumed, no files")
-    for name, total, rad in (("main dcbb821", 1.2766, 5.7753), ("speed branch", 0.9281, 5.7785)):
+    """A100s from grid A on 64 of them (16 Perlmutter nodes, 60 steps with 2 radiation calls in the timing), without files. B and C at the same
+    points per GPU, assuming that the weak scaling stays flat as on Frontier."""
+    print("\nPerlmutter, from 64 A100 (measured for A, projected for B and C): 64 M points per GPU, no files")
+    for name, total, rad in (("main dcbb821", 1.4236, 5.9756), ("speed 1578c70", 0.8425, 2.8288)):
         step = total - 2*rad/60
         for g, pts, dt in (("A", 5000*5000*164, 2.0), ("B", 10000*10000*164, 1.0), ("C", 10000*10000*400, 1.0)):
-            nodes = math.ceil(pts/(625*625*164)/4)
-            h = day(pts, dt, step, rad, 1.0)[0]/3600/0.95*pts/(625*625*164)/4/nodes
+            gpus = pts/(625*625*164); nodes = math.ceil(gpus/4)
+            h = day(pts, dt, step, rad, 1.0)[0]/3600*gpus/4/nodes
             print(f"{name:13} {g} {nodes:4} nodes  {h:5.1f} h  {h*nodes:6.0f} node-hours")
 
 if __name__ == "__main__":

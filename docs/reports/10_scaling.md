@@ -3,9 +3,9 @@
 20 December 2026. Code: cm1k `d6137ee` plus the fix of PR 15 (now in main, `58d840d`). Single precision.
 
 **Result: all three target grids run at full size on Frontier, with all physics.** From 1 to 4096 GCDs (512 nodes, 2.6e11 points) the
-speed per GCD stays within 4%. A simulated day costs about 200 node-hours for grid A, 1,600 for B and 4,000 for C,
-before any further tuning. On 256 nodes, B takes 6.5 h and C 16 h per day. These costs are estimates from short runs (60 steps
-or fewer, clear sky, corrected for clouds); no simulated day has been run.
+speed per GCD stays within 4%. Grid A ran for 6 simulated hours with clouds and rain in 52 minutes on 64 nodes. A simulated day costs
+about 220 node-hours for grid A, 1,750 for B and 4,300 for C; on 256 nodes, B takes 6.8 h and C 17 h. The day of A is
+extrapolated from those 6 hours, those of B and C from 60 steps with the cloud cost of A.
 
 | Grid | Points | Spacing | Time step |
 |---|---|---|---|
@@ -30,6 +30,8 @@ Peak on one GCD (64 GB; 65,520 MiB), by subdomain with 164 levels:
 | 900 x 900 | 133 million | 56,893 |
 | 1000 x 1000 | 164 million | runs; peak not recorded |
 | 1015 x 1015 | 169 million | out of memory |
+
+On an 80 GB A100 (speed thread, one rank) 1100 x 1100 (198 million) fits with a peak of 78,047 of 81,920 MiB, and 1150 x 1150 does not.
 
 Fewest GPUs, **estimated** from a count of the arrays (93 three-dimensional ones, `memory.py`). The count is 4 to 6% below the measured peaks,
 so leave some room. The smallest counts run were A on 32, B on 256 and C on 640 GCDs.
@@ -103,48 +105,69 @@ had just written it, so the page cache probably helped. Continued runs have the 
 Volume matters more than time: hourly snapshots with all these fields are **9.9 TB per simulated day for A, 40 TB for B and 97 TB for C** (C by
 point count, not written). One restart file is 0.5, 1.9 and 4.5 TB.
 
+## Six hours of grid A with clouds
+
+Job 6205105, 64 nodes (512 GCDs) per run, radiation every 300 s, profiles every 600 s. One run with dt = 2 s, stopped after 3 h and
+continued from its restart file; one with dt = 3 s in one piece.
+
+| | dt = 2 s | dt = 3 s |
+|---|---|---|
+| Wall time for 6 h, with start and files | 1540 + 1555 s = 52 min | 2593 s = 43 min |
+| s/step in hour 6, radiation included | 0.284 | 0.359 |
+| Largest Courant number | 0.93 | 1.32 |
+| Largest updraught, downdraught (m/s) | 11.2, -8.4 | 10.7, -8.7 |
+| Hour 6: cloud cover | 16.2% | 16.3% |
+| Hour 6: cloud, rain water path (g/m2) | 14.2, 0.81 | 14.4, 0.80 |
+| Hour 6: surface rain (mm/day) | 0.045 | 0.040 |
+| Hour 6: latent, sensible heat flux (W/m2) | 148.4, 7.65 | 148.4, 7.65 |
+
+Hour by hour, cloud cover, cloud water path and the surface fluxes of the two runs agree within 2%. Rain differs more: the rain water path by
+up to 9%, surface rain by up to 20%, with either sign. It grows fast and comes from few clouds. Without an ensemble we cannot say whether that is the time step or chance. dt = 3 s was stable for these 6 h, with the Courant number still rising; it needs 16% less
+wall time. The run with dt = 2 s had a snapshot of 413 GB in 7.8 s and a restart file of 465 GB in 9.3 s (64 stripes, 50 GB/s).
+
 ## Cost of a simulated day
 
 Computed by `scripts/scaling/estimate.py` from the runs above. Assumptions:
 
 - time steps as in the first table, for the whole day;
-- cloudy steps cost 12% more than clear ones (measured on 8 GCDs, 2500 x 1250 x 164: 1.84 s at the start, 2.03 to 2.06 s from 18 to 46 minutes);
+- cloudy steps cost 16% more than clear ones and a cloudy radiation call 36% more: hour 6 of the run above against the clear run on the same number of
+  GCDs. An earlier run on 8 GCDs (2500 x 1250 x 164, 46 minutes) gave 12% for the steps;
 - radiation every 300 s; hourly snapshots and a restart file every 6 h. Files take 1 to 4% of the time.
 
 Frontier:
 
 | Grid | Nodes | Hours | Node-hours | Wall-time limit at this size |
 |---|---|---|---|---|
-| A | 8 | 25.8 | 206 | 2 h |
-| A | 64 | 3.3 | 212 | 2 h |
-| B | 64 | 24.1 | 1,544 | 2 h |
-| B | 128 | 13.0 | 1,658 | 6 h |
-| **B** | **256** | **6.5** | **1,676** | 12 h |
-| B | 512 | 4.1 | 2,121 | 12 h |
-| C | 128 | 31.9 | 4,078 | 6 h |
-| **C** | **256** | **16.1** | **4,109** | 12 h |
-| C | 512 | 10.0 | 5,141 | 12 h |
+| A | 8 | 27.1 | 217 | 2 h |
+| A | 64 | 3.5 | 222 | 2 h |
+| B | 64 | 25.2 | 1,615 | 2 h |
+| B | 128 | 13.5 | 1,733 | 6 h |
+| **B** | **256** | **6.8** | **1,751** | 12 h |
+| B | 512 | 4.3 | 2,213 | 12 h |
+| C | 128 | 33.3 | 4,265 | 6 h |
+| **C** | **256** | **16.8** | **4,295** | 12 h |
+| C | 512 | 10.5 | 5,372 | 12 h |
 
 The limits are those of the `batch` partition in OLCF's guide (read 20 December): 2 h to 91 nodes, 6 h to 183, 12 h from 184. So 256 nodes suit B
 and C: a day of B fits in one job, a day of C in two.
 
-Perlmutter, **estimated** from one 80 GB A100 (625 x 625 x 164, 60 steps, same checksums as Frontier), 64 million points per GPU, files not counted, and 95% parallel
-efficiency assumed. Larger A100 runs are queued and will replace this.
+Perlmutter, 64 million points per GPU, files not counted. Grid A on 64 A100 was measured by the speed thread (60 clear steps: main `dcbb821` 1.4236 s/step,
+`claude/speed` `1578c70` 0.8425; checksums equal Frontier's). The cloud cost is Frontier's. B and C are **projected** from A, assuming flat weak scaling as on Frontier.
 
 | Grid | Nodes | Main `dcbb821`: hours | Node-hours | Speed branch (not merged): hours | Node-hours |
 |---|---|---|---|---|---|
-| A | 16 | 15.8 | 252 | 10.9 | 174 |
-| B | 64 | 31.1 | 1,988 | 21.2 | 1,359 |
-| C | 157 | 30.9 | 4,850 | 21.1 | 3,315 |
+| A | 16 | 17.7 | 284 | 10.7 | 172 |
+| B | 64 | 34.8 | 2,228 | 21.2 | 1,356 |
+| C | 157 | 34.6 | 5,434 | 21.1 | 3,307 |
 
 Nodes with 40 GB A100s have slower memory and were not measured; they may be slower.
 
 What could move these numbers:
 
-- **The time step.** dt = 3 s on grid A costs 30% more per step and so 13% less per simulated time (5000 x 2500, 32 GCDs). Whether
-  dt = 3 s is stable in the cloudy state was not tested. Strong updraughts may force a shorter step, above all with the 10 m levels of C.
-- **Deeper and more organized clouds** than RICO's. Cloud clusters load some GPUs more than others; the 12% come from a small domain without them.
-- **Radiation** is 1.5 to 3% of the cost at 300 s, and five times that at 60 s.
+- **The time step.** dt = 3 s on grid A saves 16%. Strong updraughts may force a shorter step, above all with the 10 m levels of C: at 11 m/s and
+  1 s the vertical Courant number there is already 1.1.
+- **Deeper and more organized clouds** than RICO's. Cloud clusters load some GPUs more than others; 6 h of RICO have few of them.
+- **Radiation** is 2 to 4% of the cost at 300 s, and five times that at 60 s.
 
 ## Limits found
 
@@ -155,13 +178,13 @@ What could move these numbers:
 ## Open
 
 - The MAGPIE case itself, and its cost with deeper convection.
-- A run of some simulated hours at full size, with clouds, files and a restart chain.
+- The same with grids B and C.
 - Double precision at this size, and strong scaling on Perlmutter.
 - Where the time goes at 4 million points per GCD (halo exchange is the likely cause of the 77%; not measured).
 
 ## Where it is
 
-`S = /lustre/orion/cli115/proj-shared/mahf708/cm1k/scale`. Result lines in `S/logs/<name>.<job>.log`, model logs in `S/runs/<name>.<job>/`. The large files were
+`S = /lustre/orion/cli115/proj-shared/mahf708/cm1k/scale`. Result lines in `S/logs/<name>.<job>.log`, model logs in `S/runs/<name>.<job>/`. Other large files were
 deleted after timing. Scripts in `scripts/scaling` (copies of `S/jobs`; `common.sh` holds the settings).
 
 | Job | Nodes | What |
@@ -169,3 +192,4 @@ deleted after timing. Scripts in `scripts/scaling` (copies of `S/jobs`; `common.
 | 6204892 (`s1`) | 9 | Weak scaling to 64 GCDs, memory, cloudy run, files of A; `iotest.sh` and the memory limit after the fix ran on its idle nodes |
 | 6204987 (`s2`) | 512 | Strong and weak scaling to 4096 GCDs, 11 minutes (92 node-hours) |
 | 6205027 (`s3`) | 128 | Files of B, 3 minutes (6 node-hours) |
+| 6205105 (`s4`) | 128 | Grid A for 6 h with dt 2 s and 3 s, 52 minutes (110 node-hours); `cmp_dt.py` compares them. The last snapshot (414 GB) is kept: `S/runs/s4.6205105/dt2b/cm1out_000002.nc` |
