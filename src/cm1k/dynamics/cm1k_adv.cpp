@@ -9,7 +9,9 @@
 
 namespace cm1k {
 
-using flux::Line;
+using flux::Pencil;
+using flux::After;
+using flux::Before;
 using flux::max2;
 using flux::hface;
 using flux::vface;
@@ -55,21 +57,11 @@ namespace {
 
 bool use_weno(int advweno, int nrk) { return advweno == 1 || (advweno == 2 && nrk == phys::nrkmax); }
 
-// Fields as functions of (i, j, k)
-struct Species {
-  const FArray4& q;
-  int n;
-  KOKKOS_FORCEINLINE_FUNCTION Real operator()(int i, int j, int k) const { return q(i, j, k, n); }
-};
-struct Theta {          // theta - th0r: less round-off in the differences
-  const FArray3& th;
-  const FArray1& off;
-  KOKKOS_FORCEINLINE_FUNCTION Real operator()(int i, int j, int k) const { return off(k)+th(i, j, k); }
-};
-struct Levels {         // zero below level 1 and above level nk
-  Species a;
-  int nk;
-  KOKKOS_FORCEINLINE_FUNCTION Real operator()(int i, int j, int k) const { return (k < 1 || k > nk) ? 0.0_r : a(i, j, k); }
+// A scalar around a point: along x, y and z
+struct Stencil {
+  Pencil x, y, z;
+  KOKKOS_FORCEINLINE_FUNCTION Stencil(const Real* p, int sj, int sk, int k, int lo, int hi)
+    : x(p, 1), y(p, sj), z(p, sk, k, lo, hi) {}
 };
 
 // Mass redistribution of pdefx2/pdefy2/pdefz, written as a gather: the
@@ -77,8 +69,8 @@ struct Levels {         // zero below level 1 and above level nk
 // increasing s order, so the target t receives (in this order) the
 // contribution of source t-1, then t, then t+1. Starting from 0.0 and
 // adding in the same order gives the same bits. Returns whether t changes.
-template <typename L>
-KOKKOS_FORCEINLINE_FUNCTION bool pdef_gather(const L& d, Real& mass) {
+template <typename Masses>
+KOKKOS_FORCEINLINE_FUNCTION bool pdef_gather(const Masses& d, Real& mass) {
   bool flag = false;
   mass = 0.0_r;
   for (int n = -1; n <= 1; ++n) {   // source at offset n from the target
@@ -111,21 +103,20 @@ struct Subsidence {
   Real rdz;
   FArray1 wprof, c1, c2, mh, rr0, rf0;
 
-  template <typename Field>
-  KOKKOS_FORCEINLINE_FUNCTION Real flux(int i, int j, int k, const Field& a, Real weps) const {
+  // through the w level k at offset n from the pencil's point
+  KOKKOS_FORCEINLINE_FUNCTION Real flux(int k, int n, const Pencil& a, Real weps) const {
     using flux::upstrpd;
     if (k <= 1 || k > nk) return 0.0_r;
     if (k < nk && wprof(k) <= 0.0_r)
-      return rf0(k)*wprof(k)*upstrpd(a(i, j, k + 1), a(i, j, k), a(i, j, k - 1), weps);
+      return rf0(k)*wprof(k)*upstrpd(a[n + 1], a[n], a[n - 1], weps);
     if (k == 2 || k == nk)
-      return rf0(k)*wprof(k)*(c1(k)*a(i, j, k - 1)+c2(k)*a(i, j, k));
-    return rf0(k)*wprof(k)*upstrpd(a(i, j, k - 2), a(i, j, k - 1), a(i, j, k), weps);
+      return rf0(k)*wprof(k)*(c1(k)*a[n - 1]+c2(k)*a[n]);
+    return rf0(k)*wprof(k)*upstrpd(a[n - 2], a[n - 1], a[n], weps);
   }
-  template <typename Field>
-  KOKKOS_FORCEINLINE_FUNCTION Real operator()(int i, int j, int k, const Field& a, Real weps) const {
+  KOKKOS_FORCEINLINE_FUNCTION Real operator()(int k, const Pencil& a, Real weps) const {
     const Real div = (rf0(k + 1)*wprof(k + 1)-rf0(k)*wprof(k))*rdz*mh(k);
-    return ( -(flux(i, j, k + 1, a, weps)-flux(i, j, k, a, weps))*rdz*mh(k)
-             +a(i, j, k)*div )*rr0(k);
+    return ( -(flux(k + 1, 1, a, weps)-flux(k, 0, a, weps))*rdz*mh(k)
+             +a[0]*div )*rr0(k);
   }
 };
 
@@ -145,23 +136,20 @@ struct ScalarTransport {
   FArray1 c1, c2, rho0, rr0;
   bool pdef;            // the limiter follows; horizontal WENO fluxes are zero where the field is
 
-  template <bool W, typename Field>
-  KOKKOS_FORCEINLINE_FUNCTION Terms terms(int i, int j, int k, const Field& s, const MassFlux::Faces& m, double weps,
-                                          bool pdefweno) const {
+  template <bool W>
+  KOKKOS_FORCEINLINE_FUNCTION Terms terms(int k, const Stencil& s, const MassFlux::Faces& m, double weps, bool pdefweno) const {
     const int nk = f.nk;
     Terms t;
-    t.x = -(hface<W>(m.xe, Line{s, i, j, k, 1, 0, 0}, weps, pdef)
-           -hface<W>(m.xw, Line{s, i - 1, j, k, 1, 0, 0}, weps, pdef))*f.rdx;
-    t.y = -(hface<W>(m.yn, Line{s, i, j, k, 0, 1, 0}, weps, pdef)
-           -hface<W>(m.ys, Line{s, i, j - 1, k, 0, 1, 0}, weps, pdef))*f.rdy;
-    auto vertical = [&](int kk, Real vel) {
-      const Real lin = vel*(c1(kk)*s(i, j, kk - 1)+c2(kk)*s(i, j, kk));
-      return vface<W>(vel, Line{s, i, j, kk - 1, 0, 0, 1}, kk - 1, 1, nk, lin, weps, pdefweno);
-    };
-    if (k == 1)       t.z = -vertical(2, m.zt)*f.rdz*f.mh(1);
-    else if (k == nk) t.z = +vertical(nk, m.zb)*f.rdz*f.mh(nk);
-    else              t.z = -(vertical(k + 1, m.zt)-vertical(k, m.zb))*f.rdz*f.mh(k);
-    if (sub.on) t.z = t.z+sub(i, j, k, s, Real(weps))*rho0(k);      // so that the limiter includes it
+    t.x = -(hface<W>(m.xe, After{s.x}, weps, pdef)-hface<W>(m.xw, Before{s.x}, weps, pdef))*f.rdx;
+    t.y = -(hface<W>(m.yn, After{s.y}, weps, pdef)-hface<W>(m.ys, Before{s.y}, weps, pdef))*f.rdy;
+    const Pencil& z = s.z;
+    Real above = 0.0_r, below = 0.0_r;
+    if (k < nk) above = vface<W>(m.zt, After{z}, k, 1, nk, m.zt*(c1(k + 1)*z[0]+c2(k + 1)*z[1]), weps, pdefweno);
+    if (k > 1)  below = vface<W>(m.zb, Before{z}, k - 1, 1, nk, m.zb*(c1(k)*z[-1]+c2(k)*z[0]), weps, pdefweno);
+    if (k == 1)       t.z = -above*f.rdz*f.mh(1);
+    else if (k == nk) t.z = +below*f.rdz*f.mh(nk);
+    else              t.z = -(above-below)*f.rdz*f.mh(k);
+    if (sub.on) t.z = t.z+sub(k, z, Real(weps))*rho0(k);      // so that the limiter includes it
     return t;
   }
   KOKKOS_FORCEINLINE_FUNCTION Real sum(Real ten, const Terms& t, Real s, Real div, int k) const {
@@ -178,12 +166,17 @@ KOKKOS_FORCEINLINE_FUNCTION Real advanced(Real start, Real dt, Real ten) {
 template <bool W>
 void theta_kernel(const Bounds& b, const ScalarTransport& a, Real dt, double weps, const FArray1& off, const FArray3& th3d,
                   const FArray3& tha, const FArray3& thten1, const FArray3& thterm, const FArray3& out) {
-  Kokkos::parallel_for("advance_theta", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    const Theta s{th3d, off};
+  Kokkos::parallel_for(W ? "advance_theta_weno" : "advance_theta", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+    Stencil s(th3d.at(i, j, k), th3d.stride_j(), th3d.stride_k(), k, 1, a.f.nk);
+    for (int n = 0; n < 7; ++n) {       // theta - th0r: less round-off in the differences
+      s.x.v[n] = off(k)+s.x.v[n];
+      s.y.v[n] = off(k)+s.y.v[n];
+      s.z.v[n] = off(Kokkos::min(Kokkos::max(k+n-3, 1), a.f.nk))+s.z.v[n];
+    }
     const auto m = a.f.faces(i, j, k);
     const Real ten = thten1(i, j, k)-a.f.velocity_divergence(i, j, k)*thterm(i, j, k);
     out(i, j, k) = advanced(tha(i, j, k), dt,
-                            a.sum(ten, a.terms<W>(i, j, k, s, m, weps, false), s(i, j, k), a.f.divergence(m, k), k));
+                            a.sum(ten, a.terms<W>(k, s, m, weps, false), s.x[0], a.f.divergence(m, k), k));
   });
 }
 
@@ -201,14 +194,14 @@ template <size_t N> using Batch = Kokkos::Array<SpeciesOptions, N>;
 template <bool W, size_t N>
 void moisture_kernel(const Bounds& b, const ScalarTransport& a, Real dt, const Batch<N>& batch, int nb, const FArray4& q3d,
                      const FArray4& qa, const FArray4& qten, const FArray4& w) {
-  Kokkos::parallel_for("advance_moisture", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+  Kokkos::parallel_for(W ? "advance_moisture_weno" : "advance_moisture", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
     const auto m = a.f.faces(i, j, k);
     const Real div = a.f.divergence(m, k);
     for (int l = 0; l < nb; ++l) {
       const auto& o = batch[l];
-      const Species s{q3d, o.n};
-      const Real sc = s(i, j, k), s0 = qa(i, j, k, o.n);
-      const auto t = a.terms<W>(i, j, k, s, m, o.weps, o.pdefweno);
+      const Stencil s(q3d.at(i, j, k, o.n), q3d.stride_j(), q3d.stride_k(), k, 1, a.f.nk);
+      const Real sc = s.x[0], s0 = qa(i, j, k, o.n);
+      const auto t = a.terms<W>(k, s, m, o.weps, o.pdefweno);
       w(i, j, k, l + 1) = advanced(s0, dt, a.sum(qten(i, j, k, o.n), t, sc, div, k));
       if (a.pdef) {
         const Real mass = a.rho0(k)*s0;
@@ -226,25 +219,27 @@ template <bool W, size_t N>
 void limiter_kernel(const Bounds& b, const ScalarTransport& a, Real dt, const Batch<N>& batch, int nb, const FArray4& q3d,
                     const FArray4& qa, const FArray4& qten, const FArray4& w) {
   const Real rdt = 1.0_r/dt;
-  Kokkos::parallel_for("advance_limiter", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+  Kokkos::parallel_for(W ? "advance_limiter_weno" : "advance_limiter", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
     for (int l = 0; l < nb; ++l) {
-      const Species mx{w, mass_slot(nb, l, 0)}, my{w, mass_slot(nb, l, 1)};
-      const Levels mz{Species{w, mass_slot(nb, l, 2)}, a.f.nk};
+      const Real* const mx = w.at(i, j, k, mass_slot(nb, l, 0));
+      const Real* const my = w.at(i, j, k, mass_slot(nb, l, 1));
+      const Real* const mz = w.at(i, j, k, mass_slot(nb, l, 2));
+      const int sj = w.stride_j(), sk = w.stride_k(), nk = a.f.nk;
       Real dx, dy, dz;
-      const bool cx = pdef_gather(Line{mx, i, j, k, 1, 0, 0}, dx);
-      const bool cy = pdef_gather(Line{my, i, j, k, 0, 1, 0}, dy);
-      const bool cz = pdef_gather(Line{mz, i, j, k, 0, 0, 1}, dz);
+      const bool cx = pdef_gather([&](int n) { return mx[n]; }, dx);
+      const bool cy = pdef_gather([&](int n) { return my[n*sj]; }, dy);
+      const bool cz = pdef_gather([&](int n) { return (k+n < 1 || k+n > nk) ? 0.0_r : mz[n*sk]; }, dz);
       if (!(cx || cy || cz)) continue;
       const auto& o = batch[l];
-      const Species s{q3d, o.n};
+      const Stencil s(q3d.at(i, j, k, o.n), q3d.stride_j(), q3d.stride_k(), k, 1, nk);
       const auto m = a.f.faces(i, j, k);
-      const Real sc = s(i, j, k), s0 = qa(i, j, k, o.n), rho0 = a.rho0(k);
-      auto t = a.terms<W>(i, j, k, s, m, o.weps, o.pdefweno);
-      if (cx) t.x = (mx(i, j, k)+dx-rho0*s0)*rdt
+      const Real sc = s.x[0], s0 = qa(i, j, k, o.n), rho0 = a.rho0(k);
+      auto t = a.terms<W>(k, s, m, o.weps, o.pdefweno);
+      if (cx) t.x = (*mx+dx-rho0*s0)*rdt
                    -sc*(m.xe-m.xw)*a.f.rdx;
-      if (cy) t.y = (my(i, j, k)+dy-rho0*s0)*rdt
+      if (cy) t.y = (*my+dy-rho0*s0)*rdt
                    -sc*(m.yn-m.ys)*a.f.rdy;
-      if (cz) t.z = (mz(i, j, k)+dz-rho0*s0)*rdt
+      if (cz) t.z = (*mz+dz-rho0*s0)*rdt
                    -sc*(m.zt-m.zb)*a.f.rdz*a.f.mh(k);
       w(i, j, k, l + 1) = advanced(s0, dt, a.sum(qten(i, j, k, o.n), t, sc, a.f.divergence(m, k), k));
     }
@@ -265,80 +260,68 @@ struct VelocityTransport {
   FArray1 c1, c2, mf, rr0, rrf0;
   double weps;
 
-  // flux divergence between s levels, given the fluxes through w levels
-  template <typename Flux>
-  KOKKOS_FORCEINLINE_FUNCTION Real vertical(int k, const Flux& z) const {
-    if (k == 1) return -z(k + 1)*f.rdz*f.mh(k);
-    if (k == f.nk) return +z(k)*f.rdz*f.mh(k);
-    return -(z(k + 1)-z(k))*f.rdz*f.mh(k);
+  // flux divergence between s levels, given the fluxes through the faces above and below
+  KOKKOS_FORCEINLINE_FUNCTION Real vertical(int k, Real above, Real below) const {
+    if (k == 1) return -above*f.rdz*f.mh(k);
+    if (k == f.nk) return +below*f.rdz*f.mh(k);
+    return -(above-below)*f.rdz*f.mh(k);
+  }
+  // through the w level kk between two s levels with the values lo and hi
+  KOKKOS_FORCEINLINE_FUNCTION Real linear(int kk, Real wbar, Real lo, Real hi) const {
+    const Real cc2 = c2(kk), cc1 = 1.0_r-cc2;
+    return wbar*(cc1*lo+cc2*hi);
   }
 
-  template <bool W>
-  KOKKOS_FORCEINLINE_FUNCTION Real u(int i, int j, int k, const FArray3& a, Real ten) const {
-    auto x = [&](int ii) {
-      return hface<W>(0.5_r*(f.x(ii, j, k)+f.x(ii + 1, j, k)), Line{a, ii, j, k, 1, 0, 0}, weps);
-    };
-    auto y = [&](int jj) {
-      return hface<W>(0.5_r*(f.y(i, jj, k)+f.y(i - 1, jj, k)), Line{a, i, jj - 1, k, 0, 1, 0}, weps);
-    };
-    auto z = [&](int kk) {
-      const Real wbar = 0.5_r*(f.z(i, j, kk)+f.z(i - 1, j, kk));
-      const Real cc2 = c2(kk), cc1 = 1.0_r-cc2;
-      const Real lin = wbar*(cc1*a(i, j, kk - 1)+cc2*a(i, j, kk));
-      return vface<W>(wbar, Line{a, i, j, kk - 1, 0, 0, 1}, kk - 1, 1, f.nk, lin, weps);
-    };
-    const Real ax = -(x(i)-x(i - 1))*f.rdx;
-    const Real ay = -(y(j + 1)-y(j))*f.rdy;
-    const Real az = vertical(k, z);
+  // u (Di = 1) or v (Di = 0), between the cells b = (i-1, j) or (i, j-1) and a = (i, j)
+  template <bool W, int Di>
+  KOKKOS_FORCEINLINE_FUNCTION Real horizontal(int i, int j, int k, const FArray3& vel, Real ten) const {
+    constexpr int Dj = 1-Di;
+    const int nk = f.nk;
+    const Real* const p = vel.at(i, j, k);
+    const Pencil x(p, 1), y(p, vel.stride_j()), z(p, vel.stride_k(), k, 1, nk);
+    const auto a = f.faces(i, j, k), b = f.faces(i-Di, j-Dj, k);
+    // a.xw is b.xe (u) and a.ys is b.yn (v)
+    Real xe, xw, yn, ys;
+    if constexpr (Di == 1) {
+      xe = 0.5_r*(a.xw+a.xe); xw = 0.5_r*(b.xw+b.xe);
+      yn = 0.5_r*(a.yn+b.yn); ys = 0.5_r*(a.ys+b.ys);
+    } else {
+      xe = 0.5_r*(a.xe+b.xe); xw = 0.5_r*(a.xw+b.xw);
+      yn = 0.5_r*(a.ys+a.yn); ys = 0.5_r*(b.ys+b.yn);
+    }
+    const Real ax = -(hface<W>(xe, After{x}, weps)-hface<W>(xw, Before{x}, weps))*f.rdx;
+    const Real ay = -(hface<W>(yn, After{y}, weps)-hface<W>(ys, Before{y}, weps))*f.rdy;
+    Real above = 0.0_r, below = 0.0_r;
+    if (k < nk) {
+      const Real wbar = 0.5_r*(a.zt+b.zt);
+      above = vface<W>(wbar, After{z}, k, 1, nk, linear(k + 1, wbar, z[0], z[1]), weps);
+    }
+    if (k > 1) {
+      const Real wbar = 0.5_r*(a.zb+b.zb);
+      below = vface<W>(wbar, Before{z}, k - 1, 1, nk, linear(k, wbar, z[-1], z[0]), weps);
+    }
+    const Real az = vertical(k, above, below);
     Real t = ten+( (ax+ay)+az
-                  +a(i, j, k)*0.5_r*(f.divergence(i, j, k)+f.divergence(i - 1, j, k)) )*rr0(k);
-    if (sub.on) t = t+sub(i, j, k, a, Real(weps));
-    return t;
-  }
-
-  template <bool W>
-  KOKKOS_FORCEINLINE_FUNCTION Real v(int i, int j, int k, const FArray3& a, Real ten) const {
-    auto x = [&](int ii) {
-      return hface<W>(0.5_r*(f.x(ii, j, k)+f.x(ii, j - 1, k)), Line{a, ii - 1, j, k, 1, 0, 0}, weps);
-    };
-    auto y = [&](int jj) {
-      return hface<W>(0.5_r*(f.y(i, jj, k)+f.y(i, jj + 1, k)), Line{a, i, jj, k, 0, 1, 0}, weps);
-    };
-    auto z = [&](int kk) {
-      const Real wbar = 0.5_r*(f.z(i, j, kk)+f.z(i, j - 1, kk));
-      const Real cc2 = c2(kk), cc1 = 1.0_r-cc2;
-      const Real lin = wbar*(cc1*a(i, j, kk - 1)+cc2*a(i, j, kk));
-      return vface<W>(wbar, Line{a, i, j, kk - 1, 0, 0, 1}, kk - 1, 1, f.nk, lin, weps);
-    };
-    const Real ax = -(x(i + 1)-x(i))*f.rdx;
-    const Real ay = -(y(j)-y(j - 1))*f.rdy;
-    const Real az = vertical(k, z);
-    Real t = ten+( (ax+ay)+az
-                  +a(i, j, k)*0.5_r*(f.divergence(i, j, k)+f.divergence(i, j - 1, k)) )*rr0(k);
-    if (sub.on) t = t+sub(i, j, k, a, Real(weps));
+                  +x[0]*0.5_r*(f.divergence(a, k)+f.divergence(b, k)) )*rr0(k);
+    if (sub.on) t = t+sub(k, z, Real(weps));
     return t;
   }
 
   // a field on w levels: w itself or TKE, k = 2..nk
   template <bool W>
-  KOKKOS_FORCEINLINE_FUNCTION Real w(int i, int j, int k, const FArray3& a, Real ten) const {
+  KOKKOS_FORCEINLINE_FUNCTION Real w(int i, int j, int k, const FArray3& vel, Real ten) const {
     const Real cc2 = c2(k), cc1 = 1.0_r-cc2;
-    auto x = [&](int ii) {
-      return hface<W>(cc2*f.x(ii, j, k)+cc1*f.x(ii, j, k - 1), Line{a, ii - 1, j, k, 1, 0, 0}, weps);
-    };
-    auto y = [&](int jj) {
-      return hface<W>(cc2*f.y(i, jj, k)+cc1*f.y(i, jj, k - 1), Line{a, i, jj - 1, k, 0, 1, 0}, weps);
-    };
-    auto z = [&](int kk) {              // at s levels, between w levels kk and kk+1
-      const Real wbar = 0.5_r*(f.z(i, j, kk)+f.z(i, j, kk + 1));
-      const Real lin = wbar*0.5_r*(a(i, j, kk)+a(i, j, kk + 1));
-      return vface<W>(wbar, Line{a, i, j, kk, 0, 0, 1}, kk, 1, f.nk + 1, lin, weps);
-    };
-    const Real ax = -(x(i + 1)-x(i))*f.rdx;
-    const Real ay = -(y(j + 1)-y(j))*f.rdy;
-    const Real az = -(z(k)-z(k - 1))*f.rdz*mf(k);
+    const Real* const p = vel.at(i, j, k);
+    const Pencil x(p, 1), y(p, vel.stride_j()), z(p, vel.stride_k(), k, 1, f.nk + 1);
+    const auto a = f.faces(i, j, k), b = f.faces(i, j, k - 1);
+    const Real ax = -(hface<W>(cc2*a.xe+cc1*b.xe, After{x}, weps)-hface<W>(cc2*a.xw+cc1*b.xw, Before{x}, weps))*f.rdx;
+    const Real ay = -(hface<W>(cc2*a.yn+cc1*b.yn, After{y}, weps)-hface<W>(cc2*a.ys+cc1*b.ys, Before{y}, weps))*f.rdy;
+    // at s levels, between two w levels
+    const Real wt = 0.5_r*(a.zb+a.zt), wb = 0.5_r*(b.zb+b.zt);
+    const Real az = -(vface<W>(wt, After{z}, k, 1, f.nk + 1, wt*0.5_r*(z[0]+z[1]), weps)
+                     -vface<W>(wb, Before{z}, k - 1, 1, f.nk + 1, wb*0.5_r*(z[-1]+z[0]), weps))*f.rdz*mf(k);
     return ten+( (ax+ay)+az
-                +a(i, j, k)*(c2(k)*f.divergence(i, j, k)+c1(k)*f.divergence(i, j, k - 1)) )*rrf0(k);
+                +x[0]*(c2(k)*f.divergence(a, k)+c1(k)*f.divergence(b, k - 1)) )*rrf0(k);
   }
 };
 
@@ -353,19 +336,19 @@ void velocity_kernels(const Config& c, const Bounds& b, const VelocityTransport&
   const bool cor = c.icor == 1;
   const Real fcor = c.fcor, umove = c.umove, vmove = c.vmove;
   const int ni = b.ni, nj = b.nj, nk = b.nk;
-  Kokkos::parallel_for("advance_u", box3(1, ni + 1, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+  Kokkos::parallel_for(W ? "advance_u_weno" : "advance_u", box3(1, ni + 1, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
     Real ten = uten1(i, j, k);
     if (cor) ten = ten+fcor*( 0.25_r*( (v3d(i  , j, k)+v3d(i  , j + 1, k))
                                       +(v3d(i - 1, j, k)+v3d(i - 1, j + 1, k)) ) + vmove );
-    uten(i, j, k) = a.u<W>(i, j, k, u3d, ten);
+    uten(i, j, k) = a.horizontal<W, 1>(i, j, k, u3d, ten);
   });
-  Kokkos::parallel_for("advance_v", box3(1, ni, 1, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+  Kokkos::parallel_for(W ? "advance_v_weno" : "advance_v", box3(1, ni, 1, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
     Real ten = vten1(i, j, k);
     if (cor) ten = ten-fcor*( 0.25_r*( (u3d(i, j  , k)+u3d(i + 1, j  , k))
                                       +(u3d(i, j - 1, k)+u3d(i + 1, j - 1, k)) ) + umove );
-    vten(i, j, k) = a.v<W>(i, j, k, v3d, ten);
+    vten(i, j, k) = a.horizontal<W, 0>(i, j, k, v3d, ten);
   });
-  Kokkos::parallel_for("advance_w", box3(1, ni, 1, nj, 2, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+  Kokkos::parallel_for(W ? "advance_w_weno" : "advance_w", box3(1, ni, 1, nj, 2, nk), KOKKOS_LAMBDA(int i, int j, int k) {
     wten(i, j, k) = a.w<W>(i, j, k, w3d, wten1(i, j, k))+(a.c1(k)*buoy(i, j, k - 1)+a.c2(k)*buoy(i, j, k));
   });
 }
@@ -373,7 +356,7 @@ void velocity_kernels(const Config& c, const Bounds& b, const VelocityTransport&
 template <bool W>
 void tke_kernel(const Bounds& b, const VelocityTransport& a, Real dt, const FArray3& tke3d, const FArray3& tkea,
                 const FArray3& tketen, const FArray3& out) {
-  Kokkos::parallel_for("advance_tke", box3(1, b.ni, 1, b.nj, 2, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+  Kokkos::parallel_for(W ? "advance_tke_weno" : "advance_tke", box3(1, b.ni, 1, b.nj, 2, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
     const Real t = tkea(i, j, k)+dt*a.w<W>(i, j, k, tke3d, tketen(i, j, k));
     out(i, j, k) = t < 1.0e-10_r ? 0.0_r : t;
   });

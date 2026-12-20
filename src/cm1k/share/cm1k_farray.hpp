@@ -63,6 +63,14 @@ public:
       return m_view.data()[(i - m_lb[0]) + extent(0)*((j - m_lb[1]) + extent(1)*(k - m_lb[2]))
                            + stride3()*(n - m_lb[3])]; }
 
+  // Address of a point and the distance of its neighbours in j and k: for a
+  // kernel that reads many points around one, cheaper than one index
+  // computation each.
+  KOKKOS_FORCEINLINE_FUNCTION Real* at(int i, int j, int k) const requires(Rank == 3) { return &(*this)(i, j, k); }
+  KOKKOS_FORCEINLINE_FUNCTION Real* at(int i, int j, int k, int n) const requires(Rank == 4) { return &(*this)(i, j, k, n); }
+  KOKKOS_FORCEINLINE_FUNCTION int stride_j() const requires(Rank >= 3) { return extent(0); }
+  KOKKOS_FORCEINLINE_FUNCTION int stride_k() const requires(Rank >= 3) { return extent(0)*extent(1); }
+
   KOKKOS_FORCEINLINE_FUNCTION int lb(int d) const { return m_lb[d]; }
   KOKKOS_FORCEINLINE_FUNCTION int ub(int d) const { return m_ub[d]; }
   KOKKOS_FORCEINLINE_FUNCTION int extent(int d) const { return m_ub[d] - m_lb[d] + 1; }

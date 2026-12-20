@@ -59,16 +59,28 @@ KOKKOS_FORCEINLINE_FUNCTION Real upstrpd(Real s1, Real s2, Real s3, Real weps) {
   return s2 + phi*(s2-s1);
 }
 
-// Values along a grid line around a face: l(0) is the cell before the face
-// (smaller index), l(1) the cell after it. The field is anything that returns
-// its value for (i, j, k).
-template <typename Field>
-struct Line {
-  const Field& a;
-  int i, j, k, di, dj, dk;
-  KOKKOS_FORCEINLINE_FUNCTION Real operator()(int n) const { return a(i + n*di, j + n*dj, k + n*dk); }
+// The seven values of a field along a grid line around a point, read once for
+// the fluxes through the two faces of its cell. Levels outside lo..hi (which no
+// flux uses) repeat the last one inside.
+struct Pencil {
+  Real v[7];
+  KOKKOS_FORCEINLINE_FUNCTION Pencil(const Real* p, int stride) {
+    for (int n = 0; n < 7; ++n) v[n] = p[(n - 3)*stride];
+  }
+  KOKKOS_FORCEINLINE_FUNCTION Pencil(const Real* p, int stride, int lev, int lo, int hi) {
+    for (int n = 0; n < 7; ++n) v[n] = p[(Kokkos::min(Kokkos::max(lev + n - 3, lo), hi) - lev)*stride];
+  }
+  KOKKOS_FORCEINLINE_FUNCTION Real operator[](int n) const { return v[n + 3]; }
 };
-template <typename Field> Line(const Field&, int, int, int, int, int, int) -> Line<Field>;
+// Values around a face: l(0) is the cell before the face (smaller index), l(1)
+// the cell after it. Face 0 is the one after the pencil's point, -1 before it.
+template <int Face>
+struct Line {
+  const Pencil& p;
+  KOKKOS_FORCEINLINE_FUNCTION Real operator()(int n) const { return p[n + Face]; }
+};
+using After = Line<0>;
+using Before = Line<-1>;
 
 // Upwind-ordered stencil: s1..s5 with s3 the upwind cell.
 struct Stencil5 { Real s1, s2, s3, s4, s5; };
