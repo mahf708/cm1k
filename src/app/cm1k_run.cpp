@@ -33,6 +33,7 @@
 #include "driver/cm1k_diag.hpp"
 #include "init/cm1k_init.hpp"
 #include "io/cm1k_output.hpp"
+#include "radiation/cm1k_radiation.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -48,6 +49,12 @@
 using namespace cm1k;
 
 namespace {
+
+const Radiation* radiation(const Model& m) {
+  for (const auto& p : m.processes())
+    if (const auto* r = dynamic_cast<const Radiation*>(p.get())) return r;
+  return nullptr;
+}
 
 struct File {
   FILE* f = nullptr;
@@ -162,6 +169,7 @@ int run(int argc, char** argv) {
   else if (!restart_file.empty()) report("read", restart_file, m.load_restart(restart_file, hints));
   else m.load_dump(restart, restart_step);
   Kokkos::fence();
+  if (const auto* r = radiation(m); r && root) for (const auto& w : r->warnings(m)) std::printf("cm1k_run: WARNING: %s\n", w.c_str());
   if (root) std::printf("initial state in %.2f s; dry mass %.17g kg/m2 x points; %d acoustic steps\n", clock.seconds(), m.dyn().mass1(), m.nsound());
 
   const double dt = m.dt(), run_time = nl.getr("run_time", -999.0_r);
@@ -286,6 +294,13 @@ int run(int argc, char** argv) {
     std::printf("cm1k: finished at step %d, %.2f s; %lld steps in %.2f s (%.4f s/step, %.3e point-steps/s), %.2f s in all\n", m.nstep(), m.mtime(),
                 total_steps, total, total_steps ? total / double(total_steps) : 0.0,
                 total > 0 ? double(cfg.nx) * cfg.ny * cfg.nz * double(total_steps) / total : 0.0, clock.seconds());
+  if (const auto* r = radiation(m)) {
+    double mine = r->calls() > 0 ? r->seconds() / r->calls() : 0.0, most = 0, all = 0;
+    MPI_Reduce(&mine, &most, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
+    MPI_Reduce(&mine, &all, 1, MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD);
+    if (root) std::printf("radiation: %d calls of %.4f s, %.4f s on the slowest rank (one call is part of the initial state), blocks of %d columns\n",
+                          r->calls(), all / d.numprocs, most, r->block_columns());
+  }
   return 0;
 }
 

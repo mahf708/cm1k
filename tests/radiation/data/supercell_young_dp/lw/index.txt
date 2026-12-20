@@ -1,0 +1,15 @@
+#routine rrtmg lw        300
+#decomp 1 1 1 1 1 4 1 4
+lwten 8 3 1 4 1 4 0 41
+lwtenc 8 3 1 4 1 4 0 41
+lwupt 8 3 1 4 1 4 1 1
+lwuptc 8 3 1 4 1 4 1 1
+lwdnt 8 3 1 4 1 4 1 1
+lwdntc 8 3 1 4 1 4 1 1
+lwupb 8 3 1 4 1 4 1 1
+lwupbc 8 3 1 4 1 4 1 1
+lwdnb 8 3 1 4 1 4 1 1
+lwdnbc 8 3 1 4 1 4 1 1
+glw 8 3 1 4 1 4 1 1
+olr 8 3 1 4 1 4 1 1
+lwcf 8 3 1 4 1 4 1 1

@@ -1,0 +1,15 @@
+#routine rrtmg lw       2880
+#decomp 1 1 1 1 1 4 1 4
+lwten 4 3 1 4 1 4 0 101
+lwtenc 4 3 1 4 1 4 0 101
+lwupt 4 3 1 4 1 4 1 1
+lwuptc 4 3 1 4 1 4 1 1
+lwdnt 4 3 1 4 1 4 1 1
+lwdntc 4 3 1 4 1 4 1 1
+lwupb 4 3 1 4 1 4 1 1
+lwupbc 4 3 1 4 1 4 1 1
+lwdnb 4 3 1 4 1 4 1 1
+lwdnbc 4 3 1 4 1 4 1 1
+glw 4 3 1 4 1 4 1 1
+olr 4 3 1 4 1 4 1 1
+lwcf 4 3 1 4 1 4 1 1

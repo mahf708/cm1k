@@ -64,8 +64,10 @@ TEST_CASE("A model without the physics its options ask for does not step", "[dyn
   Namelist nl = testing::dry_case(16, 16, 12);
   Model unset(Config::from_namelist(nl), testing::decomp(16, 16));
   REQUIRE_THROWS(unset.step());
-  nl.set("radopt", "1");
+  const std::vector<std::pair<const char*, const char*>> morrison{{"ptype", "5"}, {"ihail", "0"}, {"irain", "0"}, {"iautoc", "0"}, {"ndcnst", "70.0"}, {"efall", "0"}};
+  for (const auto& kv : morrison) nl.set(kv.first, kv.second);
   Model m(Config::from_namelist(nl), testing::decomp(16, 16));
-  isentropic(m, 0.0, 0.0, 0.0);
-  REQUIRE_THROWS(m.step());
+  REQUIRE_THROWS_WITH(m.require_complete(), Catch::Contains("microphysics"));
+  m.add_default_processes();
+  REQUIRE_NOTHROW(m.require_complete());
 }

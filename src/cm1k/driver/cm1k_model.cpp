@@ -1,6 +1,7 @@
 #include "driver/cm1k_model.hpp"
 
 #include "microphysics/cm1k_morrison_process.hpp"
+#include "radiation/cm1k_radiation.hpp"
 #include "surface/cm1k_surface.hpp"
 #include "turbulence/cm1k_sgs.hpp"
 
@@ -180,7 +181,7 @@ void Model::write_dump(const std::string& root) const {
   for (const auto& p : m_proc) {
     RestartFields r;
     p->restart_fields(r);
-    if (!r.scalars().empty()) throw std::runtime_error("cm1k: dumps cannot hold the scalars of process '" + p->name() + "'; use write_restart()");
+    if (!r.dumpable()) throw std::runtime_error("cm1k: dumps cannot hold the scalars of process '" + p->name() + "'; use write_restart()");
     for (const auto& x : r.carried()) {
       if (m_fields.f2.count(x.name)) w.write<3>(x.name, as_level(m_fields.f2.at(x.name)));   // as read_field expects
       else if (m_fields.f3.count(x.name)) w.write<3>(x.name, m_fields.f3.at(x.name).a);   // columns: above
@@ -234,11 +235,14 @@ void Model::add(std::unique_ptr<Process> p) {
 }
 
 void Model::add_default_processes(bool keep_sgs_terms) {
-  if (m_c.bbc == 3) add(std::make_unique<Surface>());
-  if (m_c.use_tke()) add(std::make_unique<Sgs>(keep_sgs_terms));
-  if (m_c.testcase >= 1) add(std::make_unique<LargeScaleForcing>());
+  // solve1.F adds radiative heating before the sub-grid terms. Radiation reads
+  // the effective radii and the surface temperature, also at the start.
   if (m_c.ptype == 0) add(std::make_unique<PositiveVapor>());
   if (m_c.ptype == 5) add(std::make_unique<MorrisonProcess>());
+  if (m_c.bbc == 3) add(std::make_unique<Surface>());
+  if (m_c.radopt == 2) add(std::make_unique<Radiation>());
+  if (m_c.use_tke()) add(std::make_unique<Sgs>(keep_sgs_terms));
+  if (m_c.testcase >= 1) add(std::make_unique<LargeScaleForcing>());
 }
 
 void Model::require_complete() const {

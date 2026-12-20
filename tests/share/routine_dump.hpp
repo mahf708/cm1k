@@ -60,11 +60,11 @@ public:
     const auto it = m_arrays.find(n);
     if (it == m_arrays.end()) throw std::runtime_error(m_dir + ": no array " + n);
     const Array& a = it->second;
-    if (a.kind != int(sizeof(Real)) || int(a.lb.size()) != 3) throw std::runtime_error(n + ": unexpected kind or rank");
+    if (a.kind != int(sizeof(Real)) || (a.lb.size() != 3 && int(a.lb.size()) != R)) throw std::runtime_error(n + ": unexpected kind or rank");
     std::array<int, R> lb, ub;
     for (int d = 0; d < R; ++d) { lb[d] = a.lb[d]; ub[d] = a.ub[d]; }
-    for (int d = R; d < 3; ++d)
-      if (a.lb[d] != a.ub[d] && !first_layer) throw std::runtime_error(n + ": not a 2-d array");
+    for (int d = R; d < int(a.lb.size()); ++d)
+      if (a.lb[d] != a.ub[d] && !first_layer) throw std::runtime_error(n + ": has more dimensions than expected");
     FArray<R, HostSpace> h(n, lb, ub);
     const std::string file = m_dir + "/" + (m_packed ? "data" : n) + ".bin";
     std::ifstream f(file, std::ios::binary);
