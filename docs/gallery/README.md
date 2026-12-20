@@ -44,7 +44,8 @@ The full-size films are too large for the repository. They are in `/pscratch/sd/
 - The 3-d films blend two snapshots, moved with the mean wind of the cloud layer, to make the frames between them (`--between`).
 - The domain is periodic, so the 3-d views repeat it beyond its edges to fill the horizon.
 - `rico_evolution.png` leaves out records of the profile file with impossible values (issue 40): 192 records of cloud cover
-  and 24 of rain.
+  and 24 of rain. They came from two copies of the restarted run writing the same profile file at once, a launch mistake
+  of mine; since PR 42 cm1k_run refuses to start a second copy in the same directory. The maps and 3-d files are not affected.
 
 ## Making them again
 
