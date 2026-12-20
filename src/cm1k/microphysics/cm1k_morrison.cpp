@@ -1658,10 +1658,6 @@ KOKKOS_INLINE_FUNCTION bool Column::clear(int i, int j) const {
   return true;
 }
 
-struct DriverColumn {
-  Column c;
-  KOKKOS_INLINE_FUNCTION void operator()(int i, int j, int ic, int& err) const { c.driver(i, j, ic, err); }
-};
 struct GraupelColumn {
   Column c;
   KOKKOS_INLINE_FUNCTION void operator()(int i, int j, int ic, int& err) const { c.mp_graupel(i, j, ic, err); }
@@ -1750,14 +1746,12 @@ void Morrison::driver(Real dt, const FArray1& pi0, const FArray1& th0, const FAr
   c.pp3d = pp3d;
   c.th3d = th3d;
   c.q = q3d;
-  if (c.getvt) { run("morrison_driver", DriverColumn{c}); return; }
-
-  // Most columns are clear. Settle those first with a small kernel, so that
+  // Often most columns are clear. Settle those first with a small kernel, so that
   // the large one, with its work arrays, gets only the others.
   const int ni = m_ni, columns = m_ni * m_nj;
   const auto list = m_list;
   Kokkos::parallel_for("morrison_clear", box2(1, ni, 1, m_nj), KOKKOS_LAMBDA(int i, int j) {
-    list(i - 1 + ni * (j - 1)) = c.clear(i, j) ? 0 : 1;
+    list(i - 1 + ni * (j - 1)) = !c.getvt && c.clear(i, j) ? 0 : 1;
   });
   int active = 0;
   Kokkos::parallel_scan("morrison_list", Kokkos::RangePolicy<ExeSpace, Kokkos::IndexType<int>>(0, columns),
@@ -1768,7 +1762,7 @@ void Morrison::driver(Real dt, const FArray1& pi0, const FArray1& th0, const FAr
   const int block = m_ni * m_njb;
   for (int n0 = 0; n0 < active; n0 += block) {
     int e = 0;
-    Kokkos::parallel_reduce("morrison_driver", Kokkos::RangePolicy<ExeSpace, Kokkos::IndexType<int>>(0, std::min(block, active - n0)),
+    Kokkos::parallel_reduce("morrison_driver", Kokkos::RangePolicy<ExeSpace, Kokkos::IndexType<int>, Kokkos::LaunchBounds<64>>(0, std::min(block, active - n0)),
                             KOKKOS_LAMBDA(int ic, int& err) {
       const int n = list(columns + n0 + ic);
       c.driver(n % ni + 1, n / ni + 1, ic, err);

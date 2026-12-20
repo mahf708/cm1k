@@ -637,27 +637,24 @@ void Sgs::diffuse_scalars(Model& m) {
     const FArray3 sten = theta ? m.ten().thten1 : species(m.ten().qten, n);
     const FArray2 sflux = flux_in ? m.fields().f2.at(theta ? "thflux" : "qvflux") : FArray2();
     Kokkos::parallel_for("sgs_turbs", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) {
-      const ColumnOf ac(a, i, j), aw(a, i - 1, j), ae(a, i + 1, j), as(a, i, j - 1), an(a, i, j + 1);
-      const ColumnOf kw(kx, i, j), ke(kx, i + 1, j), ks(ky, i, j), kn(ky, i, j + 1);
-      const ColumnOf piv_(piv, i, j), low_(low, i, j), gam_(gam, i, j), del_(del, i, j), rho_(rho, i, j), rr_(rr, i, j), ten(sten, i, j);
       // theta - th0r reduces round-off, as in the advection
-      auto s = [&](const ColumnOf& x, int k) { return theta ? off(k)+x(k) : x(k); };
-      Real d = s(ac, 1);
-      if (flux_in) d = d+temc*(sflux(i, j)*rf(i, j, 1))*mh(1)*rr_(1);
-      d = d*piv_(1);
-      del_(1) = d;
+      auto s = [&](int ii, int jj, int k) { return theta ? off(k)+a(ii, jj, k) : a(ii, jj, k); };
+      Real d = s(i, j, 1);
+      if (flux_in) d = d+temc*(sflux(i, j)*rf(i, j, 1))*mh(1)*rr(i, j, 1);
+      d = d*piv(i, j, 1);
+      del(i, j, 1) = d;
       for (int k = 2; k <= nk; ++k) {
-        d = (s(ac, k)-low_(k)*d)*piv_(k);
-        del_(k) = d;
+        d = (s(i, j, k)-low(i, j, k)*d)*piv(i, j, k);
+        del(i, j, k) = d;
       }
       Real x = 0.0_r;
       for (int k = nk; k >= 1; --k) {
-        x = (k == nk) ? del_(k) : gam_(k)*x+del_(k);
-        const Real s0 = s(ac, k);
-        const Real turbz = rho_(k)*(x-s0)*rdt;
-        const Real turbx = -(ke(k)*(s(ae, k)-s0)*rdx-kw(k)*(s0-s(aw, k))*rdx)*rdx;
-        const Real turby = -(kn(k)*(s(an, k)-s0)*rdy-ks(k)*(s0-s(as, k))*rdy)*rdy;
-        ten(k) = ten(k)+((turbx+turby)+turbz)*rr_(k);
+        x = (k == nk) ? del(i, j, k) : gam(i, j, k)*x+del(i, j, k);
+        const Real s0 = s(i, j, k);
+        const Real turbz = rho(i, j, k)*(x-s0)*rdt;
+        const Real turbx = -(kx(i + 1, j, k)*(s(i + 1, j, k)-s0)*rdx-kx(i, j, k)*(s0-s(i - 1, j, k))*rdx)*rdx;
+        const Real turby = -(ky(i, j + 1, k)*(s(i, j + 1, k)-s0)*rdy-ky(i, j, k)*(s0-s(i, j - 1, k))*rdy)*rdy;
+        sten(i, j, k) = sten(i, j, k)+((turbx+turby)+turbz)*rr(i, j, k);
       }
     });
   }
