@@ -306,12 +306,13 @@ double Dyncore::dry_mass() const {
   const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
   const auto rho = m_s.rho;
   const auto rmh = m_g.rmh;
-  ExactSum::check_terms(std::int64_t(ni)*nj*nk);
   std::vector<ExactSum> s(1);
-  Kokkos::parallel_reduce("dry_mass", box3(1, ni, 1, nj, 1, nk),
-    KOKKOS_LAMBDA(int i, int j, int k, std::int64_t& hi, std::int64_t& lo) {
-      ExactSum::add(double(rho(i, j, k)*rmh(k)), hi, lo);
-    }, s[0].hi, s[0].lo);
+  sum_blocks(std::int64_t(ni)*nj, nk, s, [&](int k1, int k2, std::vector<ExactSum>& t) {
+    Kokkos::parallel_reduce("dry_mass", box3(1, ni, 1, nj, k1, k2),
+      KOKKOS_LAMBDA(int i, int j, int k, std::int64_t& hi, std::int64_t& lo) {
+        ExactSum::add(double(rho(i, j, k)*rmh(k)), hi, lo);
+      }, t[0].hi, t[0].lo);
+  });
   allreduce(m_d, s);
   return s[0].value();
 }
@@ -321,13 +322,14 @@ void Dyncore::conserve_mass() {
   const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
   const auto rho = m_s.rho, pp3d = m_s.pp3d;
   const auto rmh = m_g.rmh, pi0 = m_g.pi0;
-  ExactSum::check_terms(std::int64_t(ni)*nj*nk);
   std::vector<ExactSum> s(2);
-  Kokkos::parallel_reduce("apmasscon", box3(1, ni, 1, nj, 1, nk),
-    KOKKOS_LAMBDA(int i, int j, int k, std::int64_t& mh, std::int64_t& ml, std::int64_t& ph, std::int64_t& pl) {
-      ExactSum::add(double(rho(i, j, k)*rmh(k)), mh, ml);
-      ExactSum::add(double(pi0(k)+pp3d(i, j, k)), ph, pl);
-    }, s[0].hi, s[0].lo, s[1].hi, s[1].lo);
+  sum_blocks(std::int64_t(ni)*nj, nk, s, [&](int k1, int k2, std::vector<ExactSum>& t) {
+    Kokkos::parallel_reduce("apmasscon", box3(1, ni, 1, nj, k1, k2),
+      KOKKOS_LAMBDA(int i, int j, int k, std::int64_t& mh, std::int64_t& ml, std::int64_t& ph, std::int64_t& pl) {
+        ExactSum::add(double(rho(i, j, k)*rmh(k)), mh, ml);
+        ExactSum::add(double(pi0(k)+pp3d(i, j, k)), ph, pl);
+      }, t[0].hi, t[0].lo, t[1].hi, t[1].lo);
+  });
   allreduce(m_d, s);
   m_mass2 = s[0].value();
   const double p2 = s[1].value();
