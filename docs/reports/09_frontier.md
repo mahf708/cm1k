@@ -68,12 +68,12 @@ Runs that keep their halo plans did not fail with the default: BOMEX on 4 GCDs f
 
 ## Tuning
 
-Kernel times (kokkos-tools, jobs 6204884 and 6204895): the five loops of the acoustic step take 74% of the dynamics, the vertical solver alone 27 to 30%.
+Kernel times (kokkos-tools, jobs 6204884 and 6204895): the five loops of the acoustic step take about 70% of the kernel time of the dynamics, the vertical solver alone 27 to 30%.
 Three changes, all with the same bits:
 
 | Change | Effect on one GCD |
 |---|---|
-| `box3` tiles 128 x 2 x 1 on HIP (Kokkos: 32 x 2 x 4); best of 19 tried | dynamics and RICO +12% |
+| `box3` tiles 128 x 2 x 1 on HIP (Kokkos: 32 x 2 x 4); of 19 tried, the best for RICO; 128 x 4 x 1 is as good for the dynamics | dynamics and RICO +12% |
 | Halo loops keep Kokkos' tiles (`slab3`) | halo loops take half the time they take with the long tiles |
 | Vertical solver keeps level k-1 in registers, and `box2` tiles 256 x 1 on HIP | solver 8.5 to 6.9 s of a 29 s run |
 
@@ -106,7 +106,7 @@ Weak scaling, 768 x 768 x 75 per GCD, 50 steps:
 | 32 | 4 | 0.685 | 0.534 | 97% |
 | 64 | 8 | 0.684 | 0.536 | 97% |
 
-One run per row. Repeated runs of one case differ by up to 4%. All checksums are the same before and after.
+One run per row. Repeated runs of one case differ by up to 5%. All checksums are the same before and after.
 
 All physics of RICO (Morrison, turbulence, surface), 512 x 512 x 100 per GCD, first 50 steps from the start, so without clouds:
 
