@@ -73,8 +73,8 @@ Config Config::from_namelist(const Namelist& nl) {
   c.cm1setup = nl.geti("cm1setup");
   c.adapt_dt = nl.geti("adapt_dt");
   require_01("adapt_dt", c.adapt_dt);
-  c.tapfrq = nl.getr("tapfrq", 0.0_r); c.rstfrq = nl.getr("rstfrq", 0.0_r); c.statfrq = nl.getr("statfrq", 0.0_r);
-  if (nl.getb("dodomaindiag", false)) c.diagfrq = nl.getr("diagfrq", 0.0_r);
+  c.tapfrq = nl.getd("tapfrq", 0); c.rstfrq = nl.getd("rstfrq", 0); c.statfrq = nl.getd("statfrq", 0);
+  if (nl.getb("dodomaindiag", false)) c.diagfrq = nl.getd("diagfrq", 0);
   if (c.adapt_dt == 1) {
     c.viscosity = nl.getr("viscosity"); c.pr_num = nl.getr("pr_num");
     if (!(c.pr_num > 0.0_r)) throw std::runtime_error("cm1k: pr_num must be positive");

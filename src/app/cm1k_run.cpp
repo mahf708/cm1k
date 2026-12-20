@@ -166,7 +166,7 @@ int run(int argc, char** argv) {
 
   const double dt = m.dt(), run_time = nl.getr("run_time", -999.0_r);
   const double timax = run_time > 0 ? m.mtime() + run_time : double(nl.getr("timax"));
-  double rstfrq = nl.getr("rstfrq", 0.0_r);
+  double rstfrq = cfg.rstfrq;
   if (rstfrq > 0 && !restart_files_available()) {
     if (root) std::printf("cm1k_run: WARNING: rstfrq = %g, but this build cannot write restart files (CM1K_ENABLE_PNETCDF)\n", rstfrq);
     rstfrq = 0;
@@ -254,7 +254,7 @@ int run(int argc, char** argv) {
   if (cold || write_now) {
     statistics();
     if (cfg.diagfrq > 0) profiles();
-    if (nc && nl.getr("tapfrq", 0.0_r) > 0) snapshot(nc->at_output_time());
+    if (nc && cfg.tapfrq > 0) snapshot(nc->at_output_time());
     if (dump && cold) write_dump();
   }
   bool fresh = true;   // statistics for this step written

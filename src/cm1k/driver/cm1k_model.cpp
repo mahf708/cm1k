@@ -272,7 +272,10 @@ void Model::step() {
 }
 
 double Model::diffusion_number(Real dt) const {
-  if (!m_fields.f3.count("kmh")) return 0.0;
+  if (!m_fields.f3.count("kmh")) {   // no sub-grid scheme: CM1 keeps its initial values
+    const double k = std::max(m_c.viscosity, m_c.viscosity/m_c.pr_num), a = k*dt*m_g.rdx*m_g.rdx, b = k*dt*m_g.rdy*m_g.rdy;
+    return std::sqrt(a*a+b*b);
+  }
   const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
   const auto kmh = m_fields.f3.at("kmh").a, khh = m_fields.f3.at("khh").a, kmv = m_fields.f3.at("kmv").a;
   const Real dtdx = dt*m_g.rdx*m_g.rdx, dtdy = dt*m_g.rdy*m_g.rdy;
@@ -280,7 +283,9 @@ double Model::diffusion_number(Real dt) const {
   Kokkos::parallel_reduce("diffusion_number", box3(1, ni, 1, nj, 2, nk), KOKKOS_LAMBDA(int i, int j, int k, double& m) {
     const Real x = Kokkos::fmax(Kokkos::fmax(kmh(i, j, k), khh(i, j, k)), kmv(i, j, k));
     const Real a = x*dtdx, b = x*dtdy;
-    const double s = Kokkos::sqrt( a*a+b*b );
+    double s = Kokkos::sqrt( a*a+b*b );
+    const Real all = kmh(i, j, k)+khh(i, j, k)+kmv(i, j, k);
+    if (all != all) s = Kokkos::Experimental::infinity_v<double>;   // fmax drops a NaN
     if (s > m) m = s;
   }, Kokkos::Max<double>(ks));
   return allreduce_max(m_d, ks);

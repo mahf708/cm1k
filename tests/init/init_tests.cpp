@@ -1,9 +1,11 @@
 #include "cm1k_testing.hpp"
 
 #include "driver/cm1k_diag.hpp"
+#include "driver/cm1k_time_control.hpp"
 #include "init/cm1k_init.hpp"
 #include "init/cm1k_random.hpp"
 
+#include <limits>
 #include <catch2/catch.hpp>
 
 #include <cmath>
@@ -170,4 +172,33 @@ TEST_CASE("Adaptive time step: grows by 10%, lands on output times, restart is e
   if (d.numprocs > 1) MPI_Barrier(d.comm);
 #endif
   if (d.myid == 0) std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("Time control: long first step, acoustic cap, restart at the cap, NaN", "[time]") {
+  Config c;
+  c.adapt_dt = 1; c.dx = c.dy = 125; c.dtl = 60; c.cm1setup = 0;
+  TimeControl t(c);          // too long for the acoustic steps: shortened, not refused
+  t.start(0.1);
+  REQUIRE(t.nsound() == 192);
+  REQUIRE(std::fabs(t.dbldt() - 40.0) < 1.0e-4);
+  TimeControl r(c);          // the cap may round up; a restart must take it as it is
+  r.restart(100.0, t.pack());
+  REQUIRE(r.nsound() == t.nsound());
+  REQUIRE(r.dbldt() == t.dbldt());
+
+  // the file number follows from the step that has just ended, not the next one
+  c.dx = c.dy = 1000; c.dtl = 1; c.tapfrq = 1.2; c.statfrq = 1.22;
+  TimeControl a(c);
+  a.start(0.01);
+  double time = 0;
+  a.begin_step(time); time += a.dbldt(); a.end_step(time, 0.01, 0.0);
+  REQUIRE(a.due(TimeControl::Tape));
+  REQUIRE(a.dbldt() < 0.5*a.last_dt());
+  REQUIRE(time + 0.1*a.last_dt() >= 1.2);
+
+  c.cm1setup = 1; c.tapfrq = c.statfrq = 0;
+  TimeControl n(c);
+  n.start(0.01);
+  n.begin_step(0.0);
+  REQUIRE_THROWS(n.end_step(1.0, 0.01, std::numeric_limits<double>::infinity()));
 }

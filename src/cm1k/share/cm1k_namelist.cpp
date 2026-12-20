@@ -210,6 +210,14 @@ void require(const Namelist& nl, const std::string& key) {
 }
 } // namespace
 int Namelist::geti(const std::string& key) const { require(*this, key); return geti(key, 0); }
+double Namelist::getd(const std::string& key, double def) const {
+  const auto v = getv(key);
+  if (v.empty()) return def;
+  std::string s = lower(v[0]);
+  std::replace(s.begin(), s.end(), 'd', 'e');
+  try { return std::stod(s); }
+  catch (...) { throw std::runtime_error("cm1k: namelist value for '" + key + "' is not a real: " + v[0]); }
+}
 Real Namelist::getr(const std::string& key) const { require(*this, key); return getr(key, Real(0)); }
 bool Namelist::getb(const std::string& key) const { require(*this, key); return getb(key, false); }
 

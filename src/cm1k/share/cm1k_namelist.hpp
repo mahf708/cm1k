@@ -33,6 +33,7 @@ public:
   bool has(const std::string& key) const;
   int geti(const std::string& key, int def) const;
   Real getr(const std::string& key, Real def) const;
+  double getd(const std::string& key, double def) const;   // what CM1 declares double precision (the output intervals)
   bool getb(const std::string& key, bool def) const;
   std::string gets(const std::string& key, const std::string& def) const;
   // Without a default: throw when the namelist does not set the variable.

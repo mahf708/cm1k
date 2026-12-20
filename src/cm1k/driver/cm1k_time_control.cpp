@@ -10,11 +10,11 @@ namespace cm1k {
 
 TimeControl::TimeControl(const Config& c)
   : m_adapt(c.adapt_dt == 1), m_limit_k(c.cm1setup >= 1), m_dtl(c.dtl), m_dx(c.dx), m_dy(c.dy),
-    m_k0(std::max(c.viscosity, c.viscosity/c.pr_num)), m_dt(c.dtl), m_dbldt(double(c.dtl)),
-    m_nsound(acoustic_steps(c.dx, c.dy, double(c.dtl)))
+    m_k0(std::max(c.viscosity, c.viscosity/c.pr_num)), m_dt(c.dtl), m_dbldt(double(c.dtl)), m_last_dt(m_dbldt)
 {
-  const Real every[4] = {c.tapfrq, c.rstfrq, c.statfrq, c.diagfrq};
-  for (int n = 0; n < 4; ++n) m_alarm[n].every = std::max(0.0, double(every[n]));
+  if (!m_adapt) m_nsound = acoustic_steps(m_dx, m_dy, m_dbldt);   // adaptive: start() or restart() finds it
+  const double every[4] = {c.tapfrq, c.rstfrq, c.statfrq, c.diagfrq};
+  for (int n = 0; n < 4; ++n) m_alarm[n].every = std::max(0.0, every[n]);
 }
 
 void TimeControl::set_next(Alarm& a, double mtime) const {
@@ -38,6 +38,7 @@ void TimeControl::start(double cfl) {
   } else {
     m_nsound = acoustic_steps(m_dx, m_dy, m_dbldt);
   }
+  m_last_dt = m_dbldt;
 }
 
 // order of pack(): dbldt, count, sum_dt, sum_cfl, reset, then every and next of each alarm
@@ -58,8 +59,10 @@ void TimeControl::restart(double mtime, const std::vector<double>& v) {
   if (m_adapt) {
     m_dbldt = v[0];
     m_dt = Real(m_dbldt);
-    m_nsound = acoustic_steps(m_dx, m_dy, m_dbldt);
+    double same = m_dbldt;   // already shortened, so any further change is rounding
+    m_nsound = acoustic_steps(m_dx, m_dy, m_dbldt, &same);
   }
+  m_last_dt = m_dbldt;
   m_count = v[1]; m_sum_dt = v[2]; m_sum_cfl = v[3]; m_reset = v[4] != 0;
   for (int n = 0; n < 4; ++n) {
     auto& a = m_alarm[n];
@@ -74,6 +77,7 @@ void TimeControl::begin_step(double mtime) {
 }
 
 void TimeControl::end_step(double mtime, double cfl, double ks) {
+  m_last_dt = m_dbldt;
   if (m_adapt) {
     m_last_cfl = cfl;
     new_dt(mtime, Real(cfl), Real(ks), false);

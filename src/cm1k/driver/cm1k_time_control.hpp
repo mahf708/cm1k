@@ -40,6 +40,7 @@ public:
   double dbldt() const { return m_dbldt; }    // the same before rounding; advances the clock
   int nsound() const { return m_nsound; }
   bool due(Event e) const { return m_alarm[e].fired; }   // at the end of the last step
+  double last_dt() const { return m_last_dt; }           // of the last step; before the first step dbldt()
   double last_cfl() const { return m_last_cfl; }         // end_step's argument
   // averages since the last statistics, as CM1 writes them (dt, cflmax)
   double mean_dt() const { return m_sum_dt / m_count; }
@@ -53,8 +54,8 @@ private:
   bool m_adapt, m_limit_k;
   Real m_dtl, m_dx, m_dy, m_k0;
   Real m_dt;
-  double m_dbldt;
-  int m_nsound;
+  double m_dbldt, m_last_dt = 0;
+  int m_nsound = 0;
   std::array<Alarm, 4> m_alarm;
   bool m_reset = true;                        // statistics were written: start new averages
   double m_count = 0, m_sum_dt = 0, m_sum_cfl = 0, m_last_cfl = 0;
