@@ -314,7 +314,7 @@ TEST_CASE("Averages over cloud classes and boundary-layer heights", "[io]") {
   Namelist nl = testing::dry_case(nx, ny, nk);
   for (const auto& [k, v] : std::vector<std::pair<const char*, const char*>>{{"testcase", "3"}, {"isnd", "19"}, {"iwnd", "9"}, {"iinit", "0"}, {"irandp", "0"}, {"iorigin", "2"},
                              {"ibalance", "0"}, {"stretch_z", "0"}, {"icor", "1"}, {"lspgrad", "2"}, {"fcor", "0.376e-4"}, {"ptype", "5"}, {"ihail", "0"},
-                             {"ndcnst", "100.0"}, {"efall", "0"}, {"irdamp", "1"}, {"zd", "1800.0"}, {"output_sfcdiags", "2"}})
+                             {"ndcnst", "100.0"}, {"efall", "0"}, {"irdamp", "1"}, {"zd", "1800.0"}, {"output_sfcdiags", "2"}, {"output_maps", "1"}, {"map_z1", "590.0"}})
     nl.set(k, v);
   const Config c = Config::from_namelist(nl);
   const Decomp d = testing::decomp(nx, ny);
@@ -389,6 +389,18 @@ TEST_CASE("Averages over cloud classes and boundary-layer heights", "[io]") {
   for (const char* n : {"zinv", "zi", "zimin", "zimax", "ziq", "zitb"}) { INFO(n); REQUIRE(profile(n, 1) == Approx(ktop * 40.0)); }
   REQUIRE(profile("zivar", 1) == Approx(0.0).margin(1e-3));
   for (const char* n : {"zinv", "zi"}) for (double x : read(snap, n)) REQUIRE(x == Approx(ktop * 40.0));
+  // the maps (output_maps): cloud in levels 11 to 20, w at the w level nearest to 590 m, the lowest level
+  const auto top = read(snap, "ctop"), base = read(snap, "cbase"), w600 = read(snap, "w_z1"), th1 = read(snap, "th1"), qv1 = read(snap, "qv1");
+  REQUIRE(top.size() == size_t(nx * ny));
+  for (int jg = 1; jg <= ny; ++jg) for (int ig = 1; ig <= nx; ++ig) {
+    const size_t at = size_t(ig - 1 + nx * (jg - 1));
+    const bool cloud = ig <= 10 && jg <= 4, rain = ig > 10 && jg <= 2;
+    REQUIRE(top[at] == Approx(cloud ? 800.0 : 0.0));
+    REQUIRE(base[at] == Approx(cloud ? 400.0 : 0.0));
+    REQUIRE(w600[at] == Approx(cloud && ig <= 5 ? 3.0 : 0.0));
+    REQUIRE(th1[at] == Approx(rain ? 299.0 : 300.0));
+    REQUIRE(qv1[at] == Approx(0.012));
+  }
   MPI_Barrier(d.comm);   // the other ranks may still be reading
   if (d.myid == 0) std::filesystem::remove_all(dir);
   MPI_Barrier(d.comm);

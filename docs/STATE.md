@@ -132,6 +132,10 @@ under a low model top ([report 07](reports/07_rrtmg.md)); `CM1K_RRTMG_DATA_DIR` 
 `RRTMG_LW_DATA` and `RRTMG_SW_DATA` are, if not in the working directory; `CM1K_RRTMG_SCRATCH_GIB`
 limits the memory of a call.
 
+`output_maps = 1` adds maps to the snapshots, for pictures and animations: cloud top and base (`ctop`, `cbase`: qc >= 1e-5 kg/kg, 0 without cloud), `th1` and `qv1`
+at the lowest level, and the vertical velocity `w_z1` to `w_z3` at the w levels nearest to `map_z1` to `map_z3` (m; 0: none). With the 3-d switches off, a
+snapshot of 2048 x 2048 columns is about 0.3 GB.
+
 ## Adding a component
 
 1. Derive from `Process`. `role()` is `"microphysics"`, `"sgs"`, `"surface"` or
