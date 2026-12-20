@@ -84,14 +84,14 @@ constexpr bool kDeviceMpi = false;
 void pack(const FArray3& a, int i1, int i2, int j1, int j2, int k1, int k2,
           const Kokkos::View<Real*, Device>& buf, int offset) {
   const int n1 = i2 - i1 + 1, n2 = j2 - j1 + 1;
-  Kokkos::parallel_for("halo_pack", box3(i1, i2, j1, j2, k1, k2), KOKKOS_LAMBDA(int i, int j, int k) {
+  Kokkos::parallel_for("halo_pack", slab3(i1, i2, j1, j2, k1, k2), KOKKOS_LAMBDA(int i, int j, int k) {
     buf(offset + (i - i1) + n1 * ((j - j1) + n2 * (k - k1))) = a(i, j, k);
   });
 }
 void unpack(const FArray3& a, int i1, int i2, int j1, int j2, int k1, int k2,
             const Kokkos::View<Real*, Device>& buf, int offset) {
   const int n1 = i2 - i1 + 1, n2 = j2 - j1 + 1;
-  Kokkos::parallel_for("halo_unpack", box3(i1, i2, j1, j2, k1, k2), KOKKOS_LAMBDA(int i, int j, int k) {
+  Kokkos::parallel_for("halo_unpack", slab3(i1, i2, j1, j2, k1, k2), KOKKOS_LAMBDA(int i, int j, int k) {
     a(i, j, k) = buf(offset + (i - i1) + n1 * ((j - j1) + n2 * (k - k1)));
   });
 }

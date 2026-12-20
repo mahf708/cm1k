@@ -2,6 +2,7 @@
 module load PrgEnv-gnu/8.7.0 gcc-native/14.2 cray-mpich/9.1.0 cray-parallel-netcdf/1.12.3.21 cmake/3.31.11 ninja/1.13.2 rocm/7.1.1 craype-accel-amd-gfx90a
 module unload darshan-runtime
 export MPICH_GPU_SUPPORT_ENABLED=1
-# Cray MPI's GPU-to-GPU IPC faulted (GPU memory access fault) in restart_tests on 4 ranks, where halo buffers are freed and allocated
-# again during the run; without it 16 of 16 runs pass. See docs/reports/09_frontier.md before turning it on.
-export MPICH_GPU_IPC_ENABLED=${MPICH_GPU_IPC_ENABLED:-0}
+# Cray MPI caches links to GPU buffers of the other ranks on a node. Without this it keeps using them after the buffer was freed, and the
+# GPU faults (restart_tests on 4 ranks). Recommended in OLCF's Frontier guide; off by default. See docs/reports/09_frontier.md.
+export GTL_ENABLE_HSA_IPC_SIGNAL_CACHE=1
+export HSA_ENABLE_IPC_MODE_LEGACY=1
