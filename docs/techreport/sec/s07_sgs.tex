@@ -91,6 +91,8 @@ products, interpolated to $w$ levels, and added to \fn{tkesrc}.
 with $u_1$, $s_1$ the ground-relative wind and speed at the lowest level (\S\ref{sec:surface})
 and the overbar an average to the $u$ point; $\tau_{23}$ likewise. With \nl{bbc=1} (free slip),
 $\tau_{13}(1)=\tau_{13}(2)$. At the top (\nl{tbc=1}) $\tau_{13}(n_k{+}1)=\tau_{13}(n_k)$.
+Copying the stress of the next level is CM1's choice; with \nl{fix_free_slip=1} (group \fn{\&cm1k})
+the stress at a free-slip boundary is zero instead, at the bottom and the top.
 
 \impl{turbulence/cm1k_sgs.cpp}{Sgs::surface_stress}
 
@@ -118,7 +120,8 @@ $e$ & $S_e + P_s + \rho_f^{-1}\big[\partial_x(2\bar\rho_f\bar K_{mh}\partial_x e
 Points to note when reading these kernels:
 \begin{itemize}
 \item The vertical diffusion of $w$ uses $K_{mh}$, as in the Fortran; with \nl{tconfig=1} this
-  is the same array as $K_{mv}$.
+  is the same array as $K_{mv}$. With \nl{tconfig=2} they differ, and \nl{fix_wdiff=1} (group
+  \fn{\&cm1k}) uses $K_{mv}$.
 \item TKE diffuses with $2K_m$ (UCLA change A1), and with \nl{bbc=3} no TKE flux crosses the
   surface; with \nl{bbc=1} the flux between levels 1 and 2 is included.
 \item The surface fluxes $F_\theta$ (\fn{thflux}) and $F_{q_v}$ (\fn{qvflux}) of

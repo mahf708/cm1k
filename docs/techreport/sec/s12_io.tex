@@ -14,7 +14,7 @@ File & Interval & Contents\\
 \fn{cm1out_diag.nc} & \nl{diagfrq} & horizontal means, variances and fluxes, cloud statistics (\fn{domaindiag.F})\\
 \fn{stats.txt} & \nl{statfrq} & a text summary: extremes, Courant number, $\Delta t$, dry mass\\
 \fn{profiles_NNNNNN.txt} & \nl{diagfrq} & means and variances, when built without netCDF\\
-\fn{restart_NNNNNNNN.nc} & \nl{rstfrq} & the restart file (below)\\
+\fn{restart_NNNNNNNN.nc} & \nl{rstfrq} & the restart file (below); \fn{_partNNNN} when split\\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -24,6 +24,18 @@ bands of rows, and \fn{--stripes N} sets the Lustre striping of new files (defau
 GB, at most four per node and 128). On Perlmutter, write
 through the \fn{NcFile} wrapper only: PnetCDF 1.12.3 there writes zeros when it converts
 \fn{float} or \fn{int} to \fn{NC_DOUBLE}.
+
+Fields added since the first release: CAPE, CIN, LCL and LFC of a 500\,m mixed-layer parcel in
+the statistics; reflectivity \fn{dbz} and composite \fn{cref} (\nl{output_dbz}); fall speeds
+(\nl{output_fallvel}); running extremes such as \fn{sws} (\nl{output_sws}); 3-D cloud fraction
+and clear-sky fluxes with \nl{output_radten}; horizontal maps at three heights
+(\nl{output_maps}, \nl{map_z1}--\nl{map_z3}, group \fn{\&cm1k}). With \nl{budgets=1} (group
+\fn{\&cm1k}) cm1k writes domain-mean budgets per process of $\theta$, $q_v$, $u$, $v$, total water
+and energy (\fn{thb_*}, \fn{qvb_*}, \fn{ub_*}, \fn{vb_*}, \fn{wat_*}, \fn{ene_*}). These are
+cm1k's own and not CM1's per-term budgets; they change no result. A NaN in a statistic makes
+its extremes infinite, so a bad state shows in \fn{stats.txt}.
+
+\impl{driver/cm1k_budget.hpp}{Budget::tendencies, Budget::state}
 
 \impl{io/cm1k_output.cpp}{Output::write_snapshot, Output::write_statistics, Output::write_profiles}
 \impl{io/cm1k_statpack.cpp}{statistics}

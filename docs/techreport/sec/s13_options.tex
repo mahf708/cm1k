@@ -75,7 +75,16 @@ Option & Accepted & Notes\\
 \nl{efall}, \nl{do_subcloud_homog} & 0, false & \\
 \nl{radopt} & 0, 2 & 2 needs \nl{ptype=5} and \nl{bbc=3}\\
 \nl{dtrad} & $>0$ & \\
-\nl{rad_full_sun} & 0, 1 & cm1k only, with \fn{--set} or in the group \fn{\&cm1k}; \S\ref{sec:radiation}\\
+\midrule
+\multicolumn{3}{l}{\emph{cm1k only: group \fn{\&cm1k} or \fn{--set}; all off by default}}\\
+\nl{rad_full_sun} & 0, 1 & light in the bands CM1 loses under a low top; \S\ref{sec:radiation}\\
+\nl{rad_index_seeds} & 0, 1 & McICA seeds from the column number\\
+\nl{fix_swddni} & 0, 1 & \fn{swddni} finite at sunrise (diagnostic only)\\
+\nl{fix_wdiff} & 0, 1 & $w$ diffuses with $K_{mv}$ (\nl{tconfig=2}); \S\ref{sec:sgs}\\
+\nl{fix_free_slip} & 0, 1 & zero stress at free-slip boundaries\\
+\nl{fix_calm_znt} & 0, 1 & \nl{set_ust=1}: $z_0\le z_a$\\
+\nl{budgets} & 0, 1 & per-process budgets; changes no result\\
+\nl{output_maps} & 0, 1 & maps at \nl{map_z1}, \nl{map_z2}, \nl{map_z3}\\
 \bottomrule
 \end{longtable}
 
@@ -84,7 +93,8 @@ Option & Accepted & Notes\\
 \begin{verbatim}
 cm1k_run <namelist.input> [--out DIR] [--set name=value] [--steps N] [--dump]
          [--restart DIR N | --restart-file F] [--io-hint K=V] [--checksum]
-         [--member N] [--files N] [--stripes N] [--write-now] [--no-netcdf]
+         [--member N] [--files N] [--restart-files N] [--background-io]
+         [--stripes N] [--write-now] [--no-netcdf]
 \end{verbatim}
 \begin{description}[font=\normalfont\ttfamily]
 \item[--set name=value] overrides a namelist value (repeatable), e.g.\ \fn{--set nx=768}.
@@ -94,6 +104,8 @@ cm1k_run <namelist.input> [--out DIR] [--set name=value] [--steps N] [--dump]
 \item[--member N] the random seed of ensemble member $N$ (\S\ref{sec:init}).
 \item[--checksum] prints \fn{Model::checksum} (the dynamics) with every statistics line, and at the end one of the whole restart state.
 \item[--files, --stripes, --io-hint] snapshots split into bands of rows, their Lustre stripe count, and MPI-IO or PnetCDF hints for snapshots and restart files.
+\item[--restart-files N] writes each restart as $N$ files \fn{restart_NNNNNNNN_partNNNN.nc}, by bands of rows of ranks; \fn{--restart-file} reads them by the name without \fn{_partNNNN}. A run killed while writing leaves only \fn{.tmp} files beside the previous restart, from which it continued to the same bits on another rank count (report 05).
+\item[--background-io] writes snapshots and restarts from a thread while the model steps on; needs an MPI library with \fn{MPI_THREAD_MULTIPLE}, and warns and writes in the foreground otherwise.
 \item[--write-now] after a restart, writes all output for the starting state too (it is always written at $t=0$).
 \item[--no-netcdf] text output only.
 \end{description}

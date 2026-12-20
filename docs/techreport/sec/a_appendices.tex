@@ -64,6 +64,11 @@ reported there kept every bit of the result.
   The Fortran's are not; see Appendix~\ref{app:validation}.
 \item \textbf{\nl{rad_full_sun=1}} restores the sunlight that CM1's shortwave loses under a low
   model top (\S\ref{sec:radiation}). The default keeps CM1's behaviour.
+\item \textbf{Corrections that are off by default}: \nl{fix_wdiff}, \nl{fix_free_slip},
+  \nl{fix_calm_znt}, \nl{fix_swddni} and \nl{rad_index_seeds} (Table in \S\ref{sec:options}).
+  With all of them off, cm1k matches the Fortran bit for bit.
+\item \textbf{RRTMG stops} (\fn{kTropopause}) where the Fortran would pick a layer silently when
+  pressure rises with height near 96\,hPa.
 \item \textbf{Restart files} are cm1k's own: one CDF-5 file, independent of the decomposition,
   with per-array checksums. CM1's restart files (\nl{irst=1}) are not read.
 \item \textbf{Warnings} at start-up for two CM1 behaviours that are kept: the low-top sunlight

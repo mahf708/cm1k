@@ -79,7 +79,7 @@ Moving grid & \texttt{imove=1} & & bitwise \\
 Initial state, random perturbations & \texttt{testcase=3,7} & & bitwise \\
 Output (netCDF, CM1 layout) and restarts & \texttt{output\_filetype=5} & & see \S\ref{sec:io} \\\midrule
 MAGPIE forcing, nudging, SST & \texttt{testcase=17} & & not ported (code not in oracle) \\
-Budget diagnostics, Cn$^2$ & & & not ported \\\bottomrule
+CM1's per-term budgets, Cn$^2$ & & & not ported \\\bottomrule
 \end{tabular}
 \end{table}
 
@@ -213,7 +213,7 @@ Second, the peak TKE of \cmk\ is 0.001 higher than the Fortran's. The likely rea
 
 Because the same-seed runs carry the same bits, they cannot test the statistics independently.
 Double-precision members, which drift from the Fortran (\S\ref{sec:dp}), can.
-For 24 BOMEX members, cloud cover, liquid water path and peak cloud fraction agree with the 48 Fortran members ($t$-tests, $p=0.13$, 0.67, 0.27); peak TKE is 1.2\% higher ($p=0.03$), of which a tenth is the TKE definition above; with four quantities tested, one at $p=0.03$ may be chance.
+For 24 BOMEX members, cloud cover, liquid water path and peak cloud fraction agree with the 48 Fortran members ($t$-tests, $p=0.13$, 0.67, 0.27); peak TKE first came out 1.2\% higher ($p=0.03$), but with 72 more double- and 48 more single-precision \cmk\ members (96 in all, against 60) the difference is $+0.2\pm0.8$\% ($p=0.6$): it was chance (report 08).
 For 16 RICO members, none of seven quantities, rain included, differs from the 16 Fortran members ($p=0.33$ to 0.96).
 
 The acceptance criterion agreed for the project is that independent \cmk\ members lie within the Fortran mean $\pm3\sigma$ at every profile level and in every time-series metric about as often as Fortran members do against their own ensemble.
@@ -225,7 +225,7 @@ For RICO the check is weak, since even 0 of 16 would not differ significantly; t
 
 \cmk\ writes CM1's snapshot, statistics and profile files with the same names, units and layout, including the averages over cloud, cloud-core, updraft and downdraft points.
 After 100 steps of BOMEX and RICO, every shared snapshot variable and all 110 statistics agree with the Fortran within $10^{-5}$ of their range; the profiles differ only in resolved TKE (the definition above) and, in single precision, in third moments (up to $2\times10^{-2}$ relative), for the summation reason above (report 06).
-The budgets are not written yet.
+Budgets per process (\texttt{budgets=1}; \cmk's own, not CM1's per-term budgets), CAPE, reflectivity and running extremes are written since 20 December (report 06).
 
 %=====================================================================
 \section{Performance}\label{sec:perf}
@@ -322,7 +322,8 @@ The grids, the forcing and the hardware differ, so we draw no speed-up factor fr
 \item \textbf{The MAGPIE case has not been run.} Its time-varying forcing, nudging and SST code (\texttt{testcase=17}) and its input files are not yet in the reference model. All large runs here use RICO forcing.
 \item \textbf{Clouds at scale.} Only 6~h of grid A were run with clouds; B and C were timed for 60 clear steps. Load imbalance from organised convection is unmeasured.
 \item \textbf{Double precision} has not been run at full size.
-\item \textbf{Missing diagnostics:} budgets in the profile file, Cn$^2$, spectra.
+\item \textbf{Missing diagnostics:} CM1's per-term solver budgets, Cn$^2$, spectra.
+\item \textbf{A silent wrong result at scale.} The 200~km domain at 10~m ($3.2\times10^{11}$ points) runs on 256 to 2048 Frontier nodes, but one of its runs on 512 nodes gave different checksums without any error, and reruns did not repeat it (report 10). A long run needs a guard, such as recomputing a piece from a restart on other nodes.
 \item \textbf{Speed at small subdomains:} efficiency falls to 77--78\% at 4 to 10 million points per GCD on 512 nodes; overlapping halo exchange with computation has not been tried. On A100s the acoustic sub-steps are now 45--48\% of a step and close to memory speed.
 \item \textbf{No production-size comparison with the Fortran} on the same hardware and node count.
 \end{itemize}

@@ -35,7 +35,7 @@ This is CM1's neutral bulk scheme (\fn{getcecd}, \fn{sfcflux}, \fn{sfcdiags} of
 Option & Drag coefficient, roughness, $u_*$\\
 \midrule
 \nl{set_znt=1} & $z_0=$\,\nl{cnst_znt}; $C_d=[\kappa/\ln(10/z_0)]^2$; $u_*=\max(\kappa s_1/\ln(z_a/z_0),10^{-6})$\\
-\nl{set_ust=1} & $u_*=$\,\nl{cnst_ust}; $z_0=z_a/(e^{\kappa s_1/u_*}-1)$\\
+\nl{set_ust=1} & $u_*=$\,\nl{cnst_ust}; $z_0=z_a/(e^{\kappa s_1/u_*}-1)$; with \nl{fix_calm_znt=1}, $z_0\le z_a$ in calm air\\
 \nl{cecd=1} & $C_d=$\,\nl{cnstcd}; $z_0=10/(e^{\kappa/\sqrt{C_d}}-1)$\\
 \nl{cecd=2} & Deacon: $C_d = 1.1\times10^{-3}+4\times10^{-5}s_{10}$, iterated with $z_0$ and $s_{10}$\\
 \nl{cecd=3} & Fairall et al.\ (2003), Donelan et al.\ (2004): $C_d$ linear in $s_{10}$ from $10^{-3}$ at 5\,m/s to $2.4\times10^{-3}$ at 25\,m/s, clipped; iterated\\
