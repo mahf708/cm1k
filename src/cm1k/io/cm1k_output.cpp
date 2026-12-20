@@ -409,9 +409,9 @@ void Output::put_config(NcFile& f) const {
       {"nql2", c.nql2}, {"nqs1", c.nqs1}, {"nqs2", c.nqs2}, {"dolsw", int(c.dolsw)}};
   if (c.radopt == 2) f.att(G, "rad_full_sun", int(c.radiation.full_sun));
   // other settings that CM1 does not have, if on
-  for (const auto& [n, on] : {std::pair<const char*, bool>{"rad_index_seeds", c.radiation.index_seeds}, {"budgets", c.budgets}, {"fix_swddni", c.radiation.fix_swddni},
-                              {"fix_wdiff", c.fix_wdiff}, {"fix_free_slip", c.fix_free_slip}, {"fix_calm_znt", c.fix_calm_znt}})
-    if (on) f.att(G, n, 1);
+  const std::pair<const char*, bool> settings[] = {{"rad_index_seeds", c.radiation.index_seeds}, {"budgets", c.budgets}, {"fix_swddni", c.radiation.fix_swddni},
+      {"fix_wdiff", c.fix_wdiff}, {"fix_free_slip", c.fix_free_slip}, {"fix_calm_znt", c.fix_calm_znt}};
+  for (const auto& [n, on] : settings) if (on) f.att(G, n, 1);
   for (const char* n : {"nx", "ny", "nz", "imoist", "sgsmodel", "tconfig", "bcturbs", "ptype", "wbc", "ebc", "sbc", "nbc", "bbc", "tbc", "iorigin",
                         "axisymm", "iptra", "npt", "radopt", "eqtset", "isnd", "year", "month", "day", "hour", "minute", "second", "sfcmodel",
                         "oceanmodel", "ipbl", "iice", "numq", "nql1", "nql2", "nqs1", "nqs2", "testcase", "dolsw", "cm1setup", "stretch_z", "imove",
