@@ -18,17 +18,28 @@ constexpr int g_offset(int band) {      // g-points of the bands before this one
   return n;
 }
 static_assert(g_offset(jpb2) + ng29 == ngptsw);
-// The kernel of one band. Device code takes the sizes from here: ng_of and
+// The size of a band. Device code takes the sizes from here: ng_of and
 // g_offset are host functions.
 template <int band> struct Band {
   static constexpr int ng = ng_of(band), first_g = g_offset(band);
 };
 
-// Reflectivity and transmissivity of the layers for direct (ref, tra) and
-// diffuse (refd, trad) light, and the transmission dbt of the direct beam.
-// Here layers count from the top.
+// The kernels of a band: optical depths, then radiative transfer
+template <int band> struct Gas {};
+template <int band> struct Transfer {};
+#ifndef CM1K_PASS
+#define CM1K_PASS 4
+#endif
+constexpr int kPass = CM1K_PASS;        // g-points that the transfer takes together
+
+// Reflectivity and transmissivity of a layer for direct (ref, tra) and diffuse
+// (refd, trad) light
+struct Reflect { Real ref, refd, tra, trad; };
+// The same for the layers of a pass, (layer, g-point of the pass): the
+// transmission dbt of the direct beam and the reflectivities rup and rupd, to
+// direct and diffuse light, of everything below the top of the layer
 struct TwoStream {
-  C1 ref, refd, tra, trad, dbt;
+  C2 ref, refd, tra, trad, dbt, rup, rupd;
 };
 
 struct Shortwave : SwTables {
@@ -51,9 +62,7 @@ struct Shortwave : SwTables {
   C2 ztaug, ztaur;                                              // (layer, g-point of the band)
   C1 zsflxzen;                                                  // (g-point of the band)
   C1 taucmc, taormc, ssacmc, asmcmc;                            // clouds, layers 1:nk
-  // one g-point; layers and interfaces from the top
-  TwoStream clr, tot;
-  C1 rup, rupd, rdnd, tdn, tdbt;
+  TwoStream clr, tot;                                           // one pass; tot has layers only where a g-point is cloudy
   // fluxes summed over the bands, interfaces 1:nlayers+1 from the surface
   C1 zbbfu, zbbfd, zbbcu, zbbcd;
   C0 dir, dirc;                                                 // direct beam at the surface
@@ -72,9 +81,20 @@ struct Shortwave : SwTables {
     pool.add(zsflxzen, 1, mg);
     for (C1* a : {&taucmc, &taormc, &ssacmc, &asmcmc}) pool.add(*a, 1, nk);
     for (TwoStream* s : {&clr, &tot})
-      for (C1* a : {&s->ref, &s->refd, &s->tra, &s->trad, &s->dbt}) pool.add(*a, 1, nl + 1);
-    for (C1* a : {&rup, &rupd, &rdnd, &tdn, &tdbt, &zbbfu, &zbbfd, &zbbcu, &zbbcd}) pool.add(*a, 1, nl + 1);
+      for (C2* a : {&s->ref, &s->refd, &s->tra, &s->trad, &s->dbt, &s->rup, &s->rupd}) pool.add(*a, 1, nl, 0, kPass - 1);
+    for (C1* a : {&zbbfu, &zbbfd, &zbbcu, &zbbcd}) pool.add(*a, 1, nl + 1);
   }
+
+  // The gas state of a layer, read once for all g-points
+  struct Layer {
+    const int jp, jt, jt1, indself, indfor;
+    const Real colh2o, colco2, colo3, colch4, colo2, colmol, selffac, selffrac, forfac, forfrac, fac00, fac01, fac10, fac11;
+    KOKKOS_FORCEINLINE_FUNCTION Layer(const Shortwave& f, int c, int k)
+      : jp(f.jp(c, k)), jt(f.jt(c, k)), jt1(f.jt1(c, k)), indself(f.indself(c, k)), indfor(f.indfor(c, k)),
+        colh2o(f.colh2o(c, k)), colco2(f.colco2(c, k)), colo3(f.colo3(c, k)), colch4(f.colch4(c, k)), colo2(f.colo2(c, k)),
+        colmol(f.colmol(c, k)), selffac(f.selffac(c, k)), selffrac(f.selffrac(c, k)), forfac(f.forfac(c, k)),
+        forfrac(f.forfrac(c, k)), fac00(f.fac00(c, k)), fac01(f.fac01(c, k)), fac10(f.fac10(c, k)), fac11(f.fac11(c, k)) {}
+  };
 
 #include "radiation/cm1k_rrtmg_sw_gas.inc"
 
@@ -241,9 +261,9 @@ struct Shortwave : SwTables {
     return exp_tbl(int(tblint*(od/(bpade + od)) + 0.5_r));
   }
 
-  // reftra_sw (kmodts = 2, Zdunkowski's two-stream approximation) for layer jk
+  // reftra_sw (kmodts = 2, Zdunkowski's two-stream approximation) for a layer
   // of optical depth tau, single-scattering albedo w and asymmetry zg
-  KOKKOS_FUNCTION void reftra(int c, int jk, Real zg, Real mu, Real tau, Real w, const TwoStream& s) const {
+  KOKKOS_FORCEINLINE_FUNCTION Reflect reftra(Real zg, Real mu, Real tau, Real w) const {
     constexpr Real eps = 1.0e-08_r, zwcrit = 0.9999995_r;
     const Real zg3 = 3.0_r*zg;
     const Real zgamma1 = (8.0_r - w*(5.0_r + zg3))*0.25_r;
@@ -259,17 +279,8 @@ struct Shortwave : SwTables {
       const Real zgt = zgamma1*tau;
       const Real ze2 = transmission(Kokkos::min(tau/mu, 500.0_r));
       const Real ref = (zgt - za1*(1.0_r - ze2))/(1.0_r + zgt), refd = zgt/(1.0_r + zgt);
-      s.ref(c, jk) = ref;
-      s.tra(c, jk) = 1.0_r - ref;
-      s.refd(c, jk) = refd;
-      s.trad(c, jk) = 1.0_r - refd;
-      if (ze2 == 1.0_r) {
-        s.ref(c, jk) = 0.0_r;
-        s.tra(c, jk) = 1.0_r;
-        s.refd(c, jk) = 0.0_r;
-        s.trad(c, jk) = 1.0_r;
-      }
-      return;
+      if (ze2 == 1.0_r) return {0.0_r, 0.0_r, 1.0_r, 1.0_r};
+      return {ref, refd, 1.0_r - ref, 1.0_r - refd};
     }
     const Real za1 = zgamma1*zgamma4 + zgamma2*zgamma3;
     const Real za2 = zgamma1*zgamma3 + zgamma2*zgamma4;
@@ -292,52 +303,58 @@ struct Shortwave : SwTables {
     const Real zem1 = transmission(Kokkos::min(zrk*tau, 500.0_r)), zep1 = 1.0_r/zem1;
     const Real zem2 = transmission(Kokkos::min(tau/mu, 500.0_r)), zep2 = 1.0_r/zem2;
     const Real zdenr = zr4*zep1 + zr5*zem1;
+    Reflect s;
     if (zdenr >= -eps && zdenr <= eps) {
-      s.ref(c, jk) = eps;
-      s.tra(c, jk) = zem2;
+      s.ref = eps;
+      s.tra = zem2;
     } else {
-      s.ref(c, jk) = w*(zr1*zep1 - zr2*zem1 - zr3*zem2)/zdenr;
-      s.tra(c, jk) = zem2 - zem2*w*(zt1*zep1 - zt2*zem1 - zt3*zep2)/zdenr;
+      s.ref = w*(zr1*zep1 - zr2*zem1 - zr3*zem2)/zdenr;
+      s.tra = zem2 - zem2*w*(zt1*zep1 - zt2*zem1 - zt3*zep2)/zdenr;
     }
     const Real zemm = zem1*zem1;
     const Real zdend = 1.0_r/((1.0_r - zbeta*zemm)*zrkg);
-    s.refd(c, jk) = zgamma2*(1.0_r - zemm)*zdend;
-    s.trad(c, jk) = zrk2*zem1*zdend;
+    s.refd = zgamma2*(1.0_r - zemm)*zdend;
+    s.trad = zrk2*zem1*zdend;
+    return s;
   }
 
-  // vrtqdr_sw: adds the layers up (the surface is layer klev+1) and adds the
-  // fluxes at the interfaces, times the incoming flux, to fu and fd
-  KOKKOS_FUNCTION void add_fluxes(int c, const TwoStream& s, Real incoming, const C1& fu, const C1& fd) const {
-    const int klev = nlayers;
-    const auto& [ref, refd, tra, trad, dbt] = s;
-    tdbt(c, 1) = 1.0_r;
-    for (int jk = 1; jk <= klev; ++jk) tdbt(c, jk + 1) = dbt(c, jk)*tdbt(c, jk);
+  // vrtqdr_sw, first part: layer k = (c, lay, m) with reflectivities rup and
+  // rupd below it; they become those of its top
+  KOKKOS_FORCEINLINE_FUNCTION static void add_above(const TwoStream& s, int c, int lay, int m, const Reflect& a, Real dbt, Real& rup,
+                                                    Real& rupd) {
+    const Real reflect = 1.0_r/(1.0_r - rupd*a.refd);
+    rup = a.ref + (a.trad*((a.tra - dbt)*rupd + dbt*rup))*reflect;
+    rupd = a.refd + a.trad*a.trad*rupd*reflect;
+    s.rup(c, lay, m) = rup;
+    s.rupd(c, lay, m) = rupd;
+  }
 
-    rup(c, klev + 1) = ref(c, klev + 1);
-    rupd(c, klev + 1) = refd(c, klev + 1);
-    for (int k = klev; k >= 1; --k) {
-      const Real reflect = 1.0_r/(1.0_r - rupd(c, k + 1)*refd(c, k));
-      rup(c, k) = ref(c, k) + (trad(c, k)*((tra(c, k) - dbt(c, k))*rupd(c, k + 1) + dbt(c, k)*rup(c, k + 1)))*reflect;
-      rupd(c, k) = refd(c, k) + trad(c, k)*trad(c, k)*rupd(c, k + 1)*reflect;
+  // vrtqdr_sw, second part: the light that comes down to an interface, the
+  // fluxes there per unit of incoming flux, and the step through a layer
+  struct Down {
+    Real tdbt = 1.0_r, tdn = 1.0_r, rdnd = 0.0_r;
+    KOKKOS_FORCEINLINE_FUNCTION void fluxes(Real rup, Real rupd, Real& up, Real& down) const {
+      const Real reflect = 1.0_r/(1.0_r - rdnd*rupd);
+      up = (tdbt*rup + (tdn - tdbt)*rupd)*reflect;
+      down = tdbt + (tdn - tdbt + tdbt*rup*rdnd)*reflect;
     }
-    tdn(c, 1) = 1.0_r;
-    rdnd(c, 1) = 0.0_r;
-    tdn(c, 2) = tra(c, 1);
-    rdnd(c, 2) = refd(c, 1);
-    for (int jk = 2; jk <= klev; ++jk) {
-      const Real reflect = 1.0_r/(1.0_r - refd(c, jk)*rdnd(c, jk));
-      tdn(c, jk + 1) = tdbt(c, jk)*tra(c, jk)
-                       + (trad(c, jk)*((tdn(c, jk) - tdbt(c, jk)) + tdbt(c, jk)*ref(c, jk)*rdnd(c, jk)))*reflect;
-      rdnd(c, jk + 1) = refd(c, jk) + trad(c, jk)*trad(c, jk)*rdnd(c, jk)*reflect;
+    KOKKOS_FORCEINLINE_FUNCTION void through(const Reflect& a, Real dbt) {
+      const Real reflect = 1.0_r/(1.0_r - a.refd*rdnd);
+      tdn = tdbt*a.tra + (a.trad*((tdn - tdbt) + tdbt*a.ref*rdnd))*reflect;
+      rdnd = a.refd + a.trad*a.trad*rdnd*reflect;
+      tdbt = dbt*tdbt;
     }
-    for (int jk = 1; jk <= klev + 1; ++jk) {
-      const Real reflect = 1.0_r/(1.0_r - rdnd(c, jk)*rupd(c, jk));
-      const Real up = (tdbt(c, jk)*rup(c, jk) + (tdn(c, jk) - tdbt(c, jk))*rupd(c, jk))*reflect;
-      const Real down = tdbt(c, jk) + (tdn(c, jk) - tdbt(c, jk) + tdbt(c, jk)*rup(c, jk)*rdnd(c, jk))*reflect;
-      const int ikl = klev + 2 - jk;
-      fu(c, ikl) = fu(c, ikl) + incoming*up;
-      fd(c, ikl) = fd(c, ikl) + incoming*down;
-    }
+  };
+
+  KOKKOS_FORCEINLINE_FUNCTION static void store(const TwoStream& s, int c, int lay, int m, const Reflect& a, Real dbt) {
+    s.ref(c, lay, m) = a.ref;
+    s.refd(c, lay, m) = a.refd;
+    s.tra(c, lay, m) = a.tra;
+    s.trad(c, lay, m) = a.trad;
+    s.dbt(c, lay, m) = dbt;
+  }
+  KOKKOS_FORCEINLINE_FUNCTION static Reflect load(const TwoStream& s, int c, int lay, int m) {
+    return {s.ref(c, lay, m), s.refd(c, lay, m), s.tra(c, lay, m), s.trad(c, lay, m)};
   }
 
   template <int ib>
@@ -358,65 +375,110 @@ struct Shortwave : SwTables {
     else taumol29(c);
   }
 
-  // taumol_sw and spcvmc_sw for band ib. Without aerosol the clear-sky
-  // asymmetry is zero, and a layer is either clear or overcast at a g-point,
-  // so the Fortran's blends of the two become a choice.
+  // taumol_sw for band ib: ztaug, ztaur and zsflxzen at its g-points
   template <int ib>
-  KOKKOS_FUNCTION void operator()(Band<ib>, int c) const {
+  KOKKOS_FUNCTION void operator()(Gas<ib>, int c) const {
     if (!(x.coszen(c) > 0.0_r) || ierr(c) != kOk) return;
     for (int ig = 1; ig <= Band<ib>::ng; ++ig) zsflxzen(c, ig) = 0.0_r;
     gas<ib>(c);
-    const int top = sub.top(c), klev = nlayers;
+  }
+
+  // spcvmc_sw for band ib. Without aerosol the clear-sky asymmetry is zero, and
+  // a layer is either clear or overcast at a g-point, so the Fortran's blends
+  // of the two become a choice. A pass takes kPass g-points together, which
+  // adds the fluxes to the sums in the Fortran's order.
+  template <int ib>
+  KOKKOS_FUNCTION void operator()(Transfer<ib>, int c) const {
+    if (!(x.coszen(c) > 0.0_r) || ierr(c) != kOk) return;
+    const int top = sub.top(c);
     for (int k = 1; k <= top; ++k)
       if (sub.any(c, k)) cloud_optics(c, k, ib);
     if (ierr(c) != kOk) return;
+    constexpr int ng = Band<ib>::ng;
+    for (int first = 1; first <= ng; first += kPass)
+      transfer<ng%kPass == 0>(c, Band<ib>::first_g, first, ng - first < kPass ? ng - first + 1 : kPass, top);
+  }
 
-    const Real mu = Kokkos::max(x.coszen(c), 1.0e-10_r);
+  // The n g-points from ig = first: up through the column for the reflectivities,
+  // down for the fluxes
+  template <bool full>
+  KOKKOS_FORCEINLINE_FUNCTION void transfer(int c, int first_g, int first, int n, int top) const {
+    const int np = full ? kPass : n, klev = nlayers;
+    const Real mu = Kokkos::max(x.coszen(c), 1.0e-10_r), albedo = x.albd(c);
     const Real adjflux = 1.0_r*(solcon/rrsw_scon);
-    for (const TwoStream* s : {&clr, &tot}) {
-      s->ref(c, klev + 1) = x.albd(c);
-      s->refd(c, klev + 1) = x.albd(c);
-      s->tra(c, klev + 1) = 0.0_r;
-      s->trad(c, klev + 1) = 0.0_r;
-      s->dbt(c, klev + 1) = 0.0_r;
-    }
-    for (int ig = 1; ig <= Band<ib>::ng; ++ig) {
-      const int iw = Band<ib>::first_g + ig;
-      const Real incoming = adjflux*zsflxzen(c, ig)*mu;
-      Real beam = 1.0_r, beamc = 1.0_r;          // direct beam, not delta-scaled
-      bool clear = true;
-      for (int jk = 1; jk <= klev; ++jk) {
-        const int lay = klev + 1 - jk;
-        const Real tauc = ztaur(c, lay, ig) + ztaug(c, lay, ig);
-        const Real omc = ztaur(c, lay, ig)/tauc;
-        reftra(c, jk, 0.0_r, mu, tauc, omc, clr);
+
+    Real rupc[kPass], rupdc[kPass], rup[kPass], rupd[kPass];
+    for (int m = 0; m < np; ++m) rupc[m] = rupdc[m] = rup[m] = rupd[m] = albedo;
+    for (int lay = 1; lay <= klev; ++lay) {
+      const bool overcast = lay <= top && sub.any(c, lay);
+      for (int m = 0; m < np; ++m) {
+        const int ig = first + m;
+        const Real taur = ztaur(c, lay, ig);
+        const Real tauc = taur + ztaug(c, lay, ig);
+        const Real omc = taur/tauc;
+        const Reflect a = reftra(0.0_r, mu, tauc, omc);
         const Real dbtc = transmission(tauc/mu);
-        clr.dbt(c, jk) = dbtc;
-        beamc = dbtc*beamc;
-        if (lay <= top && sub.cloudy(c, lay, iw)) {
-          clear = false;
-          beam = transmission((tauc + taormc(c, lay))/mu)*beam;
-          const Real tauo = tauc + taucmc(c, lay);
-          Real omo = tauc*omc + taucmc(c, lay)*ssacmc(c, lay);
-          const Real gco = (taucmc(c, lay)*ssacmc(c, lay)*asmcmc(c, lay) + 0.0_r)/omo;
+        store(clr, c, lay, m, a, dbtc);
+        add_above(clr, c, lay, m, a, dbtc, rupc[m], rupdc[m]);
+        if (top == 0) continue;
+        if (overcast && sub.cloudy(c, lay, first_g + ig)) {
+          const Real tau = taucmc(c, lay), ssa = ssacmc(c, lay);
+          const Real tauo = tauc + tau;
+          Real omo = tauc*omc + tau*ssa;
+          const Real gco = (tau*ssa*asmcmc(c, lay) + 0.0_r)/omo;
           omo = omo/tauo;
-          reftra(c, jk, gco, mu, tauo, omo, tot);
-          tot.dbt(c, jk) = transmission(tauo/mu);
+          const Reflect b = reftra(gco, mu, tauo, omo);
+          const Real dbt = transmission(tauo/mu);
+          store(tot, c, lay, m, b, dbt);
+          add_above(tot, c, lay, m, b, dbt, rup[m], rupd[m]);
         } else {
-          beam = dbtc*beam;
-          if (top > 0) {
-            tot.ref(c, jk) = clr.ref(c, jk);
-            tot.refd(c, jk) = clr.refd(c, jk);
-            tot.tra(c, jk) = clr.tra(c, jk);
-            tot.trad(c, jk) = clr.trad(c, jk);
-            tot.dbt(c, jk) = dbtc;
-          }
+          add_above(tot, c, lay, m, a, dbtc, rup[m], rupd[m]);
         }
       }
-      add_fluxes(c, clr, incoming, zbbcu, zbbcd);
-      add_fluxes(c, clear ? clr : tot, incoming, zbbfu, zbbfd);
-      dir(c) = dir(c) + incoming*beam;
-      dirc(c) = dirc(c) + incoming*beamc;
+    }
+
+    Down clear[kPass], all[kPass];
+    Real beam[kPass], incoming[kPass];           // beam: the direct beam, not delta-scaled
+    for (int m = 0; m < np; ++m) {
+      beam[m] = 1.0_r;
+      incoming[m] = adjflux*zsflxzen(c, first + m)*mu;
+    }
+    for (int lay = klev; lay >= 0; --lay) {      // the interface above layer lay, then the layer
+      const bool overcast = lay > 0 && lay <= top && sub.any(c, lay);
+      Real fcu = zbbcu(c, lay + 1), fcd = zbbcd(c, lay + 1);
+      Real fu = top > 0 ? zbbfu(c, lay + 1) : 0.0_r, fd = top > 0 ? zbbfd(c, lay + 1) : 0.0_r;
+      for (int m = 0; m < np; ++m) {
+        Real up, down;
+        clear[m].fluxes(lay > 0 ? clr.rup(c, lay, m) : albedo, lay > 0 ? clr.rupd(c, lay, m) : albedo, up, down);
+        fcu = fcu + incoming[m]*up;
+        fcd = fcd + incoming[m]*down;
+        if (top > 0) {
+          all[m].fluxes(lay > 0 ? tot.rup(c, lay, m) : albedo, lay > 0 ? tot.rupd(c, lay, m) : albedo, up, down);
+          fu = fu + incoming[m]*up;
+          fd = fd + incoming[m]*down;
+        }
+        if (lay == 0) continue;
+        const int ig = first + m;
+        const Reflect a = load(clr, c, lay, m);
+        const Real dbtc = clr.dbt(c, lay, m);
+        clear[m].through(a, dbtc);
+        if (top == 0) continue;
+        if (overcast && sub.cloudy(c, lay, first_g + ig)) {
+          beam[m] = transmission((ztaur(c, lay, ig) + ztaug(c, lay, ig) + taormc(c, lay))/mu)*beam[m];
+          all[m].through(load(tot, c, lay, m), tot.dbt(c, lay, m));
+        } else {
+          beam[m] = dbtc*beam[m];
+          all[m].through(a, dbtc);
+        }
+      }
+      zbbcu(c, lay + 1) = fcu;
+      zbbcd(c, lay + 1) = fcd;
+      zbbfu(c, lay + 1) = top > 0 ? fu : fcu;
+      zbbfd(c, lay + 1) = top > 0 ? fd : fcd;
+    }
+    for (int m = 0; m < np; ++m) {
+      dir(c) = dir(c) + incoming[m]*(top > 0 ? beam[m] : clear[m].tdbt);
+      dirc(c) = dirc(c) + incoming[m]*clear[m].tdbt;
     }
   }
 
@@ -470,7 +532,8 @@ struct Shortwave : SwTables {
 
 template <int ib>
 void run_bands(const Shortwave& f) {
-  Kokkos::parallel_for("rrtmg_sw_band", Kokkos::RangePolicy<ExeSpace, Band<ib>, Kokkos::IndexType<int>>(0, f.x.n), f);
+  Kokkos::parallel_for("rrtmg_sw_gas", Kokkos::RangePolicy<ExeSpace, Gas<ib>, Kokkos::IndexType<int>>(0, f.x.n), f);
+  Kokkos::parallel_for("rrtmg_sw_transfer", Kokkos::RangePolicy<ExeSpace, Transfer<ib>, Kokkos::IndexType<int>>(0, f.x.n), f);
   if constexpr (ib < jpb2) run_bands<ib + 1>(f);
 }
 

@@ -17,11 +17,19 @@ constexpr int g_offset(int band) {      // g-points of the bands before this one
   return n;
 }
 static_assert(g_offset(nbndlw) + ng16 == ngptlw);
-// The kernel of one band. Device code takes the sizes from here: ng_of and
+// The size of a band. Device code takes the sizes from here: ng_of and
 // g_offset are host functions.
 template <int band> struct Band {
   static constexpr int ng = ng_of(band), first_g = g_offset(band);
 };
+
+// The kernels of a band: optical depths, then radiative transfer
+template <int band> struct Gas {};
+template <int band> struct Transfer {};
+#ifndef CM1K_PASS
+#define CM1K_PASS 4
+#endif
+constexpr int kPass = CM1K_PASS;        // g-points that the transfer takes together
 
 struct Longwave : LwTables {
   Columns x;
@@ -48,8 +56,7 @@ struct Longwave : LwTables {
   C1 odcld, abscld;                                             // cloud optical depth and absorptivity, layers 1:nk
   C1 planklay, planklev;                                        // layers 1:nlayers, interfaces 0:nlayers
   C1 urad, drad, clrurad, clrdrad;                              // radiances summed over the band, interfaces
-  // one g-point
-  C1 atrans, atot, bbugas, bbutot;
+  C2 cloudup;                                                   // emission of a cloudy layer (layer 1:nk, g-point of the pass)
   // fluxes summed over the bands, interfaces 0:nlayers
   C1 totuflux, totdflux, totuclfl, totdclfl;
 
@@ -64,11 +71,11 @@ struct Longwave : LwTables {
     for (C1* a : {&pavel, &tavel, &coldry, &colh2o, &colco2, &colo3, &coln2o, &colco, &colch4, &colo2, &colbrd,
                   &selffac, &selffrac, &forfac, &forfrac, &minorfrac, &scaleminor, &scaleminorn2, &fac00, &fac01,
                   &fac10, &fac11, &rat_h2oco2, &rat_h2oco2_1, &rat_h2oo3, &rat_h2oo3_1, &rat_h2on2o, &rat_h2on2o_1,
-                  &rat_h2och4, &rat_h2och4_1, &rat_n2oco2, &rat_n2oco2_1, &rat_o3co2, &rat_o3co2_1, &planklay,
-                  &atrans, &atot, &bbugas, &bbutot})
+                  &rat_h2och4, &rat_h2och4_1, &rat_n2oco2, &rat_n2oco2_1, &rat_o3co2, &rat_o3co2_1, &planklay})
       pool.add(*a, 1, nl);
     for (C1* a : {&odcld, &abscld}) pool.add(*a, 1, nk);
     for (C2* a : {&taug, &fracs}) pool.add(*a, 1, nl, 1, mg);
+    pool.add(cloudup, 1, nk, 0, kPass - 1);
   }
 
   // Column amounts of CCl4, CFC-11, CFC-12 and CFC-22 (ix = 1..4)
@@ -76,6 +83,26 @@ struct Longwave : LwTables {
     const Real vmr = ix == 1 ? 0.093e-9_r : ix == 2 ? 0.251e-9_r : ix == 3 ? 0.538e-9_r : 0.169e-9_r;
     return coldry(c, lay)*vmr*1.0e-20_r;
   }
+
+  // The gas state of a layer, read once for all g-points
+  struct Layer {
+    const int jp, jt, jt1, indself, indfor, indminor;
+    const Real pavel, coldry, colh2o, colco2, colo3, coln2o, colco, colch4, colo2, colbrd, selffac, selffrac, forfac, forfrac,
+        minorfrac, scaleminor, scaleminorn2, fac00, fac01, fac10, fac11, rat_h2oco2, rat_h2oco2_1, rat_h2oo3, rat_h2oo3_1,
+        rat_h2on2o, rat_h2on2o_1, rat_h2och4, rat_h2och4_1, rat_n2oco2, rat_n2oco2_1, rat_o3co2, rat_o3co2_1;
+    KOKKOS_FORCEINLINE_FUNCTION Layer(const Longwave& f, int c, int k)
+      : jp(f.jp(c, k)), jt(f.jt(c, k)), jt1(f.jt1(c, k)), indself(f.indself(c, k)), indfor(f.indfor(c, k)),
+        indminor(f.indminor(c, k)), pavel(f.pavel(c, k)), coldry(f.coldry(c, k)), colh2o(f.colh2o(c, k)),
+        colco2(f.colco2(c, k)), colo3(f.colo3(c, k)), coln2o(f.coln2o(c, k)), colco(f.colco(c, k)), colch4(f.colch4(c, k)),
+        colo2(f.colo2(c, k)), colbrd(f.colbrd(c, k)), selffac(f.selffac(c, k)), selffrac(f.selffrac(c, k)),
+        forfac(f.forfac(c, k)), forfrac(f.forfrac(c, k)), minorfrac(f.minorfrac(c, k)), scaleminor(f.scaleminor(c, k)),
+        scaleminorn2(f.scaleminorn2(c, k)), fac00(f.fac00(c, k)), fac01(f.fac01(c, k)), fac10(f.fac10(c, k)),
+        fac11(f.fac11(c, k)), rat_h2oco2(f.rat_h2oco2(c, k)), rat_h2oco2_1(f.rat_h2oco2_1(c, k)),
+        rat_h2oo3(f.rat_h2oo3(c, k)), rat_h2oo3_1(f.rat_h2oo3_1(c, k)), rat_h2on2o(f.rat_h2on2o(c, k)),
+        rat_h2on2o_1(f.rat_h2on2o_1(c, k)), rat_h2och4(f.rat_h2och4(c, k)), rat_h2och4_1(f.rat_h2och4_1(c, k)),
+        rat_n2oco2(f.rat_n2oco2(c, k)), rat_n2oco2_1(f.rat_n2oco2_1(c, k)), rat_o3co2(f.rat_o3co2(c, k)),
+        rat_o3co2_1(f.rat_o3co2_1(c, k)) {}
+  };
 
 #include "radiation/cm1k_rrtmg_lw_gas.inc"
 
@@ -255,13 +282,18 @@ struct Longwave : LwTables {
     else taugb16(c);
   }
 
-  // taumol and rtrnmc for band ib: down and up through the column at each
-  // g-point with one zenith angle (the diffusivity factor secdiff).
+  // taumol for band ib: taug and fracs at its g-points
   template <int ib>
-  KOKKOS_FUNCTION void operator()(Band<ib>, int c) const {
-    if (ierr(c) != kOk) return;
-    gas<ib>(c);
+  KOKKOS_FUNCTION void operator()(Gas<ib>, int c) const {
+    if (ierr(c) == kOk) gas<ib>(c);
+  }
 
+  // rtrnmc for band ib: down and up through the column at each g-point with one
+  // zenith angle (the diffusivity factor secdiff). A pass takes kPass g-points
+  // together, which adds the radiances to the sums in the Fortran's order.
+  template <int ib>
+  KOKKOS_FUNCTION void operator()(Transfer<ib>, int c) const {
+    if (ierr(c) != kOk) return;
     Real secdiff = 1.66_r;
     if (!(ib == 1 || ib == 4 || ib >= 10)) {
       secdiff = a0(ib) + a1(ib)*libm::exp(a2(ib)*pwvcm(c));
@@ -286,112 +318,9 @@ struct Longwave : LwTables {
       clrurad(c, lev) = 0.0_r;
       clrdrad(c, lev) = 0.0_r;
     }
-
-    for (int ig = 1; ig <= Band<ib>::ng; ++ig) {
-      const int igc = Band<ib>::first_g + ig;
-      Real radld = 0.0_r, radclrd = 0.0_r;       // downward radiance, all sky and clear sky
-      for (int lev = nlayers; lev >= 1; --lev) {
-        const Real plfrac = fracs(c, lev, ig);
-        const Real blay = planklay(c, lev);
-        const Real dplankup = planklev(c, lev) - blay;
-        const Real dplankdn = planklev(c, lev - 1) - blay;
-        Real odepth = secdiff*taug(c, lev, ig);
-        if (odepth < 0.0_r) odepth = 0.0_r;
-        Real bbd, atr;
-        if (lev <= top && sub.any(c, lev)) {     // some g-point is cloudy in this layer
-          const bool cloudy = sub.cloudy(c, lev, igc);
-          const Real cldfmc = cloudy ? 1.0_r : 0.0_r, efclfrac = cloudy ? abscld(c, lev) : 0.0_r;
-          const Real odc = cloudy ? odcld(c, lev) : 0.0_r;
-          Real odtot = odepth + odc, gassrc, bbdtot, ato;
-          if (odtot < 0.06_r) {
-            atr = odepth - 0.5_r*odepth*odepth;
-            const Real odepth_rec = rec_6*odepth;
-            gassrc = plfrac*(blay + dplankdn*odepth_rec)*atr;
-            ato = odtot - 0.5_r*odtot*odtot;
-            const Real odtot_rec = rec_6*odtot;
-            bbdtot = plfrac*(blay + dplankdn*odtot_rec);
-            bbd = plfrac*(blay + dplankdn*odepth_rec);
-            bbugas(c, lev) = plfrac*(blay + dplankup*odepth_rec);
-            bbutot(c, lev) = plfrac*(blay + dplankup*odtot_rec);
-          } else if (odepth <= 0.06_r) {
-            atr = odepth - 0.5_r*odepth*odepth;
-            const Real odepth_rec = rec_6*odepth;
-            gassrc = plfrac*(blay + dplankdn*odepth_rec)*atr;
-            const int ittot = int(tblint*(odtot/(bpade + odtot)) + 0.5_r);
-            const Real tfactot = tfn_tbl(ittot);
-            bbdtot = plfrac*(blay + tfactot*dplankdn);
-            bbd = plfrac*(blay + dplankdn*odepth_rec);
-            ato = 1.0_r - exp_tbl(ittot);
-            bbugas(c, lev) = plfrac*(blay + dplankup*odepth_rec);
-            bbutot(c, lev) = plfrac*(blay + tfactot*dplankup);
-          } else {
-            const int itgas = int(tblint*(odepth/(bpade + odepth)) + 0.5_r);
-            odepth = tau_tbl(itgas);
-            atr = 1.0_r - exp_tbl(itgas);
-            const Real tfacgas = tfn_tbl(itgas);
-            gassrc = atr*plfrac*(blay + tfacgas*dplankdn);
-            odtot = odepth + odc;
-            const int ittot = int(tblint*(odtot/(bpade + odtot)) + 0.5_r);
-            const Real tfactot = tfn_tbl(ittot);
-            bbdtot = plfrac*(blay + tfactot*dplankdn);
-            bbd = plfrac*(blay + tfacgas*dplankdn);
-            ato = 1.0_r - exp_tbl(ittot);
-            bbugas(c, lev) = plfrac*(blay + tfacgas*dplankup);
-            bbutot(c, lev) = plfrac*(blay + tfactot*dplankup);
-          }
-          atot(c, lev) = ato;
-          radld = radld - radld*(atr + efclfrac*(1.0_r - atr)) + gassrc + cldfmc*(bbdtot*ato - gassrc);
-        } else {
-          if (odepth <= 0.06_r) {
-            atr = odepth - 0.5_r*odepth*odepth;
-            odepth = rec_6*odepth;
-            bbd = plfrac*(blay + dplankdn*odepth);
-            bbugas(c, lev) = plfrac*(blay + dplankup*odepth);
-          } else {
-            const int itr = int(tblint*(odepth/(bpade + odepth)) + 0.5_r);
-            atr = 1.0_r - exp_tbl(itr);
-            const Real tausfac = tfn_tbl(itr);
-            bbd = plfrac*(blay + tausfac*dplankdn);
-            bbugas(c, lev) = plfrac*(blay + tausfac*dplankup);
-          }
-          radld = radld + (bbd - radld)*atr;
-        }
-        atrans(c, lev) = atr;
-        drad(c, lev - 1) = drad(c, lev - 1) + radld;
-        if (lev <= top) {                        // the clear-sky radiance differs below the highest cloud
-          radclrd = radclrd + (bbd - radclrd)*atr;
-          clrdrad(c, lev - 1) = clrdrad(c, lev - 1) + radclrd;
-        } else {
-          radclrd = radld;
-          clrdrad(c, lev - 1) = drad(c, lev - 1);
-        }
-      }
-
-      const Real rad0 = fracs(c, 1, ig)*plankbnd;
-      const Real reflect = 1.0_r - semiss;
-      Real radlu = rad0 + reflect*radld, radclru = rad0 + reflect*radclrd;
-      urad(c, 0) = urad(c, 0) + radlu;
-      clrurad(c, 0) = clrurad(c, 0) + radclru;
-      for (int lev = 1; lev <= nlayers; ++lev) {
-        const Real atr = atrans(c, lev);
-        if (lev <= top && sub.any(c, lev)) {
-          const bool cloudy = sub.cloudy(c, lev, igc);
-          const Real cldfmc = cloudy ? 1.0_r : 0.0_r, efclfrac = cloudy ? abscld(c, lev) : 0.0_r;
-          const Real gassrc = bbugas(c, lev)*atr;
-          radlu = radlu - radlu*(atr + efclfrac*(1.0_r - atr)) + gassrc + cldfmc*(bbutot(c, lev)*atot(c, lev) - gassrc);
-        } else {
-          radlu = radlu + (bbugas(c, lev) - radlu)*atr;
-        }
-        urad(c, lev) = urad(c, lev) + radlu;
-        if (top > 0) {
-          radclru = radclru + (bbugas(c, lev) - radclru)*atr;
-          clrurad(c, lev) = clrurad(c, lev) + radclru;
-        } else {
-          radclru = radlu;
-          clrurad(c, lev) = urad(c, lev);
-        }
-      }
-    }
+    constexpr int ng = Band<ib>::ng;
+    for (int first = 1; first <= ng; first += kPass)
+      transfer<ng%kPass == 0>(c, Band<ib>::first_g, first, ng - first < kPass ? ng - first + 1 : kPass, top, secdiff, semiss, plankbnd);
 
     const Real dw = delwave(ib);
     for (int lev = nlayers; lev >= 0; --lev) {
@@ -399,6 +328,113 @@ struct Longwave : LwTables {
       totdflux(c, lev) = totdflux(c, lev) + drad(c, lev)*wtdiff*dw;
       totuclfl(c, lev) = totuclfl(c, lev) + clrurad(c, lev)*wtdiff*dw;
       totdclfl(c, lev) = totdclfl(c, lev) + clrdrad(c, lev)*wtdiff*dw;
+    }
+  }
+
+  // The n g-points from ig = first. On the way down the transmissivity of the
+  // layers replaces taug and their emission upwards replaces fracs.
+  template <bool full>
+  KOKKOS_FORCEINLINE_FUNCTION void transfer(int c, int first_g, int first, int n, int top, Real secdiff, Real semiss,
+                                            Real plankbnd) const {
+    const int np = full ? kPass : n;
+    Real rad[kPass], radclr[kPass], plfrac[kPass];              // radiance, all sky and clear sky
+    for (int m = 0; m < np; ++m) rad[m] = radclr[m] = 0.0_r;
+    Real below = planklev(c, nlayers);
+    for (int lev = nlayers; lev >= 1; --lev) {
+      const Real blay = planklay(c, lev);
+      const Real dplankup = below - blay;
+      below = planklev(c, lev - 1);
+      const Real dplankdn = below - blay;
+      const bool overcast = lev <= top && sub.any(c, lev);      // some g-point is cloudy in this layer
+      const Real abscl = overcast ? abscld(c, lev) : 0.0_r, odcl = overcast ? odcld(c, lev) : 0.0_r;
+      Real sum = drad(c, lev - 1), sumclr = lev <= top ? clrdrad(c, lev - 1) : 0.0_r;
+      for (int m = 0; m < np; ++m) {
+        const int ig = first + m;
+        const Real frac = fracs(c, lev, ig);
+        plfrac[m] = frac;
+        Real odepth = secdiff*taug(c, lev, ig);
+        if (odepth < 0.0_r) odepth = 0.0_r;
+        Real atr, tfac;
+        Real od = odepth;                                       // the optical depth that the cloud adds to
+        if (odepth <= 0.06_r) {
+          atr = odepth - 0.5_r*odepth*odepth;
+          tfac = rec_6*odepth;
+        } else {
+          const int it = int(tblint*(odepth/(bpade + odepth)) + 0.5_r);
+          od = tau_tbl(it);
+          atr = 1.0_r - exp_tbl(it);
+          tfac = tfn_tbl(it);
+        }
+        const Real bbd = frac*(blay + tfac*dplankdn);
+        taug(c, lev, ig) = atr;
+        fracs(c, lev, ig) = frac*(blay + tfac*dplankup);
+        if (overcast) {
+          const bool cloudy = sub.cloudy(c, lev, first_g + ig);
+          const Real cldfmc = cloudy ? 1.0_r : 0.0_r, efclfrac = cloudy ? abscl : 0.0_r;
+          const Real gassrc = odepth <= 0.06_r ? bbd*atr : atr*frac*(blay + tfac*dplankdn);
+          const Real odtot = od + (cloudy ? odcl : 0.0_r);
+          Real ato, tfactot;
+          if (odepth + (cloudy ? odcl : 0.0_r) < 0.06_r) {
+            ato = odtot - 0.5_r*odtot*odtot;
+            tfactot = rec_6*odtot;
+          } else {
+            const int it = int(tblint*(odtot/(bpade + odtot)) + 0.5_r);
+            ato = 1.0_r - exp_tbl(it);
+            tfactot = tfn_tbl(it);
+          }
+          cloudup(c, lev, m) = frac*(blay + tfactot*dplankup)*ato;
+          rad[m] = rad[m] - rad[m]*(atr + efclfrac*(1.0_r - atr)) + gassrc
+                   + cldfmc*(frac*(blay + tfactot*dplankdn)*ato - gassrc);
+        } else {
+          rad[m] = rad[m] + (bbd - rad[m])*atr;
+        }
+        sum = sum + rad[m];
+        if (lev <= top) {                                       // the clear-sky radiance differs below the highest cloud
+          radclr[m] = radclr[m] + (bbd - radclr[m])*atr;
+          sumclr = sumclr + radclr[m];
+        } else {
+          radclr[m] = rad[m];
+        }
+      }
+      drad(c, lev - 1) = sum;
+      clrdrad(c, lev - 1) = lev <= top ? sumclr : sum;
+    }
+
+    const Real reflect = 1.0_r - semiss;
+    Real sum = urad(c, 0), sumclr = clrurad(c, 0);
+    for (int m = 0; m < np; ++m) {
+      const Real rad0 = plfrac[m]*plankbnd;
+      rad[m] = rad0 + reflect*rad[m];
+      radclr[m] = rad0 + reflect*radclr[m];
+      sum = sum + rad[m];
+      sumclr = sumclr + radclr[m];
+    }
+    urad(c, 0) = sum;
+    clrurad(c, 0) = sumclr;
+    for (int lev = 1; lev <= nlayers; ++lev) {
+      const bool overcast = lev <= top && sub.any(c, lev);
+      const Real abscl = overcast ? abscld(c, lev) : 0.0_r;
+      sum = urad(c, lev);
+      sumclr = top > 0 ? clrurad(c, lev) : 0.0_r;
+      for (int m = 0; m < np; ++m) {
+        const int ig = first + m;
+        const Real atr = taug(c, lev, ig), emit = fracs(c, lev, ig);
+        if (overcast) {
+          const bool cloudy = sub.cloudy(c, lev, first_g + ig);
+          const Real cldfmc = cloudy ? 1.0_r : 0.0_r, efclfrac = cloudy ? abscl : 0.0_r;
+          const Real gassrc = emit*atr;
+          rad[m] = rad[m] - rad[m]*(atr + efclfrac*(1.0_r - atr)) + gassrc + cldfmc*(cloudup(c, lev, m) - gassrc);
+        } else {
+          rad[m] = rad[m] + (emit - rad[m])*atr;
+        }
+        sum = sum + rad[m];
+        if (top > 0) {
+          radclr[m] = radclr[m] + (emit - radclr[m])*atr;
+          sumclr = sumclr + radclr[m];
+        }
+      }
+      urad(c, lev) = sum;
+      clrurad(c, lev) = top > 0 ? sumclr : sum;
     }
   }
 
@@ -434,7 +470,8 @@ struct Longwave : LwTables {
 
 template <int ib>
 void run_bands(const Longwave& f) {
-  Kokkos::parallel_for("rrtmg_lw_band", Kokkos::RangePolicy<ExeSpace, Band<ib>, Kokkos::IndexType<int>>(0, f.x.n), f);
+  Kokkos::parallel_for("rrtmg_lw_gas", Kokkos::RangePolicy<ExeSpace, Gas<ib>, Kokkos::IndexType<int>>(0, f.x.n), f);
+  Kokkos::parallel_for("rrtmg_lw_transfer", Kokkos::RangePolicy<ExeSpace, Transfer<ib>, Kokkos::IndexType<int>>(0, f.x.n), f);
   if constexpr (ib < nbndlw) run_bands<ib + 1>(f);
 }
 

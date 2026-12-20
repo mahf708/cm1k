@@ -16,31 +16,32 @@
     int ig, ind0, ind1, inds, indf, js, lay, laysolfr;
     Real fac000, fac001, fac010, fac011, fac100, fac101, fac110, fac111, fs, speccomb, specmult, specparm, tauray;
     for (lay = 1; lay <= laytrop; ++lay) {
-      speccomb = colh2o(c, lay) + strrat1 * colch4(c, lay);
-      specparm = colh2o(c, lay) / speccomb;
+      const Layer g(*this, c, lay);
+      speccomb = g.colh2o + strrat1 * g.colch4;
+      specparm = g.colh2o / speccomb;
       if (specparm >= oneminus) specparm = oneminus;
       specmult = 8.0_r * (specparm);
       js = 1 + int(specmult);
       fs = frac(specmult);
-      fac000 = (1.0_r - fs) * fac00(c, lay);
-      fac010 = (1.0_r - fs) * fac10(c, lay);
-      fac100 = fs * fac00(c, lay);
-      fac110 = fs * fac10(c, lay);
-      fac001 = (1.0_r - fs) * fac01(c, lay);
-      fac011 = (1.0_r - fs) * fac11(c, lay);
-      fac101 = fs * fac01(c, lay);
-      fac111 = fs * fac11(c, lay);
-      ind0 = ((jp(c, lay) - 1) * 5 + (jt(c, lay) - 1)) * nspa(16) + js;
-      ind1 = (jp(c, lay) * 5 + (jt1(c, lay) - 1)) * nspa(16) + js;
-      inds = indself(c, lay);
-      indf = indfor(c, lay);
-      tauray = colmol(c, lay) * rayl;
+      fac000 = (1.0_r - fs) * g.fac00;
+      fac010 = (1.0_r - fs) * g.fac10;
+      fac100 = fs * g.fac00;
+      fac110 = fs * g.fac10;
+      fac001 = (1.0_r - fs) * g.fac01;
+      fac011 = (1.0_r - fs) * g.fac11;
+      fac101 = fs * g.fac01;
+      fac111 = fs * g.fac11;
+      ind0 = ((g.jp - 1) * 5 + (g.jt - 1)) * nspa(16) + js;
+      ind1 = (g.jp * 5 + (g.jt1 - 1)) * nspa(16) + js;
+      inds = g.indself;
+      indf = g.indfor;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng16; ++ig) {
         ztaug(c, lay, ig) = speccomb * (fac000 * absa(ind0, ig) + fac100 * absa(ind0 + 1, ig) + fac010
             * absa(ind0 + 9, ig) + fac110 * absa(ind0 + 10, ig) + fac001 * absa(ind1, ig) + fac101
-            * absa(ind1 + 1, ig) + fac011 * absa(ind1 + 9, ig) + fac111 * absa(ind1 + 10, ig)) + colh2o(c, lay)
-            * (selffac(c, lay) * (selfref(inds, ig) + selffrac(c, lay) * (selfref(inds + 1, ig) - selfref(inds, ig)))
-            + forfac(c, lay) * (forref(indf, ig) + forfrac(c, lay) * (forref(indf + 1, ig) - forref(indf, ig))));
+            * absa(ind1 + 1, ig) + fac011 * absa(ind1 + 9, ig) + fac111 * absa(ind1 + 10, ig)) + g.colh2o
+            * (g.selffac * (selfref(inds, ig) + g.selffrac * (selfref(inds + 1, ig) - selfref(inds, ig)))
+            + g.forfac * (forref(indf, ig) + g.forfrac * (forref(indf + 1, ig) - forref(indf, ig))));
         ztaur(c, lay, ig) = tauray;
       }
     }
@@ -49,13 +50,14 @@
     }
     laysolfr = nlayers;
     for (lay = laytrop + 1; lay <= nlayers; ++lay) {
-      if (jp(c, lay - 1) < layreffr && jp(c, lay) >= layreffr) laysolfr = lay;
-      ind0 = ((jp(c, lay) - 13) * 5 + (jt(c, lay) - 1)) * nspb(16) + 1;
-      ind1 = ((jp(c, lay) - 12) * 5 + (jt1(c, lay) - 1)) * nspb(16) + 1;
-      tauray = colmol(c, lay) * rayl;
+      const Layer g(*this, c, lay);
+      if (jp(c, lay - 1) < layreffr && g.jp >= layreffr) laysolfr = lay;
+      ind0 = ((g.jp - 13) * 5 + (g.jt - 1)) * nspb(16) + 1;
+      ind1 = ((g.jp - 12) * 5 + (g.jt1 - 1)) * nspb(16) + 1;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng16; ++ig) {
-        ztaug(c, lay, ig) = colch4(c, lay) * (fac00(c, lay) * absb(ind0, ig) + fac10(c, lay) * absb(ind0 + 1, ig)
-            + fac01(c, lay) * absb(ind1, ig) + fac11(c, lay) * absb(ind1 + 1, ig));
+        ztaug(c, lay, ig) = g.colch4 * (g.fac00 * absb(ind0, ig) + g.fac10 * absb(ind0 + 1, ig)
+            + g.fac01 * absb(ind1, ig) + g.fac11 * absb(ind1 + 1, ig));
         if (lay == laysolfr) zsflxzen(c, ig) = sfluxref(ig);
         ztaur(c, lay, ig) = tauray;
       }
@@ -75,31 +77,32 @@
     int ig, ind0, ind1, inds, indf, js, lay, laysolfr;
     Real fac000, fac001, fac010, fac011, fac100, fac101, fac110, fac111, fs, speccomb, specmult, specparm, tauray;
     for (lay = 1; lay <= laytrop; ++lay) {
-      speccomb = colh2o(c, lay) + strrat * colco2(c, lay);
-      specparm = colh2o(c, lay) / speccomb;
+      const Layer g(*this, c, lay);
+      speccomb = g.colh2o + strrat * g.colco2;
+      specparm = g.colh2o / speccomb;
       if (specparm >= oneminus) specparm = oneminus;
       specmult = 8.0_r * (specparm);
       js = 1 + int(specmult);
       fs = frac(specmult);
-      fac000 = (1.0_r - fs) * fac00(c, lay);
-      fac010 = (1.0_r - fs) * fac10(c, lay);
-      fac100 = fs * fac00(c, lay);
-      fac110 = fs * fac10(c, lay);
-      fac001 = (1.0_r - fs) * fac01(c, lay);
-      fac011 = (1.0_r - fs) * fac11(c, lay);
-      fac101 = fs * fac01(c, lay);
-      fac111 = fs * fac11(c, lay);
-      ind0 = ((jp(c, lay) - 1) * 5 + (jt(c, lay) - 1)) * nspa(17) + js;
-      ind1 = (jp(c, lay) * 5 + (jt1(c, lay) - 1)) * nspa(17) + js;
-      inds = indself(c, lay);
-      indf = indfor(c, lay);
-      tauray = colmol(c, lay) * rayl;
+      fac000 = (1.0_r - fs) * g.fac00;
+      fac010 = (1.0_r - fs) * g.fac10;
+      fac100 = fs * g.fac00;
+      fac110 = fs * g.fac10;
+      fac001 = (1.0_r - fs) * g.fac01;
+      fac011 = (1.0_r - fs) * g.fac11;
+      fac101 = fs * g.fac01;
+      fac111 = fs * g.fac11;
+      ind0 = ((g.jp - 1) * 5 + (g.jt - 1)) * nspa(17) + js;
+      ind1 = (g.jp * 5 + (g.jt1 - 1)) * nspa(17) + js;
+      inds = g.indself;
+      indf = g.indfor;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng17; ++ig) {
         ztaug(c, lay, ig) = speccomb * (fac000 * absa(ind0, ig) + fac100 * absa(ind0 + 1, ig) + fac010
             * absa(ind0 + 9, ig) + fac110 * absa(ind0 + 10, ig) + fac001 * absa(ind1, ig) + fac101
-            * absa(ind1 + 1, ig) + fac011 * absa(ind1 + 9, ig) + fac111 * absa(ind1 + 10, ig)) + colh2o(c, lay)
-            * (selffac(c, lay) * (selfref(inds, ig) + selffrac(c, lay) * (selfref(inds + 1, ig) - selfref(inds, ig)))
-            + forfac(c, lay) * (forref(indf, ig) + forfrac(c, lay) * (forref(indf + 1, ig) - forref(indf, ig))));
+            * absa(ind1 + 1, ig) + fac011 * absa(ind1 + 9, ig) + fac111 * absa(ind1 + 10, ig)) + g.colh2o
+            * (g.selffac * (selfref(inds, ig) + g.selffrac * (selfref(inds + 1, ig) - selfref(inds, ig)))
+            + g.forfac * (forref(indf, ig) + g.forfrac * (forref(indf + 1, ig) - forref(indf, ig))));
         ztaur(c, lay, ig) = tauray;
       }
     }
@@ -112,30 +115,31 @@
     }
     laysolfr = nlayers;
     for (lay = laytrop + 1; lay <= nlayers; ++lay) {
-      if (jp(c, lay - 1) < layreffr && jp(c, lay) >= layreffr) laysolfr = lay;
-      speccomb = colh2o(c, lay) + strrat * colco2(c, lay);
-      specparm = colh2o(c, lay) / speccomb;
+      const Layer g(*this, c, lay);
+      if (jp(c, lay - 1) < layreffr && g.jp >= layreffr) laysolfr = lay;
+      speccomb = g.colh2o + strrat * g.colco2;
+      specparm = g.colh2o / speccomb;
       if (specparm >= oneminus) specparm = oneminus;
       specmult = 4.0_r * (specparm);
       js = 1 + int(specmult);
       fs = frac(specmult);
-      fac000 = (1.0_r - fs) * fac00(c, lay);
-      fac010 = (1.0_r - fs) * fac10(c, lay);
-      fac100 = fs * fac00(c, lay);
-      fac110 = fs * fac10(c, lay);
-      fac001 = (1.0_r - fs) * fac01(c, lay);
-      fac011 = (1.0_r - fs) * fac11(c, lay);
-      fac101 = fs * fac01(c, lay);
-      fac111 = fs * fac11(c, lay);
-      ind0 = ((jp(c, lay) - 13) * 5 + (jt(c, lay) - 1)) * nspb(17) + js;
-      ind1 = ((jp(c, lay) - 12) * 5 + (jt1(c, lay) - 1)) * nspb(17) + js;
-      indf = indfor(c, lay);
-      tauray = colmol(c, lay) * rayl;
+      fac000 = (1.0_r - fs) * g.fac00;
+      fac010 = (1.0_r - fs) * g.fac10;
+      fac100 = fs * g.fac00;
+      fac110 = fs * g.fac10;
+      fac001 = (1.0_r - fs) * g.fac01;
+      fac011 = (1.0_r - fs) * g.fac11;
+      fac101 = fs * g.fac01;
+      fac111 = fs * g.fac11;
+      ind0 = ((g.jp - 13) * 5 + (g.jt - 1)) * nspb(17) + js;
+      ind1 = ((g.jp - 12) * 5 + (g.jt1 - 1)) * nspb(17) + js;
+      indf = g.indfor;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng17; ++ig) {
         ztaug(c, lay, ig) = speccomb * (fac000 * absb(ind0, ig) + fac100 * absb(ind0 + 1, ig) + fac010
             * absb(ind0 + 5, ig) + fac110 * absb(ind0 + 6, ig) + fac001 * absb(ind1, ig) + fac101 * absb(ind1 + 1, ig)
-            + fac011 * absb(ind1 + 5, ig) + fac111 * absb(ind1 + 6, ig)) + colh2o(c, lay) * forfac(c, lay)
-            * (forref(indf, ig) + forfrac(c, lay) * (forref(indf + 1, ig) - forref(indf, ig)));
+            + fac011 * absb(ind1 + 5, ig) + fac111 * absb(ind1 + 6, ig)) + g.colh2o * g.forfac
+            * (forref(indf, ig) + g.forfrac * (forref(indf + 1, ig) - forref(indf, ig)));
         if (lay == laysolfr) zsflxzen(c, ig) = sfluxref(ig, js) + fs * (sfluxref(ig, js + 1) - sfluxref(ig, js));
         ztaur(c, lay, ig) = tauray;
       }
@@ -156,43 +160,45 @@
     Real fac000, fac001, fac010, fac011, fac100, fac101, fac110, fac111, fs, speccomb, specmult, specparm, tauray;
     laysolfr = laytrop;
     for (lay = 1; lay <= laytrop; ++lay) {
-      if (lay < laytrop && jp(c, lay) < layreffr && jp(c, lay + 1) >= layreffr) laysolfr = Kokkos::min(lay + 1, laytrop);
-      speccomb = colh2o(c, lay) + strrat * colch4(c, lay);
-      specparm = colh2o(c, lay) / speccomb;
+      const Layer g(*this, c, lay);
+      if (lay < laytrop && g.jp < layreffr && jp(c, lay + 1) >= layreffr) laysolfr = Kokkos::min(lay + 1, laytrop);
+      speccomb = g.colh2o + strrat * g.colch4;
+      specparm = g.colh2o / speccomb;
       if (specparm >= oneminus) specparm = oneminus;
       specmult = 8.0_r * (specparm);
       js = 1 + int(specmult);
       fs = frac(specmult);
-      fac000 = (1.0_r - fs) * fac00(c, lay);
-      fac010 = (1.0_r - fs) * fac10(c, lay);
-      fac100 = fs * fac00(c, lay);
-      fac110 = fs * fac10(c, lay);
-      fac001 = (1.0_r - fs) * fac01(c, lay);
-      fac011 = (1.0_r - fs) * fac11(c, lay);
-      fac101 = fs * fac01(c, lay);
-      fac111 = fs * fac11(c, lay);
-      ind0 = ((jp(c, lay) - 1) * 5 + (jt(c, lay) - 1)) * nspa(18) + js;
-      ind1 = (jp(c, lay) * 5 + (jt1(c, lay) - 1)) * nspa(18) + js;
-      inds = indself(c, lay);
-      indf = indfor(c, lay);
-      tauray = colmol(c, lay) * rayl;
+      fac000 = (1.0_r - fs) * g.fac00;
+      fac010 = (1.0_r - fs) * g.fac10;
+      fac100 = fs * g.fac00;
+      fac110 = fs * g.fac10;
+      fac001 = (1.0_r - fs) * g.fac01;
+      fac011 = (1.0_r - fs) * g.fac11;
+      fac101 = fs * g.fac01;
+      fac111 = fs * g.fac11;
+      ind0 = ((g.jp - 1) * 5 + (g.jt - 1)) * nspa(18) + js;
+      ind1 = (g.jp * 5 + (g.jt1 - 1)) * nspa(18) + js;
+      inds = g.indself;
+      indf = g.indfor;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng18; ++ig) {
         ztaug(c, lay, ig) = speccomb * (fac000 * absa(ind0, ig) + fac100 * absa(ind0 + 1, ig) + fac010
             * absa(ind0 + 9, ig) + fac110 * absa(ind0 + 10, ig) + fac001 * absa(ind1, ig) + fac101
-            * absa(ind1 + 1, ig) + fac011 * absa(ind1 + 9, ig) + fac111 * absa(ind1 + 10, ig)) + colh2o(c, lay)
-            * (selffac(c, lay) * (selfref(inds, ig) + selffrac(c, lay) * (selfref(inds + 1, ig) - selfref(inds, ig)))
-            + forfac(c, lay) * (forref(indf, ig) + forfrac(c, lay) * (forref(indf + 1, ig) - forref(indf, ig))));
+            * absa(ind1 + 1, ig) + fac011 * absa(ind1 + 9, ig) + fac111 * absa(ind1 + 10, ig)) + g.colh2o
+            * (g.selffac * (selfref(inds, ig) + g.selffrac * (selfref(inds + 1, ig) - selfref(inds, ig)))
+            + g.forfac * (forref(indf, ig) + g.forfrac * (forref(indf + 1, ig) - forref(indf, ig))));
         if (lay == laysolfr) zsflxzen(c, ig) = sfluxref(ig, js) + fs * (sfluxref(ig, js + 1) - sfluxref(ig, js));
         ztaur(c, lay, ig) = tauray;
       }
     }
     for (lay = laytrop + 1; lay <= nlayers; ++lay) {
-      ind0 = ((jp(c, lay) - 13) * 5 + (jt(c, lay) - 1)) * nspb(18) + 1;
-      ind1 = ((jp(c, lay) - 12) * 5 + (jt1(c, lay) - 1)) * nspb(18) + 1;
-      tauray = colmol(c, lay) * rayl;
+      const Layer g(*this, c, lay);
+      ind0 = ((g.jp - 13) * 5 + (g.jt - 1)) * nspb(18) + 1;
+      ind1 = ((g.jp - 12) * 5 + (g.jt1 - 1)) * nspb(18) + 1;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng18; ++ig) {
-        ztaug(c, lay, ig) = colch4(c, lay) * (fac00(c, lay) * absb(ind0, ig) + fac10(c, lay) * absb(ind0 + 1, ig)
-            + fac01(c, lay) * absb(ind1, ig) + fac11(c, lay) * absb(ind1 + 1, ig));
+        ztaug(c, lay, ig) = g.colch4 * (g.fac00 * absb(ind0, ig) + g.fac10 * absb(ind0 + 1, ig)
+            + g.fac01 * absb(ind1, ig) + g.fac11 * absb(ind1 + 1, ig));
         ztaur(c, lay, ig) = tauray;
       }
     }
@@ -212,43 +218,45 @@
     Real fac000, fac001, fac010, fac011, fac100, fac101, fac110, fac111, fs, speccomb, specmult, specparm, tauray;
     laysolfr = laytrop;
     for (lay = 1; lay <= laytrop; ++lay) {
-      if (lay < laytrop && jp(c, lay) < layreffr && jp(c, lay + 1) >= layreffr) laysolfr = Kokkos::min(lay + 1, laytrop);
-      speccomb = colh2o(c, lay) + strrat * colco2(c, lay);
-      specparm = colh2o(c, lay) / speccomb;
+      const Layer g(*this, c, lay);
+      if (lay < laytrop && g.jp < layreffr && jp(c, lay + 1) >= layreffr) laysolfr = Kokkos::min(lay + 1, laytrop);
+      speccomb = g.colh2o + strrat * g.colco2;
+      specparm = g.colh2o / speccomb;
       if (specparm >= oneminus) specparm = oneminus;
       specmult = 8.0_r * (specparm);
       js = 1 + int(specmult);
       fs = frac(specmult);
-      fac000 = (1.0_r - fs) * fac00(c, lay);
-      fac010 = (1.0_r - fs) * fac10(c, lay);
-      fac100 = fs * fac00(c, lay);
-      fac110 = fs * fac10(c, lay);
-      fac001 = (1.0_r - fs) * fac01(c, lay);
-      fac011 = (1.0_r - fs) * fac11(c, lay);
-      fac101 = fs * fac01(c, lay);
-      fac111 = fs * fac11(c, lay);
-      ind0 = ((jp(c, lay) - 1) * 5 + (jt(c, lay) - 1)) * nspa(19) + js;
-      ind1 = (jp(c, lay) * 5 + (jt1(c, lay) - 1)) * nspa(19) + js;
-      inds = indself(c, lay);
-      indf = indfor(c, lay);
-      tauray = colmol(c, lay) * rayl;
+      fac000 = (1.0_r - fs) * g.fac00;
+      fac010 = (1.0_r - fs) * g.fac10;
+      fac100 = fs * g.fac00;
+      fac110 = fs * g.fac10;
+      fac001 = (1.0_r - fs) * g.fac01;
+      fac011 = (1.0_r - fs) * g.fac11;
+      fac101 = fs * g.fac01;
+      fac111 = fs * g.fac11;
+      ind0 = ((g.jp - 1) * 5 + (g.jt - 1)) * nspa(19) + js;
+      ind1 = (g.jp * 5 + (g.jt1 - 1)) * nspa(19) + js;
+      inds = g.indself;
+      indf = g.indfor;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng19; ++ig) {
         ztaug(c, lay, ig) = speccomb * (fac000 * absa(ind0, ig) + fac100 * absa(ind0 + 1, ig) + fac010
             * absa(ind0 + 9, ig) + fac110 * absa(ind0 + 10, ig) + fac001 * absa(ind1, ig) + fac101
-            * absa(ind1 + 1, ig) + fac011 * absa(ind1 + 9, ig) + fac111 * absa(ind1 + 10, ig)) + colh2o(c, lay)
-            * (selffac(c, lay) * (selfref(inds, ig) + selffrac(c, lay) * (selfref(inds + 1, ig) - selfref(inds, ig)))
-            + forfac(c, lay) * (forref(indf, ig) + forfrac(c, lay) * (forref(indf + 1, ig) - forref(indf, ig))));
+            * absa(ind1 + 1, ig) + fac011 * absa(ind1 + 9, ig) + fac111 * absa(ind1 + 10, ig)) + g.colh2o
+            * (g.selffac * (selfref(inds, ig) + g.selffrac * (selfref(inds + 1, ig) - selfref(inds, ig)))
+            + g.forfac * (forref(indf, ig) + g.forfrac * (forref(indf + 1, ig) - forref(indf, ig))));
         if (lay == laysolfr) zsflxzen(c, ig) = sfluxref(ig, js) + fs * (sfluxref(ig, js + 1) - sfluxref(ig, js));
         ztaur(c, lay, ig) = tauray;
       }
     }
     for (lay = laytrop + 1; lay <= nlayers; ++lay) {
-      ind0 = ((jp(c, lay) - 13) * 5 + (jt(c, lay) - 1)) * nspb(19) + 1;
-      ind1 = ((jp(c, lay) - 12) * 5 + (jt1(c, lay) - 1)) * nspb(19) + 1;
-      tauray = colmol(c, lay) * rayl;
+      const Layer g(*this, c, lay);
+      ind0 = ((g.jp - 13) * 5 + (g.jt - 1)) * nspb(19) + 1;
+      ind1 = ((g.jp - 12) * 5 + (g.jt1 - 1)) * nspb(19) + 1;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng19; ++ig) {
-        ztaug(c, lay, ig) = colco2(c, lay) * (fac00(c, lay) * absb(ind0, ig) + fac10(c, lay) * absb(ind0 + 1, ig)
-            + fac01(c, lay) * absb(ind1, ig) + fac11(c, lay) * absb(ind1 + 1, ig));
+        ztaug(c, lay, ig) = g.colco2 * (g.fac00 * absb(ind0, ig) + g.fac10 * absb(ind0 + 1, ig)
+            + g.fac01 * absb(ind1, ig) + g.fac11 * absb(ind1 + 1, ig));
         ztaur(c, lay, ig) = tauray;
       }
     }
@@ -268,31 +276,33 @@
     Real tauray;
     laysolfr = laytrop;
     for (lay = 1; lay <= laytrop; ++lay) {
-      if (lay < laytrop && jp(c, lay) < layreffr && jp(c, lay + 1) >= layreffr) laysolfr = Kokkos::min(lay + 1, laytrop);
-      ind0 = ((jp(c, lay) - 1) * 5 + (jt(c, lay) - 1)) * nspa(20) + 1;
-      ind1 = (jp(c, lay) * 5 + (jt1(c, lay) - 1)) * nspa(20) + 1;
-      inds = indself(c, lay);
-      indf = indfor(c, lay);
-      tauray = colmol(c, lay) * rayl;
+      const Layer g(*this, c, lay);
+      if (lay < laytrop && g.jp < layreffr && jp(c, lay + 1) >= layreffr) laysolfr = Kokkos::min(lay + 1, laytrop);
+      ind0 = ((g.jp - 1) * 5 + (g.jt - 1)) * nspa(20) + 1;
+      ind1 = (g.jp * 5 + (g.jt1 - 1)) * nspa(20) + 1;
+      inds = g.indself;
+      indf = g.indfor;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng20; ++ig) {
-        ztaug(c, lay, ig) = colh2o(c, lay) * ((fac00(c, lay) * absa(ind0, ig) + fac10(c, lay) * absa(ind0 + 1, ig)
-            + fac01(c, lay) * absa(ind1, ig) + fac11(c, lay) * absa(ind1 + 1, ig)) + selffac(c, lay)
-            * (selfref(inds, ig) + selffrac(c, lay) * (selfref(inds + 1, ig) - selfref(inds, ig))) + forfac(c, lay)
-            * (forref(indf, ig) + forfrac(c, lay) * (forref(indf + 1, ig) - forref(indf, ig)))) + colch4(c, lay)
+        ztaug(c, lay, ig) = g.colh2o * ((g.fac00 * absa(ind0, ig) + g.fac10 * absa(ind0 + 1, ig)
+            + g.fac01 * absa(ind1, ig) + g.fac11 * absa(ind1 + 1, ig)) + g.selffac
+            * (selfref(inds, ig) + g.selffrac * (selfref(inds + 1, ig) - selfref(inds, ig))) + g.forfac
+            * (forref(indf, ig) + g.forfrac * (forref(indf + 1, ig) - forref(indf, ig)))) + g.colch4
             * absch4(ig);
         ztaur(c, lay, ig) = tauray;
         if (lay == laysolfr) zsflxzen(c, ig) = sfluxref(ig);
       }
     }
     for (lay = laytrop + 1; lay <= nlayers; ++lay) {
-      ind0 = ((jp(c, lay) - 13) * 5 + (jt(c, lay) - 1)) * nspb(20) + 1;
-      ind1 = ((jp(c, lay) - 12) * 5 + (jt1(c, lay) - 1)) * nspb(20) + 1;
-      indf = indfor(c, lay);
-      tauray = colmol(c, lay) * rayl;
+      const Layer g(*this, c, lay);
+      ind0 = ((g.jp - 13) * 5 + (g.jt - 1)) * nspb(20) + 1;
+      ind1 = ((g.jp - 12) * 5 + (g.jt1 - 1)) * nspb(20) + 1;
+      indf = g.indfor;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng20; ++ig) {
-        ztaug(c, lay, ig) = colh2o(c, lay) * (fac00(c, lay) * absb(ind0, ig) + fac10(c, lay) * absb(ind0 + 1, ig)
-            + fac01(c, lay) * absb(ind1, ig) + fac11(c, lay) * absb(ind1 + 1, ig) + forfac(c, lay)
-            * (forref(indf, ig) + forfrac(c, lay) * (forref(indf + 1, ig) - forref(indf, ig)))) + colch4(c, lay)
+        ztaug(c, lay, ig) = g.colh2o * (g.fac00 * absb(ind0, ig) + g.fac10 * absb(ind0 + 1, ig)
+            + g.fac01 * absb(ind1, ig) + g.fac11 * absb(ind1 + 1, ig) + g.forfac
+            * (forref(indf, ig) + g.forfrac * (forref(indf + 1, ig) - forref(indf, ig)))) + g.colch4
             * absch4(ig);
         ztaur(c, lay, ig) = tauray;
       }
@@ -313,60 +323,62 @@
     Real fac000, fac001, fac010, fac011, fac100, fac101, fac110, fac111, fs, speccomb, specmult, specparm, tauray;
     laysolfr = laytrop;
     for (lay = 1; lay <= laytrop; ++lay) {
-      if (lay < laytrop && jp(c, lay) < layreffr && jp(c, lay + 1) >= layreffr) laysolfr = Kokkos::min(lay + 1, laytrop);
-      speccomb = colh2o(c, lay) + strrat * colco2(c, lay);
-      specparm = colh2o(c, lay) / speccomb;
+      const Layer g(*this, c, lay);
+      if (lay < laytrop && g.jp < layreffr && jp(c, lay + 1) >= layreffr) laysolfr = Kokkos::min(lay + 1, laytrop);
+      speccomb = g.colh2o + strrat * g.colco2;
+      specparm = g.colh2o / speccomb;
       if (specparm >= oneminus) specparm = oneminus;
       specmult = 8.0_r * (specparm);
       js = 1 + int(specmult);
       fs = frac(specmult);
-      fac000 = (1.0_r - fs) * fac00(c, lay);
-      fac010 = (1.0_r - fs) * fac10(c, lay);
-      fac100 = fs * fac00(c, lay);
-      fac110 = fs * fac10(c, lay);
-      fac001 = (1.0_r - fs) * fac01(c, lay);
-      fac011 = (1.0_r - fs) * fac11(c, lay);
-      fac101 = fs * fac01(c, lay);
-      fac111 = fs * fac11(c, lay);
-      ind0 = ((jp(c, lay) - 1) * 5 + (jt(c, lay) - 1)) * nspa(21) + js;
-      ind1 = (jp(c, lay) * 5 + (jt1(c, lay) - 1)) * nspa(21) + js;
-      inds = indself(c, lay);
-      indf = indfor(c, lay);
-      tauray = colmol(c, lay) * rayl;
+      fac000 = (1.0_r - fs) * g.fac00;
+      fac010 = (1.0_r - fs) * g.fac10;
+      fac100 = fs * g.fac00;
+      fac110 = fs * g.fac10;
+      fac001 = (1.0_r - fs) * g.fac01;
+      fac011 = (1.0_r - fs) * g.fac11;
+      fac101 = fs * g.fac01;
+      fac111 = fs * g.fac11;
+      ind0 = ((g.jp - 1) * 5 + (g.jt - 1)) * nspa(21) + js;
+      ind1 = (g.jp * 5 + (g.jt1 - 1)) * nspa(21) + js;
+      inds = g.indself;
+      indf = g.indfor;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng21; ++ig) {
         ztaug(c, lay, ig) = speccomb * (fac000 * absa(ind0, ig) + fac100 * absa(ind0 + 1, ig) + fac010
             * absa(ind0 + 9, ig) + fac110 * absa(ind0 + 10, ig) + fac001 * absa(ind1, ig) + fac101
-            * absa(ind1 + 1, ig) + fac011 * absa(ind1 + 9, ig) + fac111 * absa(ind1 + 10, ig)) + colh2o(c, lay)
-            * (selffac(c, lay) * (selfref(inds, ig) + selffrac(c, lay) * (selfref(inds + 1, ig) - selfref(inds, ig)))
-            + forfac(c, lay) * (forref(indf, ig) + forfrac(c, lay) * (forref(indf + 1, ig) - forref(indf, ig))));
+            * absa(ind1 + 1, ig) + fac011 * absa(ind1 + 9, ig) + fac111 * absa(ind1 + 10, ig)) + g.colh2o
+            * (g.selffac * (selfref(inds, ig) + g.selffrac * (selfref(inds + 1, ig) - selfref(inds, ig)))
+            + g.forfac * (forref(indf, ig) + g.forfrac * (forref(indf + 1, ig) - forref(indf, ig))));
         if (lay == laysolfr) zsflxzen(c, ig) = sfluxref(ig, js) + fs * (sfluxref(ig, js + 1) - sfluxref(ig, js));
         ztaur(c, lay, ig) = tauray;
       }
     }
     for (lay = laytrop + 1; lay <= nlayers; ++lay) {
-      speccomb = colh2o(c, lay) + strrat * colco2(c, lay);
-      specparm = colh2o(c, lay) / speccomb;
+      const Layer g(*this, c, lay);
+      speccomb = g.colh2o + strrat * g.colco2;
+      specparm = g.colh2o / speccomb;
       if (specparm >= oneminus) specparm = oneminus;
       specmult = 4.0_r * (specparm);
       js = 1 + int(specmult);
       fs = frac(specmult);
-      fac000 = (1.0_r - fs) * fac00(c, lay);
-      fac010 = (1.0_r - fs) * fac10(c, lay);
-      fac100 = fs * fac00(c, lay);
-      fac110 = fs * fac10(c, lay);
-      fac001 = (1.0_r - fs) * fac01(c, lay);
-      fac011 = (1.0_r - fs) * fac11(c, lay);
-      fac101 = fs * fac01(c, lay);
-      fac111 = fs * fac11(c, lay);
-      ind0 = ((jp(c, lay) - 13) * 5 + (jt(c, lay) - 1)) * nspb(21) + js;
-      ind1 = ((jp(c, lay) - 12) * 5 + (jt1(c, lay) - 1)) * nspb(21) + js;
-      indf = indfor(c, lay);
-      tauray = colmol(c, lay) * rayl;
+      fac000 = (1.0_r - fs) * g.fac00;
+      fac010 = (1.0_r - fs) * g.fac10;
+      fac100 = fs * g.fac00;
+      fac110 = fs * g.fac10;
+      fac001 = (1.0_r - fs) * g.fac01;
+      fac011 = (1.0_r - fs) * g.fac11;
+      fac101 = fs * g.fac01;
+      fac111 = fs * g.fac11;
+      ind0 = ((g.jp - 13) * 5 + (g.jt - 1)) * nspb(21) + js;
+      ind1 = ((g.jp - 12) * 5 + (g.jt1 - 1)) * nspb(21) + js;
+      indf = g.indfor;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng21; ++ig) {
         ztaug(c, lay, ig) = speccomb * (fac000 * absb(ind0, ig) + fac100 * absb(ind0 + 1, ig) + fac010
             * absb(ind0 + 5, ig) + fac110 * absb(ind0 + 6, ig) + fac001 * absb(ind1, ig) + fac101 * absb(ind1 + 1, ig)
-            + fac011 * absb(ind1 + 5, ig) + fac111 * absb(ind1 + 6, ig)) + colh2o(c, lay) * forfac(c, lay)
-            * (forref(indf, ig) + forfrac(c, lay) * (forref(indf + 1, ig) - forref(indf, ig)));
+            + fac011 * absb(ind1 + 5, ig) + fac111 * absb(ind1 + 6, ig)) + g.colh2o * g.forfac
+            * (forref(indf, ig) + g.forfrac * (forref(indf + 1, ig) - forref(indf, ig)));
         ztaur(c, lay, ig) = tauray;
       }
     }
@@ -388,46 +400,48 @@
     o2adj = 1.6_r;
     laysolfr = laytrop;
     for (lay = 1; lay <= laytrop; ++lay) {
-      if (lay < laytrop && jp(c, lay) < layreffr && jp(c, lay + 1) >= layreffr) laysolfr = Kokkos::min(lay + 1, laytrop);
-      o2cont = 4.35e-4_r * colo2(c, lay) / (350.0_r * 2.0_r);
-      speccomb = colh2o(c, lay) + o2adj * strrat * colo2(c, lay);
-      specparm = colh2o(c, lay) / speccomb;
+      const Layer g(*this, c, lay);
+      if (lay < laytrop && g.jp < layreffr && jp(c, lay + 1) >= layreffr) laysolfr = Kokkos::min(lay + 1, laytrop);
+      o2cont = 4.35e-4_r * g.colo2 / (350.0_r * 2.0_r);
+      speccomb = g.colh2o + o2adj * strrat * g.colo2;
+      specparm = g.colh2o / speccomb;
       if (specparm >= oneminus) specparm = oneminus;
       specmult = 8.0_r * (specparm);
       js = 1 + int(specmult);
       fs = frac(specmult);
-      fac000 = (1.0_r - fs) * fac00(c, lay);
-      fac010 = (1.0_r - fs) * fac10(c, lay);
-      fac100 = fs * fac00(c, lay);
-      fac110 = fs * fac10(c, lay);
-      fac001 = (1.0_r - fs) * fac01(c, lay);
-      fac011 = (1.0_r - fs) * fac11(c, lay);
-      fac101 = fs * fac01(c, lay);
-      fac111 = fs * fac11(c, lay);
-      ind0 = ((jp(c, lay) - 1) * 5 + (jt(c, lay) - 1)) * nspa(22) + js;
-      ind1 = (jp(c, lay) * 5 + (jt1(c, lay) - 1)) * nspa(22) + js;
-      inds = indself(c, lay);
-      indf = indfor(c, lay);
-      tauray = colmol(c, lay) * rayl;
+      fac000 = (1.0_r - fs) * g.fac00;
+      fac010 = (1.0_r - fs) * g.fac10;
+      fac100 = fs * g.fac00;
+      fac110 = fs * g.fac10;
+      fac001 = (1.0_r - fs) * g.fac01;
+      fac011 = (1.0_r - fs) * g.fac11;
+      fac101 = fs * g.fac01;
+      fac111 = fs * g.fac11;
+      ind0 = ((g.jp - 1) * 5 + (g.jt - 1)) * nspa(22) + js;
+      ind1 = (g.jp * 5 + (g.jt1 - 1)) * nspa(22) + js;
+      inds = g.indself;
+      indf = g.indfor;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng22; ++ig) {
         ztaug(c, lay, ig) = speccomb * (fac000 * absa(ind0, ig) + fac100 * absa(ind0 + 1, ig) + fac010
             * absa(ind0 + 9, ig) + fac110 * absa(ind0 + 10, ig) + fac001 * absa(ind1, ig) + fac101
-            * absa(ind1 + 1, ig) + fac011 * absa(ind1 + 9, ig) + fac111 * absa(ind1 + 10, ig)) + colh2o(c, lay)
-            * (selffac(c, lay) * (selfref(inds, ig) + selffrac(c, lay) * (selfref(inds + 1, ig) - selfref(inds, ig)))
-            + forfac(c, lay) * (forref(indf, ig) + forfrac(c, lay) * (forref(indf + 1, ig) - forref(indf, ig))))
+            * absa(ind1 + 1, ig) + fac011 * absa(ind1 + 9, ig) + fac111 * absa(ind1 + 10, ig)) + g.colh2o
+            * (g.selffac * (selfref(inds, ig) + g.selffrac * (selfref(inds + 1, ig) - selfref(inds, ig)))
+            + g.forfac * (forref(indf, ig) + g.forfrac * (forref(indf + 1, ig) - forref(indf, ig))))
             + o2cont;
         if (lay == laysolfr) zsflxzen(c, ig) = sfluxref(ig, js) + fs * (sfluxref(ig, js + 1) - sfluxref(ig, js));
         ztaur(c, lay, ig) = tauray;
       }
     }
     for (lay = laytrop + 1; lay <= nlayers; ++lay) {
-      o2cont = 4.35e-4_r * colo2(c, lay) / (350.0_r * 2.0_r);
-      ind0 = ((jp(c, lay) - 13) * 5 + (jt(c, lay) - 1)) * nspb(22) + 1;
-      ind1 = ((jp(c, lay) - 12) * 5 + (jt1(c, lay) - 1)) * nspb(22) + 1;
-      tauray = colmol(c, lay) * rayl;
+      const Layer g(*this, c, lay);
+      o2cont = 4.35e-4_r * g.colo2 / (350.0_r * 2.0_r);
+      ind0 = ((g.jp - 13) * 5 + (g.jt - 1)) * nspb(22) + 1;
+      ind1 = ((g.jp - 12) * 5 + (g.jt1 - 1)) * nspb(22) + 1;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng22; ++ig) {
-        ztaug(c, lay, ig) = colo2(c, lay) * o2adj * (fac00(c, lay) * absb(ind0, ig) + fac10(c, lay)
-            * absb(ind0 + 1, ig) + fac01(c, lay) * absb(ind1, ig) + fac11(c, lay) * absb(ind1 + 1, ig)) + o2cont;
+        ztaug(c, lay, ig) = g.colo2 * o2adj * (g.fac00 * absb(ind0, ig) + g.fac10
+            * absb(ind0 + 1, ig) + g.fac01 * absb(ind1, ig) + g.fac11 * absb(ind1 + 1, ig)) + o2cont;
         ztaur(c, lay, ig) = tauray;
       }
     }
@@ -446,25 +460,27 @@
     Real tauray;
     laysolfr = laytrop;
     for (lay = 1; lay <= laytrop; ++lay) {
-      if (lay < laytrop && jp(c, lay) < layreffr && jp(c, lay + 1) >= layreffr) laysolfr = Kokkos::min(lay + 1, laytrop);
-      ind0 = ((jp(c, lay) - 1) * 5 + (jt(c, lay) - 1)) * nspa(23) + 1;
-      ind1 = (jp(c, lay) * 5 + (jt1(c, lay) - 1)) * nspa(23) + 1;
-      inds = indself(c, lay);
-      indf = indfor(c, lay);
+      const Layer g(*this, c, lay);
+      if (lay < laytrop && g.jp < layreffr && jp(c, lay + 1) >= layreffr) laysolfr = Kokkos::min(lay + 1, laytrop);
+      ind0 = ((g.jp - 1) * 5 + (g.jt - 1)) * nspa(23) + 1;
+      ind1 = (g.jp * 5 + (g.jt1 - 1)) * nspa(23) + 1;
+      inds = g.indself;
+      indf = g.indfor;
       for (ig = 1; ig <= ng23; ++ig) {
-        tauray = colmol(c, lay) * rayl(ig);
-        ztaug(c, lay, ig) = colh2o(c, lay) * (givfac * (fac00(c, lay) * absa(ind0, ig) + fac10(c, lay)
-            * absa(ind0 + 1, ig) + fac01(c, lay) * absa(ind1, ig) + fac11(c, lay) * absa(ind1 + 1, ig))
-            + selffac(c, lay) * (selfref(inds, ig) + selffrac(c, lay) * (selfref(inds + 1, ig) - selfref(inds, ig)))
-            + forfac(c, lay) * (forref(indf, ig) + forfrac(c, lay) * (forref(indf + 1, ig) - forref(indf, ig))));
+        tauray = g.colmol * rayl(ig);
+        ztaug(c, lay, ig) = g.colh2o * (givfac * (g.fac00 * absa(ind0, ig) + g.fac10
+            * absa(ind0 + 1, ig) + g.fac01 * absa(ind1, ig) + g.fac11 * absa(ind1 + 1, ig))
+            + g.selffac * (selfref(inds, ig) + g.selffrac * (selfref(inds + 1, ig) - selfref(inds, ig)))
+            + g.forfac * (forref(indf, ig) + g.forfrac * (forref(indf + 1, ig) - forref(indf, ig))));
         if (lay == laysolfr) zsflxzen(c, ig) = sfluxref(ig);
         ztaur(c, lay, ig) = tauray;
       }
     }
     for (lay = laytrop + 1; lay <= nlayers; ++lay) {
+      const Layer g(*this, c, lay);
       for (ig = 1; ig <= ng23; ++ig) {
         ztaug(c, lay, ig) = 0.0_r;
-        ztaur(c, lay, ig) = colmol(c, lay) * rayl(ig);
+        ztaur(c, lay, ig) = g.colmol * rayl(ig);
       }
     }
   }
@@ -486,44 +502,46 @@
     Real fac000, fac001, fac010, fac011, fac100, fac101, fac110, fac111, fs, speccomb, specmult, specparm, tauray;
     laysolfr = laytrop;
     for (lay = 1; lay <= laytrop; ++lay) {
-      if (lay < laytrop && jp(c, lay) < layreffr && jp(c, lay + 1) >= layreffr) laysolfr = Kokkos::min(lay + 1, laytrop);
-      speccomb = colh2o(c, lay) + strrat * colo2(c, lay);
-      specparm = colh2o(c, lay) / speccomb;
+      const Layer g(*this, c, lay);
+      if (lay < laytrop && g.jp < layreffr && jp(c, lay + 1) >= layreffr) laysolfr = Kokkos::min(lay + 1, laytrop);
+      speccomb = g.colh2o + strrat * g.colo2;
+      specparm = g.colh2o / speccomb;
       if (specparm >= oneminus) specparm = oneminus;
       specmult = 8.0_r * (specparm);
       js = 1 + int(specmult);
       fs = frac(specmult);
-      fac000 = (1.0_r - fs) * fac00(c, lay);
-      fac010 = (1.0_r - fs) * fac10(c, lay);
-      fac100 = fs * fac00(c, lay);
-      fac110 = fs * fac10(c, lay);
-      fac001 = (1.0_r - fs) * fac01(c, lay);
-      fac011 = (1.0_r - fs) * fac11(c, lay);
-      fac101 = fs * fac01(c, lay);
-      fac111 = fs * fac11(c, lay);
-      ind0 = ((jp(c, lay) - 1) * 5 + (jt(c, lay) - 1)) * nspa(24) + js;
-      ind1 = (jp(c, lay) * 5 + (jt1(c, lay) - 1)) * nspa(24) + js;
-      inds = indself(c, lay);
-      indf = indfor(c, lay);
+      fac000 = (1.0_r - fs) * g.fac00;
+      fac010 = (1.0_r - fs) * g.fac10;
+      fac100 = fs * g.fac00;
+      fac110 = fs * g.fac10;
+      fac001 = (1.0_r - fs) * g.fac01;
+      fac011 = (1.0_r - fs) * g.fac11;
+      fac101 = fs * g.fac01;
+      fac111 = fs * g.fac11;
+      ind0 = ((g.jp - 1) * 5 + (g.jt - 1)) * nspa(24) + js;
+      ind1 = (g.jp * 5 + (g.jt1 - 1)) * nspa(24) + js;
+      inds = g.indself;
+      indf = g.indfor;
       for (ig = 1; ig <= ng24; ++ig) {
-        tauray = colmol(c, lay) * (rayla(ig, js) + fs * (rayla(ig, js + 1) - rayla(ig, js)));
+        tauray = g.colmol * (rayla(ig, js) + fs * (rayla(ig, js + 1) - rayla(ig, js)));
         ztaug(c, lay, ig) = speccomb * (fac000 * absa(ind0, ig) + fac100 * absa(ind0 + 1, ig) + fac010
             * absa(ind0 + 9, ig) + fac110 * absa(ind0 + 10, ig) + fac001 * absa(ind1, ig) + fac101
-            * absa(ind1 + 1, ig) + fac011 * absa(ind1 + 9, ig) + fac111 * absa(ind1 + 10, ig)) + colo3(c, lay)
-            * abso3a(ig) + colh2o(c, lay) * (selffac(c, lay)
-            * (selfref(inds, ig) + selffrac(c, lay) * (selfref(inds + 1, ig) - selfref(inds, ig))) + forfac(c, lay)
-            * (forref(indf, ig) + forfrac(c, lay) * (forref(indf + 1, ig) - forref(indf, ig))));
+            * absa(ind1 + 1, ig) + fac011 * absa(ind1 + 9, ig) + fac111 * absa(ind1 + 10, ig)) + g.colo3
+            * abso3a(ig) + g.colh2o * (g.selffac
+            * (selfref(inds, ig) + g.selffrac * (selfref(inds + 1, ig) - selfref(inds, ig))) + g.forfac
+            * (forref(indf, ig) + g.forfrac * (forref(indf + 1, ig) - forref(indf, ig))));
         if (lay == laysolfr) zsflxzen(c, ig) = sfluxref(ig, js) + fs * (sfluxref(ig, js + 1) - sfluxref(ig, js));
         ztaur(c, lay, ig) = tauray;
       }
     }
     for (lay = laytrop + 1; lay <= nlayers; ++lay) {
-      ind0 = ((jp(c, lay) - 13) * 5 + (jt(c, lay) - 1)) * nspb(24) + 1;
-      ind1 = ((jp(c, lay) - 12) * 5 + (jt1(c, lay) - 1)) * nspb(24) + 1;
+      const Layer g(*this, c, lay);
+      ind0 = ((g.jp - 13) * 5 + (g.jt - 1)) * nspb(24) + 1;
+      ind1 = ((g.jp - 12) * 5 + (g.jt1 - 1)) * nspb(24) + 1;
       for (ig = 1; ig <= ng24; ++ig) {
-        tauray = colmol(c, lay) * raylb(ig);
-        ztaug(c, lay, ig) = colo2(c, lay) * (fac00(c, lay) * absb(ind0, ig) + fac10(c, lay) * absb(ind0 + 1, ig)
-            + fac01(c, lay) * absb(ind1, ig) + fac11(c, lay) * absb(ind1 + 1, ig)) + colo3(c, lay) * abso3b(ig);
+        tauray = g.colmol * raylb(ig);
+        ztaug(c, lay, ig) = g.colo2 * (g.fac00 * absb(ind0, ig) + g.fac10 * absb(ind0 + 1, ig)
+            + g.fac01 * absb(ind1, ig) + g.fac11 * absb(ind1 + 1, ig)) + g.colo3 * abso3b(ig);
         ztaur(c, lay, ig) = tauray;
       }
     }
@@ -541,21 +559,23 @@
     Real tauray;
     laysolfr = laytrop;
     for (lay = 1; lay <= laytrop; ++lay) {
-      if (lay < laytrop && jp(c, lay) < layreffr && jp(c, lay + 1) >= layreffr) laysolfr = Kokkos::min(lay + 1, laytrop);
-      ind0 = ((jp(c, lay) - 1) * 5 + (jt(c, lay) - 1)) * nspa(25) + 1;
-      ind1 = (jp(c, lay) * 5 + (jt1(c, lay) - 1)) * nspa(25) + 1;
+      const Layer g(*this, c, lay);
+      if (lay < laytrop && g.jp < layreffr && jp(c, lay + 1) >= layreffr) laysolfr = Kokkos::min(lay + 1, laytrop);
+      ind0 = ((g.jp - 1) * 5 + (g.jt - 1)) * nspa(25) + 1;
+      ind1 = (g.jp * 5 + (g.jt1 - 1)) * nspa(25) + 1;
       for (ig = 1; ig <= ng25; ++ig) {
-        tauray = colmol(c, lay) * rayl(ig);
-        ztaug(c, lay, ig) = colh2o(c, lay) * (fac00(c, lay) * absa(ind0, ig) + fac10(c, lay) * absa(ind0 + 1, ig)
-            + fac01(c, lay) * absa(ind1, ig) + fac11(c, lay) * absa(ind1 + 1, ig)) + colo3(c, lay) * abso3a(ig);
+        tauray = g.colmol * rayl(ig);
+        ztaug(c, lay, ig) = g.colh2o * (g.fac00 * absa(ind0, ig) + g.fac10 * absa(ind0 + 1, ig)
+            + g.fac01 * absa(ind1, ig) + g.fac11 * absa(ind1 + 1, ig)) + g.colo3 * abso3a(ig);
         if (lay == laysolfr) zsflxzen(c, ig) = sfluxref(ig);
         ztaur(c, lay, ig) = tauray;
       }
     }
     for (lay = laytrop + 1; lay <= nlayers; ++lay) {
+      const Layer g(*this, c, lay);
       for (ig = 1; ig <= ng25; ++ig) {
-        tauray = colmol(c, lay) * rayl(ig);
-        ztaug(c, lay, ig) = colo3(c, lay) * abso3b(ig);
+        tauray = g.colmol * rayl(ig);
+        ztaug(c, lay, ig) = g.colo3 * abso3b(ig);
         ztaur(c, lay, ig) = tauray;
       }
     }
@@ -568,16 +588,18 @@
     int ig, lay, laysolfr;
     laysolfr = laytrop;
     for (lay = 1; lay <= laytrop; ++lay) {
+      const Layer g(*this, c, lay);
       for (ig = 1; ig <= ng26; ++ig) {
         if (lay == laysolfr) zsflxzen(c, ig) = sfluxref(ig);
         ztaug(c, lay, ig) = 0.0_r;
-        ztaur(c, lay, ig) = colmol(c, lay) * rayl(ig);
+        ztaur(c, lay, ig) = g.colmol * rayl(ig);
       }
     }
     for (lay = laytrop + 1; lay <= nlayers; ++lay) {
+      const Layer g(*this, c, lay);
       for (ig = 1; ig <= ng26; ++ig) {
         ztaug(c, lay, ig) = 0.0_r;
-        ztaur(c, lay, ig) = colmol(c, lay) * rayl(ig);
+        ztaur(c, lay, ig) = g.colmol * rayl(ig);
       }
     }
   }
@@ -593,12 +615,13 @@
     int ig, ind0, ind1, lay, laysolfr;
     Real tauray;
     for (lay = 1; lay <= laytrop; ++lay) {
-      ind0 = ((jp(c, lay) - 1) * 5 + (jt(c, lay) - 1)) * nspa(27) + 1;
-      ind1 = (jp(c, lay) * 5 + (jt1(c, lay) - 1)) * nspa(27) + 1;
+      const Layer g(*this, c, lay);
+      ind0 = ((g.jp - 1) * 5 + (g.jt - 1)) * nspa(27) + 1;
+      ind1 = (g.jp * 5 + (g.jt1 - 1)) * nspa(27) + 1;
       for (ig = 1; ig <= ng27; ++ig) {
-        tauray = colmol(c, lay) * rayl(ig);
-        ztaug(c, lay, ig) = colo3(c, lay) * (fac00(c, lay) * absa(ind0, ig) + fac10(c, lay) * absa(ind0 + 1, ig)
-            + fac01(c, lay) * absa(ind1, ig) + fac11(c, lay) * absa(ind1 + 1, ig));
+        tauray = g.colmol * rayl(ig);
+        ztaug(c, lay, ig) = g.colo3 * (g.fac00 * absa(ind0, ig) + g.fac10 * absa(ind0 + 1, ig)
+            + g.fac01 * absa(ind1, ig) + g.fac11 * absa(ind1 + 1, ig));
         ztaur(c, lay, ig) = tauray;
       }
     }
@@ -607,13 +630,14 @@
     }
     laysolfr = nlayers;
     for (lay = laytrop + 1; lay <= nlayers; ++lay) {
-      if (jp(c, lay - 1) < layreffr && jp(c, lay) >= layreffr) laysolfr = lay;
-      ind0 = ((jp(c, lay) - 13) * 5 + (jt(c, lay) - 1)) * nspb(27) + 1;
-      ind1 = ((jp(c, lay) - 12) * 5 + (jt1(c, lay) - 1)) * nspb(27) + 1;
+      const Layer g(*this, c, lay);
+      if (jp(c, lay - 1) < layreffr && g.jp >= layreffr) laysolfr = lay;
+      ind0 = ((g.jp - 13) * 5 + (g.jt - 1)) * nspb(27) + 1;
+      ind1 = ((g.jp - 12) * 5 + (g.jt1 - 1)) * nspb(27) + 1;
       for (ig = 1; ig <= ng27; ++ig) {
-        tauray = colmol(c, lay) * rayl(ig);
-        ztaug(c, lay, ig) = colo3(c, lay) * (fac00(c, lay) * absb(ind0, ig) + fac10(c, lay) * absb(ind0 + 1, ig)
-            + fac01(c, lay) * absb(ind1, ig) + fac11(c, lay) * absb(ind1 + 1, ig));
+        tauray = g.colmol * rayl(ig);
+        ztaug(c, lay, ig) = g.colo3 * (g.fac00 * absb(ind0, ig) + g.fac10 * absb(ind0 + 1, ig)
+            + g.fac01 * absb(ind1, ig) + g.fac11 * absb(ind1 + 1, ig));
         if (lay == laysolfr) zsflxzen(c, ig) = scalekur * sfluxref(ig);
         ztaur(c, lay, ig) = tauray;
       }
@@ -631,23 +655,24 @@
     int ig, ind0, ind1, js, lay, laysolfr;
     Real fac000, fac001, fac010, fac011, fac100, fac101, fac110, fac111, fs, speccomb, specmult, specparm, tauray;
     for (lay = 1; lay <= laytrop; ++lay) {
-      speccomb = colo3(c, lay) + strrat * colo2(c, lay);
-      specparm = colo3(c, lay) / speccomb;
+      const Layer g(*this, c, lay);
+      speccomb = g.colo3 + strrat * g.colo2;
+      specparm = g.colo3 / speccomb;
       if (specparm >= oneminus) specparm = oneminus;
       specmult = 8.0_r * (specparm);
       js = 1 + int(specmult);
       fs = frac(specmult);
-      fac000 = (1.0_r - fs) * fac00(c, lay);
-      fac010 = (1.0_r - fs) * fac10(c, lay);
-      fac100 = fs * fac00(c, lay);
-      fac110 = fs * fac10(c, lay);
-      fac001 = (1.0_r - fs) * fac01(c, lay);
-      fac011 = (1.0_r - fs) * fac11(c, lay);
-      fac101 = fs * fac01(c, lay);
-      fac111 = fs * fac11(c, lay);
-      ind0 = ((jp(c, lay) - 1) * 5 + (jt(c, lay) - 1)) * nspa(28) + js;
-      ind1 = (jp(c, lay) * 5 + (jt1(c, lay) - 1)) * nspa(28) + js;
-      tauray = colmol(c, lay) * rayl;
+      fac000 = (1.0_r - fs) * g.fac00;
+      fac010 = (1.0_r - fs) * g.fac10;
+      fac100 = fs * g.fac00;
+      fac110 = fs * g.fac10;
+      fac001 = (1.0_r - fs) * g.fac01;
+      fac011 = (1.0_r - fs) * g.fac11;
+      fac101 = fs * g.fac01;
+      fac111 = fs * g.fac11;
+      ind0 = ((g.jp - 1) * 5 + (g.jt - 1)) * nspa(28) + js;
+      ind1 = (g.jp * 5 + (g.jt1 - 1)) * nspa(28) + js;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng28; ++ig) {
         ztaug(c, lay, ig) = speccomb * (fac000 * absa(ind0, ig) + fac100 * absa(ind0 + 1, ig) + fac010
             * absa(ind0 + 9, ig) + fac110 * absa(ind0 + 10, ig) + fac001 * absa(ind1, ig) + fac101
@@ -664,24 +689,25 @@
     }
     laysolfr = nlayers;
     for (lay = laytrop + 1; lay <= nlayers; ++lay) {
-      if (jp(c, lay - 1) < layreffr && jp(c, lay) >= layreffr) laysolfr = lay;
-      speccomb = colo3(c, lay) + strrat * colo2(c, lay);
-      specparm = colo3(c, lay) / speccomb;
+      const Layer g(*this, c, lay);
+      if (jp(c, lay - 1) < layreffr && g.jp >= layreffr) laysolfr = lay;
+      speccomb = g.colo3 + strrat * g.colo2;
+      specparm = g.colo3 / speccomb;
       if (specparm >= oneminus) specparm = oneminus;
       specmult = 4.0_r * (specparm);
       js = 1 + int(specmult);
       fs = frac(specmult);
-      fac000 = (1.0_r - fs) * fac00(c, lay);
-      fac010 = (1.0_r - fs) * fac10(c, lay);
-      fac100 = fs * fac00(c, lay);
-      fac110 = fs * fac10(c, lay);
-      fac001 = (1.0_r - fs) * fac01(c, lay);
-      fac011 = (1.0_r - fs) * fac11(c, lay);
-      fac101 = fs * fac01(c, lay);
-      fac111 = fs * fac11(c, lay);
-      ind0 = ((jp(c, lay) - 13) * 5 + (jt(c, lay) - 1)) * nspb(28) + js;
-      ind1 = ((jp(c, lay) - 12) * 5 + (jt1(c, lay) - 1)) * nspb(28) + js;
-      tauray = colmol(c, lay) * rayl;
+      fac000 = (1.0_r - fs) * g.fac00;
+      fac010 = (1.0_r - fs) * g.fac10;
+      fac100 = fs * g.fac00;
+      fac110 = fs * g.fac10;
+      fac001 = (1.0_r - fs) * g.fac01;
+      fac011 = (1.0_r - fs) * g.fac11;
+      fac101 = fs * g.fac01;
+      fac111 = fs * g.fac11;
+      ind0 = ((g.jp - 13) * 5 + (g.jt - 1)) * nspb(28) + js;
+      ind1 = ((g.jp - 12) * 5 + (g.jt1 - 1)) * nspb(28) + js;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng28; ++ig) {
         ztaug(c, lay, ig) = speccomb * (fac000 * absb(ind0, ig) + fac100 * absb(ind0 + 1, ig) + fac010
             * absb(ind0 + 5, ig) + fac110 * absb(ind0 + 6, ig) + fac001 * absb(ind1, ig) + fac101 * absb(ind1 + 1, ig)
@@ -706,16 +732,17 @@
     int ig, ind0, ind1, inds, indf, lay, laysolfr;
     Real tauray;
     for (lay = 1; lay <= laytrop; ++lay) {
-      ind0 = ((jp(c, lay) - 1) * 5 + (jt(c, lay) - 1)) * nspa(29) + 1;
-      ind1 = (jp(c, lay) * 5 + (jt1(c, lay) - 1)) * nspa(29) + 1;
-      inds = indself(c, lay);
-      indf = indfor(c, lay);
-      tauray = colmol(c, lay) * rayl;
+      const Layer g(*this, c, lay);
+      ind0 = ((g.jp - 1) * 5 + (g.jt - 1)) * nspa(29) + 1;
+      ind1 = (g.jp * 5 + (g.jt1 - 1)) * nspa(29) + 1;
+      inds = g.indself;
+      indf = g.indfor;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng29; ++ig) {
-        ztaug(c, lay, ig) = colh2o(c, lay) * ((fac00(c, lay) * absa(ind0, ig) + fac10(c, lay) * absa(ind0 + 1, ig)
-            + fac01(c, lay) * absa(ind1, ig) + fac11(c, lay) * absa(ind1 + 1, ig)) + selffac(c, lay)
-            * (selfref(inds, ig) + selffrac(c, lay) * (selfref(inds + 1, ig) - selfref(inds, ig))) + forfac(c, lay)
-            * (forref(indf, ig) + forfrac(c, lay) * (forref(indf + 1, ig) - forref(indf, ig)))) + colco2(c, lay)
+        ztaug(c, lay, ig) = g.colh2o * ((g.fac00 * absa(ind0, ig) + g.fac10 * absa(ind0 + 1, ig)
+            + g.fac01 * absa(ind1, ig) + g.fac11 * absa(ind1 + 1, ig)) + g.selffac
+            * (selfref(inds, ig) + g.selffrac * (selfref(inds + 1, ig) - selfref(inds, ig))) + g.forfac
+            * (forref(indf, ig) + g.forfrac * (forref(indf + 1, ig) - forref(indf, ig)))) + g.colco2
             * absco2(ig);
         ztaur(c, lay, ig) = tauray;
       }
@@ -725,13 +752,14 @@
     }
     laysolfr = nlayers;
     for (lay = laytrop + 1; lay <= nlayers; ++lay) {
-      if (jp(c, lay - 1) < layreffr && jp(c, lay) >= layreffr) laysolfr = lay;
-      ind0 = ((jp(c, lay) - 13) * 5 + (jt(c, lay) - 1)) * nspb(29) + 1;
-      ind1 = ((jp(c, lay) - 12) * 5 + (jt1(c, lay) - 1)) * nspb(29) + 1;
-      tauray = colmol(c, lay) * rayl;
+      const Layer g(*this, c, lay);
+      if (jp(c, lay - 1) < layreffr && g.jp >= layreffr) laysolfr = lay;
+      ind0 = ((g.jp - 13) * 5 + (g.jt - 1)) * nspb(29) + 1;
+      ind1 = ((g.jp - 12) * 5 + (g.jt1 - 1)) * nspb(29) + 1;
+      tauray = g.colmol * rayl;
       for (ig = 1; ig <= ng29; ++ig) {
-        ztaug(c, lay, ig) = colco2(c, lay) * (fac00(c, lay) * absb(ind0, ig) + fac10(c, lay) * absb(ind0 + 1, ig)
-            + fac01(c, lay) * absb(ind1, ig) + fac11(c, lay) * absb(ind1 + 1, ig)) + colh2o(c, lay) * absh2o(ig);
+        ztaug(c, lay, ig) = g.colco2 * (g.fac00 * absb(ind0, ig) + g.fac10 * absb(ind0 + 1, ig)
+            + g.fac01 * absb(ind1, ig) + g.fac11 * absb(ind1 + 1, ig)) + g.colh2o * absh2o(ig);
         if (lay == laysolfr) zsflxzen(c, ig) = sfluxref(ig);
         ztaur(c, lay, ig) = tauray;
       }
