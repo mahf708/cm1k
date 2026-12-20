@@ -6,6 +6,8 @@
 #include "share/cm1k_comm.hpp"
 #include "share/cm1k_namelist.hpp"
 
+#include <algorithm>
+#include <cstdlib>
 #include <string>
 
 namespace cm1k::testing {
@@ -17,6 +19,29 @@ inline Decomp decomp(int nx, int ny) {
   return Decomp::serial(nx, ny);
 #endif
 }
+
+#ifdef CM1K_HAVE_MPI
+// For tests of background output. The tests' main() calls MPI_Init; these
+// variables make MPICH and Open MPI start for several threads all the same.
+struct ThreadedMpi {
+  ThreadedMpi() {
+    setenv("MPIR_CVAR_DEFAULT_THREAD_LEVEL", "MPI_THREAD_MULTIPLE", 1);
+    setenv("OMPI_MPI_THREAD_LEVEL", "3", 1);
+  }
+};
+
+// all ranks in one column of rows
+inline Decomp rows_of(const Decomp& d) {
+  Decomp r = d;
+  r.nodex = 1; r.nodey = d.numprocs; r.myi = 1; r.myj = d.myid + 1;
+  r.ni = d.nx; r.myi1 = 1; r.myi2 = d.nx;
+  const int q = d.ny/d.numprocs, more = d.ny % d.numprocs;
+  r.nj = q + (d.myid < more);
+  r.myj1 = d.myid*q + std::min(d.myid, more) + 1;
+  r.myj2 = r.myj1 + r.nj - 1;
+  return r;
+}
+#endif
 
 // Dynamics only (no sub-grid scheme, surface or microphysics), 100 m x 100 m x
 // 40 m, 3 s, WENO on the last RK stage, no forcing.
@@ -50,6 +75,23 @@ inline Namelist dry_case(int nx, int ny, int nz) {
   nl.set("nx", std::to_string(nx));
   nl.set("ny", std::to_string(ny));
   nl.set("nz", std::to_string(nz));
+  return nl;
+}
+
+// RICO on 18 x 16 x 60 points with the surface, turbulence, Morrison and RRTMG every 9 s (3 steps)
+inline Namelist rico_case(int nx, int ny) {
+  Namelist nl = dry_case(nx, ny, 60);
+  const std::pair<const char*, const char*> kv[] = {
+    {"testcase", "7"}, {"isnd", "20"}, {"iwnd", "11"}, {"iinit", "0"}, {"irandp", "1"}, {"iorigin", "1"}, {"ibalance", "0"},
+    {"stretch_z", "0"}, {"icor", "1"}, {"lspgrad", "2"}, {"fcor", "0.449e-4"}, {"dz", "60.0"}, {"ptype", "5"}, {"ihail", "0"},
+    {"irain", "0"}, {"iautoc", "0"}, {"ndcnst", "70.0"}, {"efall", "0"}, {"cm1setup", "1"}, {"sgsmodel", "1"}, {"tconfig", "1"}, {"ramp_sgs", "0"},
+    {"ramp_time", "1800.0"}, {"doimpl", "1"}, {"bcturbs", "1"}, {"horizturb", "0"}, {"bbc", "3"}, {"sfcmodel", "1"},
+    {"isfcflx", "1"}, {"cecd", "3"}, {"set_flx", "0"}, {"set_znt", "0"}, {"set_ust", "0"}, {"cnstcd", "0.001229"},
+    {"cnstce", "0.001133"}, {"cnst_shflx", "0.0"}, {"cnst_lhflx", "0.0"}, {"cnst_znt", "0.0"}, {"cnst_ust", "0.0"},
+    {"isftcflx", "0"}, {"tsk0", "299.8"}, {"initsfc", "1"}, {"oceanmodel", "1"}, {"lu0", "16"}, {"pertflx", "0"}, {"xland0", "2.0"},
+    {"radopt", "2"}, {"dtrad", "9.0"}, {"ctrlat", "18.0"}, {"ctrlon", "-61.5"}, {"year", "2004"}, {"month", "12"}, {"day", "20"},
+    {"hour", "16"}, {"minute", "0"}, {"second", "0"}};
+  for (const auto& x : kv) nl.set(x.first, x.second);
   return nl;
 }
 

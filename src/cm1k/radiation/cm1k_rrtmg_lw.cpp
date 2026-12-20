@@ -143,6 +143,7 @@ struct Longwave : LwTables {
     const Real h2o_top = Kokkos::max(Kokkos::max(0.0_r, x.qv(c, kte)), 1.0e-12_r)*kAmdw;
     Real amttl = 0.0_r, wvttl = 0.0_r;
     int laytrop = 0;
+    bool broken = false;
     for (int lay = 1; lay <= nlayers; ++lay) {
       Real wkl1 = lay <= kte ? Kokkos::max(Kokkos::max(0.0_r, x.qv(c, lay)), 1.0e-12_r)*kAmdw
                   : prof.nbg > 0 ? prof.bg_qv(pavel(c, lay))*kAmdw : h2o_top;
@@ -190,6 +191,8 @@ struct Longwave : LwTables {
       rat_h2oco2(c, lay) = chi_mls(1, j)/chi_mls(2, j);
       rat_h2oco2_1(c, lay) = chi_mls(1, j + 1)/chi_mls(2, j + 1);
       if (plog > 4.56_r) {
+        // the gas tables are chosen by the number of these layers: they must be the lowest ones
+        if (laytrop != lay - 1) broken = true;
         laytrop = laytrop + 1;
         factor = (332.0_r - t)/36.0_r;
         const int ifor = Kokkos::min(2, Kokkos::max(1, int(factor)));
@@ -227,8 +230,9 @@ struct Longwave : LwTables {
 
     Real pm[4];
     for (int k = 1; k <= 4; ++k) pm[k - 1] = pavel(c, k)*1.0e2_r;
+    if (broken) ierr(c) = kTropopause;
     if (pm[0] < pm[1]) ierr(c) = kPressure;
-    sub.generate(cld.cldf, nk, nlayers, Kiss(pm[0], pm[1], pm[2], pm[3]), 150, c);
+    sub.generate(cld.cldf, nk, nlayers, x.seeds.by_index ? Kiss(x, c) : Kiss(pm[0], pm[1], pm[2], pm[3]), 150, c);
   }
 
   //-------------------------------------------------------------------------
@@ -442,16 +446,17 @@ struct Longwave : LwTables {
     error = Kokkos::max(error, ierr(c));
     if (ierr(c) != kOk) return;
     const int i = x.i(c), j = x.j(c), nl = nlayers;
-    auto heating = [&](const C1& up, const C1& down, const FArray3& ten) {
+    auto heating = [&](const C1& up, const C1& down, const auto& set) {
       Real below = up(c, 0)*fluxfac - down(c, 0)*fluxfac;
       for (int k = 1; k <= nk; ++k) {
         const Real above = up(c, k)*fluxfac - down(c, k)*fluxfac;
-        ten(i, j, k) = heatfac*(below - above)/(pz(c, k - 1) - pz(c, k))/86400.0_r;
+        set(k, heatfac*(below - above)/(pz(c, k - 1) - pz(c, k))/86400.0_r);
         below = above;
       }
     };
-    heating(totuflux, totdflux, out.lwten);
-    if (out.lwtenc.is_allocated()) heating(totuclfl, totdclfl, out.lwtenc);
+    heating(totuflux, totdflux, [&](int k, Real v) { out.lwten(i, j, k) = v; });
+    if (out.lwtenc.is_allocated()) heating(totuclfl, totdclfl, [&](int k, Real v) { out.lwtenc(i, j, k) = v; });
+    if (x.clear_sky) heating(totuclfl, totdclfl, [&](int k, Real v) { x.lwtenc(c, k) = v; });
     out.lwupt(i, j) = totuflux(c, nl)*fluxfac;
     out.lwuptc(i, j) = totuclfl(c, nl)*fluxfac;
     out.lwdnt(i, j) = totdflux(c, nl)*fluxfac;

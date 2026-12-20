@@ -14,13 +14,13 @@ from a CM1 namelist, on CPUs, NVIDIA GPUs and AMD GPUs.
 | Dynamics, Morrison microphysics, TKE turbulence, surface layer over water, RRTMG radiation, moving grid, adaptive time step | ported | reports [01](docs/reports/01_dynamics_core.md), [02](docs/reports/02_morrison.md), [04](docs/reports/04_turbulence_surface.md), [07](docs/reports/07_rrtmg.md) |
 | Agreement with the Fortran | single precision: the same bits in every model state compared, on CPUs and both kinds of GPU. Double precision: the same on CPUs and both kinds of GPU, if the Fortran sums the dry mass in an order-independent way | report [12](docs/reports/12_audit.md) |
 | Full BOMEX (6 h) and RICO (24 h) | pass, against 48 and 16 Fortran runs | report [08](docs/reports/08_bomex_rico.md) |
-| CM1's netCDF output; restart on any number of ranks with the same bits | done; some output variables are missing | reports [06](docs/reports/06_io.md), [05](docs/reports/05_restart.md) |
+| CM1's netCDF output; restart on any number of ranks with the same bits | done; also in several files and in the background; a few output variables are missing | reports [06](docs/reports/06_io.md), [05](docs/reports/05_restart.md) |
 | 200 km x 200 km grids at 40 m and 20 m | run at full size on up to 4096 Frontier GPUs (512 nodes), with RICO-like forcing | report [10](docs/reports/10_scaling.md) |
 | Cost of one simulated day on Frontier | about 190 node-hours at 40 m, 1,500 at 20 m with 164 levels, 3,600 to 3,900 at 20 m with 400 levels, 60,000 at 10 m with 800 (extrapolated) | report [10](docs/reports/10_scaling.md) |
 
 **Not there yet:** the MAGPIE case (`testcase = 17`; its inputs are
-[requested](https://github.com/mchinita/cm1-ucla/issues/4)), and budgets, CAPE and radar
-reflectivity in the output. What is open is in the
+[requested](https://github.com/mchinita/cm1-ucla/issues/4)), and a rehearsal of an
+interrupted run at full size. What is open is in the
 [issues](https://github.com/mahf708/cm1k/issues).
 
 **To decide before a production run:** CM1 loses 7.2% of the sunlight if the model top is below
@@ -131,6 +131,8 @@ srun -n 4 --gpus-per-node=4 build-cuda/src/cm1k_run $C/les_ShallowCu/namelist.in
 - Continue with `--restart-file out/restart_NNNNNNNN.nc`, on any number of ranks, with the same bits.
 - Radiation (`radopt = 2`) reads `RRTMG_LW_DATA` and `RRTMG_SW_DATA` from the working directory or from
   `CM1K_RRTMG_DATA_DIR`. `externals/cm1-ucla/cm1r21.0/run` has them.
+- `--background-io` writes snapshots and restarts while the model runs on; `--files N` and `--restart-files N` split them.
+- `--set budgets=1` adds water, energy and momentum budgets by process. Settings that CM1 does not have: [STATE.md](docs/STATE.md).
 - All options: the top of `src/app/cm1k_run.cpp`. The output in detail: [report 06](docs/reports/06_io.md).
 
 ## Compare with the Fortran

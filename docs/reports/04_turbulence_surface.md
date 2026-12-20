@@ -128,6 +128,10 @@ The cost of the surface layer and turbulence alone was not measured.
 - With `set_ust = 1`, `exp(x) - 1` is zero in single precision if the wind is
   nearly calm, and the roughness length becomes infinite. BOMEX never gets there.
 
+Each has an option in cm1k that corrects it, off by default: `fix_wdiff = 1`, `fix_free_slip = 1` and `fix_calm_znt = 1`
+([STATE.md](../STATE.md), "Settings that CM1 does not have"). Unit tests check that each does what it says. Their effect on
+a full run is not measured.
+
 ## Not ported, and not tested
 
 - Stop the run with an error: land, slab and ocean mixed layer, `sfcmodel` 2, 4

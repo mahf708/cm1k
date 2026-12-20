@@ -41,6 +41,13 @@ void MorrisonProcess::initialize(Model& m) {
     m.fields().add("rain2", m_out.rain2);
     m_mover = SurfaceMover(m, {10.0_r});
   }
+  if (c.fallvel) {
+    const std::vector<std::pair<const char*, FArray3*>> speeds{{"vtc", &m_out.vtc}, {"vtr", &m_out.vtr}, {"vti", &m_out.vti}, {"vts", &m_out.vts}, {"vtg", &m_out.vtg}};
+    for (const auto& [n, a] : speeds) {
+      *a = FArray3(n, {b.ib, b.jb, b.kb}, {b.ie, b.je, b.ke});
+      m.fields().add(n, *a);
+    }
+  }
   if (c.radopt >= 1) {
     const std::pair<const char*, FArray3*> eff[] = {{"effc", &m_out.effc}, {"effi", &m_out.effi}, {"effs", &m_out.effs},
                                                     {"effr", &m_out.effr}, {"effg", &m_out.effg}, {"effis", &m_out.effis}};
@@ -61,6 +68,8 @@ void MorrisonProcess::restart_fields(RestartFields& r) {
   if (m_out.rain2.is_allocated()) r.carry("rain2");
   for (const auto* a : {&m_out.effc, &m_out.effi, &m_out.effs, &m_out.effr, &m_out.effg, &m_out.effis})
     if (a->is_allocated()) r.carry(a->label());
+  for (const auto* a : {&m_out.vtc, &m_out.vtr, &m_out.vti, &m_out.vts, &m_out.vtg})      // for output only
+    if (a->is_allocated()) r.optional_carry(a->label());
 }
 
 void MorrisonProcess::adjust(Model& m) {

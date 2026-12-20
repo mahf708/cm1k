@@ -1,0 +1,6 @@
+set(ranks)
+if (CM1K_ENABLE_MPI)
+  set(ranks MPI_RANKS 1 4)
+endif()
+cm1k_add_test(diagnostics_tests SOURCES diagnostics_tests.cpp ${ranks})
+target_compile_definitions(diagnostics_tests PRIVATE CM1K_RRTMG_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/radiation/data")

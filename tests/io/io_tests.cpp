@@ -5,13 +5,20 @@
 #include "io/cm1k_ncfile.hpp"
 #include "io/cm1k_output.hpp"
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <memory>
+#include <thread>
 
 using namespace cm1k;
 
 namespace {
+#ifdef CM1K_HAVE_MPI
+testing::ThreadedMpi threaded_mpi;
+#endif
 KOKKOS_INLINE_FUNCTION Real tag(int ig, int jg, int k) { return Real(ig + 100 * (jg + 100 * k)); }
 // single and double precision tests may run side by side in one directory
 // the runs on 1, 3 and 4 ranks may share a directory
@@ -31,6 +38,29 @@ void remove_file(const Decomp& d, const std::string& p) {
 } // namespace
 
 #ifdef CM1K_HAVE_MPI
+#ifdef CM1K_HAVE_MPI
+TEST_CASE("A failing program leaves the running job time to end, and drops the others", "[io]") {
+  REQUIRE(IoQueue::possible());
+  // shared: a thread that is left behind may outlive this function
+  auto started = std::make_shared<std::atomic<bool>>(false), ended = std::make_shared<std::atomic<bool>>(false), second = std::make_shared<std::atomic<bool>>(false);
+  bool in_time = false;
+  struct Object {                             // like Output: the job uses it, the queue outlives it
+    IoQueue& queue; std::atomic<bool>& ended; bool& in_time;
+    ~Object() { queue.abandon(); in_time = ended; }
+  };
+  try {
+    IoQueue queue(MPI_COMM_WORLD);
+    Object x{queue, *ended, in_time};
+    queue.submit([=] { *started = true; std::this_thread::sleep_for(std::chrono::milliseconds(300)); *ended = true; });
+    queue.submit([=] { *second = true; });
+    while (!*started) std::this_thread::yield();
+    throw std::runtime_error("the model stops");
+  } catch (const std::runtime_error&) {}
+  REQUIRE(in_time);
+  REQUIRE(!*second);
+}
+#endif
+
 TEST_CASE("netCDF files are refused without PnetCDF", "[io]") {
   if (NcFile::available()) return;
   REQUIRE_THROWS(NcFile::create(MPI_COMM_SELF, file("none"), NcFile::Format::Classic));
@@ -234,6 +264,43 @@ TEST_CASE("CM1 output files: contents, parts, continuation after a restart", "[i
     g.close();
     return x;
   };
+  // in the background, with the model running on: the same file
+  REQUIRE(IoQueue::possible());       // not skipped in silence: the tests ask for MPI_THREAD_MULTIPLE
+  if (IoQueue::possible()) {
+    IoQueue queue(d.comm == MPI_COMM_NULL ? MPI_COMM_SELF : d.comm);
+    const std::string there = dir + "/background";
+    if (d.myid == 0) std::filesystem::create_directories(there);
+    MPI_Barrier(MPI_COMM_WORLD);
+    OutputOptions o;
+    o.queue = &queue;
+    Model b(c, d);
+    initialize_case(b, InitConfig::from_namelist(nl, c));
+    b.add_default_processes();
+    Output bg(b, nl, there, o);
+    bg.write_statistics();
+    b.step(); b.step();
+    bg.write_statistics();
+    REQUIRE(bg.write_snapshot() == "cm1out_000002.nc");
+    b.step();
+    queue.wait();
+    MPI_Barrier(MPI_COMM_WORLD);
+    for (const char* f : {"cm1out_000002.nc", "cm1out_stats.nc"}) {
+      NcFile x = NcFile::open(MPI_COMM_SELF, dir + "/" + f), y = NcFile::open(MPI_COMM_SELF, there + "/" + f);
+      for (const auto& v : x.var_names()) {
+        INFO(f << " " << v);
+        const auto shape = x.shape(x.var(v));
+        REQUIRE(y.shape(y.var(v)) == shape);
+        std::size_t n = 1;
+        for (const auto len : shape) n *= std::size_t(len);
+        std::vector<double> p(n), q(n);
+        const std::vector<std::int64_t> zero(shape.size(), 0);
+        x.get(x.var(v), zero, shape, p.data());
+        y.get(y.var(v), zero, shape, q.data());
+        REQUIRE(p == q);
+      }
+      x.close(); y.close();
+    }
+  }
   // the snapshot holds the state
   const std::string snap = "cm1out_000002.nc";
   REQUIRE(read(snap, "time") == std::vector<double>{6.0});

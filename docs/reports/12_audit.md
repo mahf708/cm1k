@@ -118,16 +118,16 @@ codex and agy each read the whole repository, then the changes. Their texts are 
 sun of the stock namelist and not that of Barbados; and it counted the random seeds of the radiation: in single precision there are only 9,088
 different ones for 16,384 columns. Ideas we should take up:
 
-- A water and energy ledger for every process, to know how well the model conserves what it rains.
-- Put errors into the code on purpose and see whether the tests find them.
+- A water and energy ledger for every process, to know how well the model conserves what it rains. Done ([report 06](06_io.md), "Budgets").
+- Put errors into the code on purpose and see whether the tests find them. Done (below).
 - Run one case with several grid velocities. The clouds should not notice.
 - Compare cloud sizes, cold pools and spectra, not only profiles.
-- Rehearse an interrupted full-size run with a restart on another number of GPUs.
+- Rehearse an interrupted full-size run with a restart on another number of GPUs. Done at small size ([report 05](05_restart.md)).
 
 **agy** was strongest on the code: the limiter's allocations, the rank counts of the tests, the missing restart state, the stripes. Ideas:
 
 - One halo message for all moisture species instead of ten, and no waiting for the GPU between them.
-- Write files in the background while the model runs on.
+- Write files in the background while the model runs on. Done ([report 05](05_restart.md)).
 - One kernel for all levels of the profiles instead of several per level.
 - Radiation on coarser or alternating columns: at 20 m its one-dimensional columns are not physical anyway.
 - One small test with all production settings together. Done: `rrtmg_tests.cpp`, with a restart.
@@ -136,6 +136,41 @@ Both found two errors in the first version of these changes (the radiation inter
 `exp`). A third reading, of this page, corrected it in a dozen places: codex noticed that the runs called "Seifert-Beheng" had the default rain scheme,
 and a run with the right one was added; agy found claims wider than their tests. Claims that did not hold: a division by zero in the Morrison scheme cannot happen (agy showed this itself), and the 23% lost on 512 Frontier nodes is not
 explained by the allocations, which are the same on any number of nodes; it was not measured.
+
+Both also read the code for issues 20 to 35. Each found errors in the background writing that the tests had not shown ([report 05](05_restart.md), "Review"). agy found that the energy budget
+left out the vertical velocity, and that `t33` ignored `fix_wdiff`; codex found that a failed rename on rank 0 was not told to the other ranks.
+
+## Tests of the tests (issue 35)
+
+Sixteen errors were put into the source on purpose, one at a time (single precision, CPU). Each variant went through the unit tests on 1 to 4
+ranks and through `cm1k_validate --tol 0` against the Fortran: single steps and runs of RICO and of the supercell.
+
+| Error | Unit tests before | Fixed sums (new) | Against the Fortran |
+|---|---|---|---|
+| none | pass | pass | pass |
+| halo of theta missing in the lowest level | found | found | found |
+| halo of the eddy viscosity missing in one level | found | found | found |
+| divergence damping missing | **missed** | found | found |
+| dry-mass correction with the wrong sign | found | found | found |
+| time step of the moisture advection 0.1% too long | **missed** | found | found |
+| accumulated rain 1% too small | found | not a part of the state | found |
+| negative water clipped without making up for it | **missed** | found | found |
+| surface vapour flux 1% too large (`sfcmodel = 1`) | **missed** | found | found in RICO |
+| every second radiation call skipped | found | found | only in runs longer than two calls |
+| factor (1 - R/cp) of the radiative heating missing | **missed** | found | found |
+| random numbers depend on the decomposition (`rad_index_seeds = 1`) | **missed** | found | not used there |
+| NaN in the tendency of theta at one point | found | found | not run |
+| shortwave heating missing in the restart file | found | not used | not used |
+| budget counts the tendencies twice | found | not used | not used |
+| surface layer ignores the moving grid (`sfcmodel = 3`) | **missed** | found | not in these cases |
+| large-scale cooling 1% too small | **missed** | found | found in RICO |
+
+- The old unit tests missed 8 of the 16. They compared the model mostly with itself, so an error in both runs went unseen. CI does not have the Fortran's dumps.
+- **New:** `diagnostics_tests` runs twelve steps with all physics, rain, full and partial cloud, twice (both surface schemes and rain schemes), and compares
+  the checksum of the state with a fixed number for each precision. It is the same on 1 to 4 ranks. Who changes results on purpose must show why and then update the number.
+- The tests of background output did nothing if MPI did not offer threads. Now they fail.
+- The model stops when it finds a NaN or an infinite value, at every statistics output and before every restart file, and names the fields. The sum of the dry mass refuses them too.
+- Not covered by the fixed sums: ice. The microphysics tests replay columns with ice from the Fortran.
 
 ## Open
 

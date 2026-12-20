@@ -34,6 +34,8 @@ Rules agreed with Naser on 19 and 20 Dec 2026.
   `docs/LOCATIONS.md`, on CPU and on one GPU.
 - Double precision does too, against dumps of a Fortran with `oracle/exact_mass.patch`.
 - Unit tests on 1 to 4 ranks, and restarts on another number of ranks.
+- `diagnostics_tests` compares the state after twelve steps with fixed sums. If it fails, the change altered results. If that is intended, first run the
+  comparison above, then put the sums that the test prints into `tests/driver/diagnostics_tests.cpp` and say why in the PR.
 - Read the result, not the exit code of the job: `cm1k_validate` ends with `PASS` or `FAIL`.
 - A claim in a report names the run or the file behind it. What was not tested is listed as
   open, and what stays open gets an [issue](https://github.com/mahf708/cm1k/issues).

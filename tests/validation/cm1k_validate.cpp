@@ -40,6 +40,7 @@
 
 #include "driver/cm1k_model.hpp"
 #include "init/cm1k_init.hpp"
+#include "io/cm1k_output.hpp"
 #include "microphysics/cm1k_morrison_process.hpp"
 #include "radiation/cm1k_radiation.hpp"
 #include "surface/cm1k_surface.hpp"
@@ -570,10 +571,10 @@ template <class F> auto number(const char* text, F parse) {
 int integer(const char* s) { return number(s, [](const std::string& t, std::size_t* n) { return std::stoi(t, n); }); }
 
 int run(int argc, char** argv) {
-  if (argc < 3) { std::fprintf(stderr, "usage: cm1k_validate <case dir> stages|turb|rad|run|time|init|halos N... [--tol X] [--tile X Y] [--write D] [--init] [--from N]\n"); return 2; }
+  if (argc < 3) { std::fprintf(stderr, "usage: cm1k_validate <case dir> stages|turb|rad|run|time|init|halos N... [--tol X] [--tile X Y] [--write D] [--out D] [--init] [--from N]\n"); return 2; }
   const std::string dir = argv[1], mode = argv[2];
   std::vector<int> steps;
-  std::string write_dir;
+  std::string write_dir, out_dir;
   int tx = 1, ty = 1, from = 0;
   bool own_init = mode == "init";
   // default: round-off accumulated over one step (stages)
@@ -583,6 +584,7 @@ int run(int argc, char** argv) {
     else if (!std::strcmp(argv[n], "--tile") && n + 2 < argc) { tx = integer(argv[++n]); ty = integer(argv[++n]); }
     else if (!std::strcmp(argv[n], "--from") && n + 1 < argc) from = integer(argv[++n]);
     else if (!std::strcmp(argv[n], "--write") && n + 1 < argc) write_dir = argv[++n];
+    else if (!std::strcmp(argv[n], "--out") && n + 1 < argc) out_dir = argv[++n];
     else if (!std::strcmp(argv[n], "--init")) own_init = true;
     else steps.push_back(integer(argv[n]));
   }
@@ -632,6 +634,11 @@ int run(int argc, char** argv) {
   } else if (mode == "run" || mode == "time") {
     m.add_default_processes();
     m.require_complete();
+    std::unique_ptr<Output> out;                     // CM1's output files, at the compared steps
+    if (!out_dir.empty()) {
+      out = std::make_unique<Output>(m, nl, out_dir);
+      if (g_rank == 0) for (const auto& v : out->missing()) std::printf("  not in the output: %s\n", v.c_str());
+    }
     if (from > 0) rain_totals(m, DumpReader(m.dump_dir(root, from)), nullptr);
     for (int n : steps) {
       Kokkos::fence();
@@ -658,6 +665,7 @@ int run(int argc, char** argv) {
         rain_totals(m, r, "run");
       }
       if (!write_dir.empty()) m.write_dump(write_dir);
+      if (out) { out->write_snapshot(); out->write_statistics(); out->write_profiles(); }
     }
   } else {
     std::fprintf(stderr, "unknown mode %s\n", mode.c_str());

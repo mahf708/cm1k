@@ -18,7 +18,7 @@ SurfaceMover::SurfaceMover(const Model& m, std::initializer_list<Real> weps) : m
   m_halo = HaloExchange("surface_move", m.decomp(), {HaloField{m_stage, Stagger::C, 3, kFaces, 1, m_n}});
 }
 
-void SurfaceMover::move(const Model& m, std::initializer_list<FArray2> fields) {
+void SurfaceMover::move(const Model& m, std::initializer_list<FArray2> fields, Real lowest) {
   if (int(fields.size()) != m_n) throw std::runtime_error("cm1k: SurfaceMover was made for another number of fields");
   const auto& b = m.grid().b;
   const int ni = b.ni, nj = b.nj;
@@ -58,7 +58,7 @@ void SurfaceMover::move(const Model& m, std::initializer_list<FArray2> fields) {
         };
         const Real ddx = in_x ? west(i + 1)-west(i) : 0.0_r;
         const Real ddy = in_y ? south(j + 1)-south(j) : 0.0_r;
-        next(i, j, n) = Kokkos::fmax( 0.0_r, start(i, j, n)+tem*( umove*ddx*rdx+vmove*ddy*rdy ) );
+        next(i, j, n) = Kokkos::fmax( lowest, start(i, j, n)+tem*( umove*ddx*rdx+vmove*ddy*rdy ) );
       });
       Kokkos::parallel_for("sfc_move_stage", box3(1, ni, 1, nj, 1, nf), KOKKOS_LAMBDA(int i, int j, int n) {
         stage(i, j, n) = next(i, j, n);

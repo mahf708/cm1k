@@ -20,6 +20,8 @@ using namespace cm1k;
 
 namespace {
 
+testing::ThreadedMpi threaded_mpi;
+
 Namelist bomex(int nx, int ny, int nz) {
   Namelist nl = testing::dry_case(nx, ny, nz);
   for (const auto& kv : std::vector<std::pair<const char*, const char*>>{{"testcase", "3"}, {"isnd", "19"}, {"iwnd", "9"}, {"iinit", "1"},
@@ -157,6 +159,100 @@ TEST_CASE("Restart continues with the same bits on any decomposition", "[restart
     }
   barrier();
   if (d.myid == 0) { std::remove(many.c_str()); std::remove(single.c_str()); }
+}
+
+TEST_CASE("A restart in several files replaces an older one in one file", "[restart]") {
+  const Namelist nl = bomex(18, 17, 60);
+  const Config c = Config::from_namelist(nl);
+  const Decomp rows = testing::rows_of(testing::decomp(c.nx, c.ny));
+  if (rows.nodey < 2) return;                      // one rank writes one file
+  const std::string path = file_name("replace", rows);
+  Model m(c, rows);
+  add_processes(m);
+  initialize_case(m, InitConfig::from_namelist(nl, c));
+  for (const int files : {1, 2, 1}) {
+    m.step();
+    RestartOptions o;
+    o.files = files;
+    m.write_restart(path, o);
+    barrier();
+    Model again(c, rows);
+    add_processes(again);
+    again.load_restart(path);
+    REQUIRE(again.nstep() == m.nstep());
+    REQUIRE(again.restart_checksums() == m.restart_checksums());
+  }
+  barrier();
+  if (rows.myid == 0) for (const auto& f : {path, restart_part(path, 0), restart_part(path, 1)}) std::remove(f.c_str());
+}
+
+TEST_CASE("A restart in several files, and in the background", "[restart]") {
+  const Namelist nl = bomex(18, 17, 60);
+  const Config c = Config::from_namelist(nl);
+  const Decomp d = testing::decomp(c.nx, c.ny), s = Decomp::serial(c.nx, c.ny);
+  const Decomp rows = testing::rows_of(d);         // another split than d: as many rows of ranks as there are ranks
+  const std::string path = file_name("split", d);
+  Model m(c, rows), one(c, s);
+  for (Model* x : {&m, &one}) {
+    add_processes(*x);
+    initialize_case(*x, InitConfig::from_namelist(nl, c));
+    for (int n = 1; n <= 3; ++n) x->step();
+  }
+  RestartOptions o;
+  o.files = rows.nodey + 1;
+  REQUIRE_THROWS(m.write_restart(path, o));
+  std::unique_ptr<IoQueue> queue;
+  REQUIRE(IoQueue::possible());       // not skipped in silence: the tests ask for MPI_THREAD_MULTIPLE
+  if (IoQueue::possible()) queue = std::make_unique<IoQueue>(MPI_COMM_WORLD);
+  for (const bool background : {false, true})
+    for (int files = 1; files <= rows.nodey; ++files) {
+      if (background && !queue) continue;
+      CAPTURE(background, files);
+      int done = 0;
+      o.files = files;
+      o.queue = background ? queue.get() : nullptr;
+      o.done = [&](const RestartStats&) { ++done; };
+      Model w(c, rows);                            // goes on while the file is written
+      add_processes(w);
+      initialize_case(w, InitConfig::from_namelist(nl, c));
+      for (int n = 1; n <= 3; ++n) w.step();
+      const bool later = w.write_restart(path, o).background;
+      REQUIRE((!later || background));
+      for (int n = 4; n <= 6; ++n) w.step();
+      if (queue) queue->wait();
+      barrier();
+      REQUIRE(done == 1);
+      for (const Decomp& to : {rows, d, s}) {
+        Model again(c, to);
+        add_processes(again);
+        again.load_restart(path);
+        REQUIRE(again.restart_checksums() == m.restart_checksums());
+        for (int n = 4; n <= 6; ++n) again.step();
+        REQUIRE(again.restart_checksums() == w.restart_checksums());
+      }
+      if (files > 1) {                             // a part of another restart, then a missing part
+        const std::string last = restart_part(path, files - 1);
+        for (const char* what : {"another", "missing"}) {
+          if (d.myid == 0 && std::string(what) == "another") {
+            auto f = NcFile::open(MPI_COMM_SELF, last, true);
+            f.redef(); f.att(NcFile::global, "restart_id", "0123456789abcdef"); f.enddef(); f.close();
+          } else if (d.myid == 0) std::remove(last.c_str());
+          barrier();
+          Model bad(c, d);
+          add_processes(bad);
+          REQUIRE_THROWS(bad.load_restart(path));
+        }
+      }
+      barrier();
+      if (d.myid == 0) { std::remove(path.c_str()); for (int p = 0; p < files; ++p) std::remove(restart_part(path, p).c_str()); }
+      barrier();
+    }
+  // an error in the background arrives in the model's thread
+  if (queue) {
+    queue->submit([] { throw std::runtime_error("disk full"); });
+    REQUIRE_THROWS_WITH(queue->wait(), "disk full");
+    REQUIRE_THROWS_WITH(queue->check(), "disk full");
+  }
 }
 
 TEST_CASE("Restart files that do not fit are refused", "[restart]") {

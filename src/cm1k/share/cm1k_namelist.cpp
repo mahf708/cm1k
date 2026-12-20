@@ -79,7 +79,8 @@ const std::map<std::string, std::string>& known_names() {
   const std::pair<const char*, const char*> known[] = {
 #include "cm1k_namelist_groups.inc"
     // cm1k's own; CM1 stops on them
-    {"cm1k", "rad_full_sun"},
+    {"cm1k", "rad_full_sun"}, {"cm1k", "rad_index_seeds"}, {"cm1k", "budgets"},
+    {"cm1k", "fix_swddni"}, {"cm1k", "fix_wdiff"}, {"cm1k", "fix_free_slip"}, {"cm1k", "fix_calm_znt"},
     {"cm1k", "output_maps"}, {"cm1k", "map_z1"}, {"cm1k", "map_z2"}, {"cm1k", "map_z3"},
   };
   std::map<std::string, std::string> m;

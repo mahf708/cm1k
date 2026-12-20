@@ -17,6 +17,7 @@
 namespace cm1k {
 
 struct RestartReader;
+class Budget;
 
 // Owns the state and runs the time loop.
 class Model {
@@ -45,13 +46,13 @@ public:
   void write_dump(const std::string& root) const;
   std::string dump_dir(const std::string& root, int nstep, const std::string& stage = "") const;
 
-  // Restart file (io/cm1k_restart.hpp), for production: one file, readable on
-  // any number of ranks, continues with the same bits. Collective. Writing
-  // goes to <path>.tmp first, so a file called <path> is complete. Add all
+  // Restart file (io/cm1k_restart.hpp), for production: one file or several,
+  // readable on any number of ranks, continues with the same bits. Collective.
+  // Writing goes to <path>.tmp first, so a file called <path> is complete. Add all
   // processes before reading. Both throw on any error, and reading throws if
   // the file does not match this run's grid, precision or set of fields.
   // Other options that changed are listed in the result.
-  RestartStats write_restart(const std::string& path, const IoHints& hints = {});
+  RestartStats write_restart(const std::string& path, const RestartOptions& o = {});
   RestartStats load_restart(const std::string& path, const IoHints& hints = {});
   // Checksum of every array that write_restart stores, by name. Collective.
   std::map<std::string, std::uint64_t> restart_checksums();
@@ -80,6 +81,10 @@ public:
   // and every point's global position, but not on the decomposition or the
   // execution space: equal checksums mean equal states. Collective.
   std::uint64_t checksum() const;
+  // The prognostic fields that are NaN or infinite somewhere, with the number of
+  // points; empty if none. Needed because max(0, q) in the solver turns a NaN
+  // of a water species into 0 elsewhere. Collective.
+  std::string nonfinite() const;
   // CM1's ksmax for a step dt: horizontal diffusion number of the present eddy
   // viscosities (misclibs.F, calcksquick); 0 without a sub-grid scheme. Collective.
   double diffusion_number(Real dt) const;
@@ -101,6 +106,7 @@ public:
   Real dt() const { return m_time.dt(); }
   int nsound() const { return m_time.nsound(); }
   const TimeControl& time() const { return m_time; }
+  Budget* budget() const { return m_budget; }      // null unless budgets = 1
 
 private:
   void register_fields();
@@ -118,6 +124,7 @@ private:
   FieldRegistry m_fields;
   std::unique_ptr<Dyncore> m_dyn;
   std::vector<std::unique_ptr<Process>> m_proc;
+  Budget* m_budget = nullptr;                      // one of m_proc
   std::vector<std::vector<std::string>> m_owned;   // fields that each process registered
   std::set<std::string> m_core;                    // fields of the model itself
   std::shared_ptr<RestartReader> m_reader;         // only inside load_restart

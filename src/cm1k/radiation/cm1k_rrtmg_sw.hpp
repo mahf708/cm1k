@@ -22,8 +22,8 @@ struct SwOutput {
 // microphysics, no aerosol, one layer between the model top and space.
 class ShortwaveScheme {
 public:
-  ShortwaveScheme(const SwTables& t, const Profiles& p, int nk, Real co2, bool full_sun = false)
-    : m_t(t), m_p(p), m_nk(nk), m_co2(co2), m_full_sun(full_sun) {}
+  ShortwaveScheme(const SwTables& t, const Profiles& p, int nk, Real co2, bool full_sun = false, bool limit_direct = false)
+    : m_t(t), m_p(p), m_nk(nk), m_co2(co2), m_full_sun(full_sun), m_limit_direct(limit_direct) {}
   void set_profiles(const Profiles& p) { m_p = p; }
   size_t scratch_bytes(int ncol) const;
   // solcon: solar flux at the top of the atmosphere [W/m2]. Returns 0 or an Error.
@@ -34,7 +34,7 @@ private:
   Profiles m_p;
   int m_nk;
   Real m_co2;
-  bool m_full_sun;
+  bool m_full_sun, m_limit_direct;
 };
 
 } // namespace cm1k::rrtmg

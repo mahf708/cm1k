@@ -29,6 +29,7 @@ W = `/pscratch/sd/m/mahf708/cm1port` (scratch), C = `/global/cfs/cdirs/m5451/mah
 | `W/rad/` | Radiation port ([report 07](reports/07_rrtmg.md)): builds (`mk_{cpu,cuda}.sh`), `final3/`, `exact/`, `couple/`, `cost/`, reviews | not measured | yes |
 | `W/io/` | Output tests ([report 06](reports/06_io.md)), see "Output tests" below | not measured | yes |
 | `W/audit/` | Audit of 20 Dec ([report 12](reports/12_audit.md)): `fix/` (worktree of the fixes), `mk.sh`, `mkgpu.sh`, `exact/` (16- and 64-rank Fortran dumps with the exact dry-mass sum), `runs/` (logs), `review/` (codex and agy) | not measured | yes |
+| `W/issues/` | Issues 20 to 35 (20 Dec): `cm1k/` (worktree), `mk.sh`, `mkgpu.sh`, `gpucheck*.sh`, `tasks/` (all job scripts), `outref/` (Fortran runs with the new output), `leak/` (24 h budgets), `dt/` (time steps), `runs/`, `review/` (codex and agy) | not measured | yes |
 | `W/sgs/oracle_exact/`, `W/build/exact_dp/` | Fortran in double precision with the exact dry-mass sum. **Use the first.** `exact_dp` is an early test build that also rounds the domain means; it is not a reference | small | yes |
 | `W/restart/` | Restart files ([report 05](reports/05_restart.md)): `cm1k/` (clone), `mkcpu.sh`, `mkgpu.sh`, `cases/` (test scripts and runs), `bw/` (speed; large files), `logs/`, `review/` | 1.5 TB of test files, deletable | yes |
 | `W/speed/` | A100 speed work ([report 11](reports/11_a100_speed.md)): `bench.sh`, `giga.sh`, `gputest.sbatch` (all A100 checks), `ktimer/` (kernel timer), `val/` (tested binaries), `runs/` (logs) | not measured | yes |

@@ -41,6 +41,20 @@ const Surface2 surface_fields[] = {
      "liquid-water depth (1 cm = 10 kg m-2); mean surface precipitation rate between two outputs = 10*(rain(t2)-rain(t1))/(t2-t1) in kg m-2 s-1"},
     {"rain2", "rain2", "output_rain", 1, "translated accum. surface precip, all species", "cm", "", ""},
     {"prate", "prate", "output_rain", 2, "sfc precip. rate, last time step only (ptype=2,4: last fallout species only)", "kg/m^2/s", "", ""},
+    {"sws", "sws", "output_sws", 1, "swath (running max) of lowest-level wind speed (ground-rel.)", "m/s", "", ""},
+    {"svs", "svs", "output_svs", 1, "swath (running max) of vertical vorticity at lowest level", "1/s", "", ""},
+    {"sps", "sps", "output_sps", 1, "swath (running min) of pressure perturbation at lowest level", "Pa", "", ""},
+    {"srs", "srs", "output_srs", 1, "swath (running max) of qr at lowest level", "kg/kg", "", ""},
+    {"sgs", "sgs", "output_sgs", 1, "swath (running max) of qg at lowest level", "kg/kg", "", ""},
+    {"sus", "sus", "output_sus", 1, "swath (running max) of w at 5 km AGL", "m/s", "", ""},
+    {"shs", "shs", "output_shs", 1, "swath (running max) of 2-5 km AGL updraft helicity", "m^2/s^2", "", ""},
+    {"sws2", "sws2", "output_sws", 1, "translated max horizontal wspd at lowest level (ground-rel.)", "m/s", "", ""},
+    {"svs2", "svs2", "output_svs", 1, "translated max vertical vort at lowest model level", "1/s", "", ""},
+    {"sps2", "sps2", "output_sps", 1, "translated min pressure perturbation at lowest level", "Pa", "", ""},
+    {"srs2", "srs2", "output_srs", 1, "translated max qr at lowest model level", "kg/kg", "", ""},
+    {"sgs2", "sgs2", "output_sgs", 1, "translated max qg at lowest model level", "kg/kg", "", ""},
+    {"sus2", "sus2", "output_sus", 1, "translated max w at 5 km AGL", "m/s", "", ""},
+    {"shs2", "shs2", "output_shs", 1, "translated max integrated updraft helicity", "m^2/s^2", "", ""},
     {"thflux", "thflux", "output_sfcflx", 1, "surface potential temperature flux", "K m/s", "", ""},
     {"qvflux", "qvflux", "output_sfcflx", 1, "surface water vapor mixing ratio flux", "kg/kg m/s", "", ""},
     {"shf", "hfx", "output_sfcflx", 2, "surface sensible heat flux, rho*cpm*thflux", "W/m^2", "hfx", ""},
@@ -111,10 +125,26 @@ Output::Output(Model& m, const Namelist& nl, const std::string& dir, const Outpu
   if (!NcFile::available()) throw std::runtime_error("cm1k: netCDF output needs a build with PnetCDF");
   m_tapfrq = m.config().tapfrq;
   m_start = m.mtime();
+#ifdef CM1K_HAVE_MPI
+  if (m_o.queue) MPI_Comm_dup(MPI_COMM_SELF, &m_self_io);
+#endif
   choose_variables();
 }
 
-Output::~Output() { if (std::uncaught_exceptions() == 0) m_band.free(); }   // freeing is collective
+Output::~Output() {
+#ifdef CM1K_HAVE_MPI
+  if (std::uncaught_exceptions() > 0) {            // freeing is collective, and the program is about to abort
+    if (m_o.queue) m_o.queue->abandon();           // its jobs use this object
+    return;
+  }
+  if (m_o.queue) {                                 // its jobs use this object
+    try { m_o.queue->wait(); } catch (const std::exception& e) { std::fprintf(stderr, "cm1k: output in the background failed: %s\n", e.what()); return; }
+  }
+  if (m_self_io != MPI_COMM_NULL) MPI_Comm_free(&m_self_io);
+  if (m_band_io != MPI_COMM_NULL) MPI_Comm_free(&m_band_io);
+#endif
+  m_band.free();
+}
 
 bool Output::at_output_time() const {
   if (!(m_tapfrq > 0)) return m_m.mtime() == 0;
@@ -138,7 +168,21 @@ void Output::choose_variables() {
   for (const auto& s : surface_fields) {
     const std::string f = s.field, sw = s.sw;
     if (!on(s.sw, s.level) || (!moist && sw == "output_rain") || (!radiation && sw == "output_radten")) continue;
-    if (f == "rain2" && m.config().imove != 1) continue;
+    if (f.back() == '2' && m.config().imove != 1 && (f == "rain2" || f.size() == 4)) continue;      // translated with the ground
+    if (f == "cref") {
+      const auto z = ReflectivityField::of(m);
+      if (!z) { missing(s.name); continue; }
+      m_vars.push_back({s.name, s.long_name, s.units, Var::D2, [=, this](NcFile& nc, int v) {
+        const auto ref = z->melting_levels(m_m.decomp());
+        const auto x = *z;
+        m_w.put_level(nc, v, 0, KOKKOS_LAMBDA(int i, int j, int) {
+          Real most = -1000.0_r;
+          for (int k = 1; k <= nk; ++k) most = Kokkos::fmax(most, x(ref, i, j, k));
+          return most;
+        }, 1);
+      }, "", ""});
+      continue;
+    }
     if (f == "stau" && reg.f3.count("t13")) {   // turb.F, sfcstress
       const auto t13 = reg.f3.at("t13").a, t23 = reg.f3.at("t23").a, rf = m.state().rf;
       m_vars.push_back({s.name, s.long_name, s.units, Var::D2, [=, this](NcFile& nc, int v) {
@@ -166,11 +210,7 @@ void Output::choose_variables() {
     const auto a = reg.f2.at(f);
     m_vars.push_back({s.name, s.long_name, s.units, Var::D2, [=, this](NcFile& nc, int v) { m_w.put_level(nc, v, 0, a); }, s.former, s.comment});
   }
-  // running extremes of CM1 that are not ported
-  for (const char* n : {"sws", "svs", "sps", "srs", "sgs", "sus", "shs"})
-    if (on((std::string("output_") + n).c_str())) missing(n);
-
-  auto scalar = [&](const char* name, const char* longname, const char* units, auto f, const char* former = "") {
+  auto scalar = [&](const std::string& name, const std::string& longname, const char* units, auto f, const char* former = "") {
     m_vars.push_back({name, longname, units, Var::S, [=, this](NcFile& nc, int v) { m_w.put(nc, v, 0, f, Stagger::C, 1, nk); }, former, ""});
   };
   const auto& st = m.state();
@@ -229,15 +269,30 @@ void Output::choose_variables() {
       // the ice of the Morrison scheme has its own switch
       const bool ice_switch = c.ptype == 5 && ((n >= c.nqs1 && n <= c.nqs2) || q == "nci" || q == "ncs" || q == "ncg");
       if (n == c.nqv ? on("output_qv") : on("output_q") && (!ice_switch || on("output_q_ice")))
-        scalar(q.c_str(), species_long_name(q), species_units(q), species(st.qa, n));
+        scalar(q, species_long_name(q), species_units(q), species(st.qa, n));
       if (n == c.nqv && on("output_qvpert")) {
         const auto qv = species(st.qa, n);
         scalar("qvpert", "water vapor mixing ratio perturbation", "kg/kg", KOKKOS_LAMBDA(int i, int j, int k) { return qv(i, j, k)-qv0(k); });
       }
     }
     if (on("output_dbz", 2)) {
-      if (reg.f3.count("dbz")) scalar("dbz", "reflectivity", "dBZ", reg.f3.at("dbz").a);
-      else missing("dbz");
+      if (const auto z = ReflectivityField::of(m)) {
+        m_vars.push_back({"dbz", "reflectivity", "dBZ", Var::S, [=, this](NcFile& nc, int v) {
+          const auto ref = z->melting_levels(m_m.decomp());
+          const auto x = *z;
+          m_w.put(nc, v, 0, KOKKOS_LAMBDA(int i, int j, int k) { return x(ref, i, j, k); }, Stagger::C, 1, nk);
+        }, "", ""});
+      } else missing("dbz");
+    }
+    for (const char* q : {"c", "r", "i", "s", "g"}) {
+      const std::string vt = std::string("vt") + q;
+      if (!on("output_fallvel")) break;
+      if (reg.f3.count(vt)) {      // of the last step; 0 where there is nothing that falls
+        const int n = std::string(q) == "c" ? morrison::nqc : std::string(q) == "r" ? morrison::nqr : std::string(q) == "i" ? morrison::nqi : std::string(q) == "s" ? morrison::nqs : morrison::nqg;
+        const auto a = reg.f3.at(vt).a, x = species(qa, n);
+        scalar(vt, std::string("terminal fall velocity: q") + q, "m/s", KOKKOS_LAMBDA(int i, int j, int k) { return x(i, j, k) > 1.0e-14_r ? a(i, j, k) : 0.0_r; });
+      }
+      else missing(vt);
     }
   }
   // cm1k's own, not in CM1: maps for pictures and animations, far smaller than the 3-d fields
@@ -280,7 +335,7 @@ void Output::choose_variables() {
   if (radiation && on("output_radten")) {
     scalar("swten", "temperature tendency, shortwave radiation", "K/s", reg.f3.at("swten").a);
     scalar("lwten", "temperature tendency, longwave radiation", "K/s", reg.f3.at("lwten").a);
-    if (on("output_radten_cldfra")) missing("cldfra");
+    if (on("output_radten_cldfra")) scalar("cldfra", "cloud fraction from radiation scheme", "nondimensional", reg.f3.at("cldfra").a);
   }
   if (on("output_uinterp"))
     scalar("u_xh", "u interpolated to scalar points (grid-relative)", "m/s",
@@ -334,7 +389,7 @@ void Output::choose_variables() {
   }
   if (on("output_sfclayer")) missing("psiq");
   for (const char* sw : {"output_coldpool", "output_zs", "output_zh", "output_basestate", "output_buoyancy", "output_upert", "output_vpert", "output_vort",
-                         "output_pv", "output_uh", "output_pblten", "output_fallvel", "output_thbudget",
+                         "output_pv", "output_uh", "output_pblten", "output_thbudget",
                          "output_qvbudget", "output_ubudget", "output_vbudget", "output_wbudget", "output_albedo"})
     if (on(sw)) missing(std::string("all of ") + sw);
 }
@@ -353,6 +408,10 @@ void Output::put_config(NcFile& f) const {
       {"sgsmodel", c.sgsmodel}, {"ptype", c.ptype}, {"radopt", c.radopt}, {"bbc", c.bbc}, {"tbc", c.tbc}, {"numq", c.numq}, {"nql1", c.nql1},
       {"nql2", c.nql2}, {"nqs1", c.nqs1}, {"nqs2", c.nqs2}, {"dolsw", int(c.dolsw)}};
   if (c.radopt == 2) f.att(G, "rad_full_sun", int(c.radiation.full_sun));
+  // other settings that CM1 does not have, if on
+  const std::pair<const char*, bool> settings[] = {{"rad_index_seeds", c.radiation.index_seeds}, {"budgets", c.budgets}, {"fix_swddni", c.radiation.fix_swddni},
+      {"fix_wdiff", c.fix_wdiff}, {"fix_free_slip", c.fix_free_slip}, {"fix_calm_znt", c.fix_calm_znt}};
+  for (const auto& [n, on] : settings) if (on) f.att(G, n, 1);
   for (const char* n : {"nx", "ny", "nz", "imoist", "sgsmodel", "tconfig", "bcturbs", "ptype", "wbc", "ebc", "sbc", "nbc", "bbc", "tbc", "iorigin",
                         "axisymm", "iptra", "npt", "radopt", "eqtset", "isnd", "year", "month", "day", "hour", "minute", "second", "sfcmodel",
                         "oceanmodel", "ipbl", "iice", "numq", "nql1", "nql2", "nqs1", "nqs2", "testcase", "dolsw", "cm1setup", "stretch_z", "imove",
@@ -370,6 +429,16 @@ void Output::put_config(NcFile& f) const {
 }
 
 #ifdef CM1K_HAVE_MPI
+namespace {
+// plain memory: jobs in the background must not own Kokkos views
+std::vector<Real> levels(const FArray1& a, int n) {
+  const auto h = a.to_host();
+  std::vector<Real> x;
+  for (int k = 1; k <= n; ++k) x.push_back(h(k));
+  return x;
+}
+} // namespace
+
 std::string Output::write_snapshot(bool scheduled) {
   Kokkos::fence();
   Kokkos::Timer timer;
@@ -387,99 +456,140 @@ std::string Output::write_snapshot(bool scheduled) {
   const double largest = 4.0 * (nx + 1.0) * nyf * (nz + 1.0);
   // the files get their names when all are complete
   const std::string path = m_dir + "/" + file, tmp = path + ".new";
-  // about 25 3-d variables; the rule needs the size only roughly
-  const int stripes = m_o.stripes > 0 ? m_o.stripes : default_stripes(25*largest, m_band.comm);
-  NcFile f = NcFile::create(m_band.comm, tmp, largest < 4294967292.0 ? NcFile::Format::Classic : NcFile::Format::Large, stripes, m_o.hints);
-  const int time = f.def_dim("time", NcFile::unlimited), one = f.def_dim("one", 1);
-  const int xh = f.def_dim("xh", nx), yh = f.def_dim("yh", ny), zh = f.def_dim("zh", nz);
-  const int xf = f.def_dim("xf", nx + 1), yf = f.def_dim("yf", nyf), zf = f.def_dim("zf", nz + 1);
-  auto coord = [&](const char* n, int dim, const char* long_name, const char* units, const char* axis, NcType t = NcType::Float) {
-    const int v = f.def_var(n, t, {dim});
-    f.att(v, "long_name", long_name);
-    f.att(v, "units", units);
-    if (*axis) f.att(v, "axis", axis);
-    return v;
-  };
-  const int v_fcor = coord("f_cor", one, "Coriolis parameter", "1/s", ""), v_ztop = coord("ztop", one, "height at top of model", "km", "");
-  const int v_time = coord("time", time, "time since beginning of simulation", "seconds", "T", NcType::Double);
-  const int v_xh = coord("xh", xh, "west-east location of scalar grid points", "km", "X"), v_xf = coord("xf", xf, "west-east location of staggered u grid points", "km", "X");
-  const int v_yh = coord("yh", yh, "south-north location of scalar grid points", "km", "Y"), v_yf = coord("yf", yf, "south-north location of staggered v grid points", "km", "Y");
-  const int v_zh = coord("zh", zh, "nominal height of scalar grid points", "km", "Z"), v_zf = coord("zf", zf, "nominal height of staggered w grid points", "km", "Z");
-  const std::map<Var::Dims, std::vector<int>> dims{{Var::D2, {time, yh, xh}}, {Var::S, {time, zh, yh, xh}}, {Var::U, {time, zh, yh, xf}},
-                                                   {Var::V, {time, zh, yf, xh}}, {Var::W, {time, zf, yh, xh}}};
-  std::vector<int> id;
   double bytes = 0;
-  for (const auto& v : m_vars) {
-    const int n = f.def_var(v.name, NcType::Float, dims.at(v.dims));
-    f.att(n, "long_name", v.long_name);
-    f.att(n, "units", v.units);
-    if (!v.former_name.empty()) f.att(n, "former_name", v.former_name);
-    if (!v.comment.empty()) f.att(n, "comment", v.comment);
-    id.push_back(n);
-    bytes += 4.0 * nx * c.ny * (v.dims == Var::D2 ? 1 : nz);
-  }
-  put_config(f);
-  f.att(NcFile::global, "nstep", m_m.nstep());
-  if (m_o.files > 1) {
-    f.att(NcFile::global, "part", m_band.index);
-    f.att(NcFile::global, "parts", m_o.files);
-    f.att(NcFile::global, "first_row", m_band.j0 + 1);
-  }
-  f.enddef();
+  for (const auto& v : m_vars) bytes += 4.0 * nx * c.ny * (v.dims == Var::D2 ? 1 : nz);
+  const auto hzh = levels(m_m.grid().zh, nz), hzf = levels(m_m.grid().zf, nz + 1);
+  const int nstep = m_m.nstep();
+  const double mtime = m_m.mtime();
+  // everything but the fields; `fields` writes those. Uses no Kokkos: it may run in the background.
+  const auto write = [=, this](MPI_Comm all, MPI_Comm band, const std::function<void(NcFile&, const std::vector<int>&)>& fields) {
+    // about 25 3-d variables; the rule needs the size only roughly
+    const int stripes = m_o.stripes > 0 ? m_o.stripes : default_stripes(25*largest, band);
+    NcFile f = NcFile::create(band, tmp, largest < 4294967292.0 ? NcFile::Format::Classic : NcFile::Format::Large, stripes, m_o.hints);
+    const int time = f.def_dim("time", NcFile::unlimited), one = f.def_dim("one", 1);
+    const int xh = f.def_dim("xh", nx), yh = f.def_dim("yh", ny), zh = f.def_dim("zh", nz);
+    const int xf = f.def_dim("xf", nx + 1), yf = f.def_dim("yf", nyf), zf = f.def_dim("zf", nz + 1);
+    auto coord = [&](const char* n, int dim, const char* long_name, const char* units, const char* axis, NcType t = NcType::Float) {
+      const int v = f.def_var(n, t, {dim});
+      f.att(v, "long_name", long_name);
+      f.att(v, "units", units);
+      if (*axis) f.att(v, "axis", axis);
+      return v;
+    };
+    const int v_fcor = coord("f_cor", one, "Coriolis parameter", "1/s", ""), v_ztop = coord("ztop", one, "height at top of model", "km", "");
+    const int v_time = coord("time", time, "time since beginning of simulation", "seconds", "T", NcType::Double);
+    const int v_xh = coord("xh", xh, "west-east location of scalar grid points", "km", "X"), v_xf = coord("xf", xf, "west-east location of staggered u grid points", "km", "X");
+    const int v_yh = coord("yh", yh, "south-north location of scalar grid points", "km", "Y"), v_yf = coord("yf", yf, "south-north location of staggered v grid points", "km", "Y");
+    const int v_zh = coord("zh", zh, "nominal height of scalar grid points", "km", "Z"), v_zf = coord("zf", zf, "nominal height of staggered w grid points", "km", "Z");
+    const std::map<Var::Dims, std::vector<int>> dims{{Var::D2, {time, yh, xh}}, {Var::S, {time, zh, yh, xh}}, {Var::U, {time, zh, yh, xf}},
+                                                     {Var::V, {time, zh, yf, xh}}, {Var::W, {time, zf, yh, xh}}};
+    std::vector<int> id;
+    for (const auto& v : m_vars) {
+      const int n = f.def_var(v.name, NcType::Float, dims.at(v.dims));
+      f.att(n, "long_name", v.long_name);
+      f.att(n, "units", v.units);
+      if (!v.former_name.empty()) f.att(n, "former_name", v.former_name);
+      if (!v.comment.empty()) f.att(n, "comment", v.comment);
+      id.push_back(n);
+    }
+    put_config(f);
+    f.att(NcFile::global, "nstep", nstep);
+    if (m_o.files > 1) {
+      f.att(NcFile::global, "part", m_band.index);
+      f.att(NcFile::global, "parts", m_o.files);
+      f.att(NcFile::global, "first_row", m_band.j0 + 1);
+    }
+    f.enddef();
 
-  // coordinates (param.F, xfdp): the first rank of the file writes them
-  int rank = 0;
-  MPI_Comm_rank(m_band.comm, &rank);
-  const bool root = rank == 0;
-  const bool centred = m_nl.geti("iorigin", 2) == 2;
-  auto face = [&](int i, Real h, int n) { return double(h) * i - (centred ? 0.5 * double(h) * n : 0.0); };   // i = 0..n
-  auto line = [&](int var, const std::vector<double>& x) { f.put(var, {0}, {root ? std::int64_t(x.size()) : 0}, x.data()); };
-  std::vector<double> x;
-  auto horizontal = [&](int vh, int vf, Real h, int n, int first, int nh, int nf) {
+    // coordinates (param.F, xfdp): the first rank of the file writes them
+    int rank = 0;
+    MPI_Comm_rank(band, &rank);
+    const bool root = rank == 0;
+    const bool centred = m_nl.geti("iorigin", 2) == 2;
+    auto face = [&](int i, Real h, int n) { return double(h) * i - (centred ? 0.5 * double(h) * n : 0.0); };   // i = 0..n
+    auto line = [&](int var, const std::vector<double>& x) { f.put(var, {0}, {root ? std::int64_t(x.size()) : 0}, x.data()); };
+    std::vector<double> x;
+    auto horizontal = [&](int vh, int vf, Real h, int n, int first, int nh, int nf) {
+      x.clear();
+      for (int i = 0; i < nh; ++i) x.push_back(0.0005 * (face(first + i, h, n) + face(first + i + 1, h, n)));
+      line(vh, x);
+      x.clear();
+      for (int i = 0; i < nf; ++i) x.push_back(0.001 * face(first + i, h, n));
+      line(vf, x);
+    };
+    horizontal(v_xh, v_xf, c.dx, nx, 0, nx, nx + 1);
+    horizontal(v_yh, v_yf, c.dy, c.ny, m_band.j0, ny, nyf);
     x.clear();
-    for (int i = 0; i < nh; ++i) x.push_back(0.0005 * (face(first + i, h, n) + face(first + i + 1, h, n)));
-    line(vh, x);
+    for (int k = 1; k <= nz; ++k) x.push_back(0.001 * hzh[size_t(k - 1)]);
+    line(v_zh, x);
     x.clear();
-    for (int i = 0; i < nf; ++i) x.push_back(0.001 * face(first + i, h, n));
-    line(vf, x);
+    for (int k = 1; k <= nz + 1; ++k) x.push_back(0.001 * hzf[size_t(k - 1)]);
+    line(v_zf, x);
+    line(v_fcor, {double(c.fcor)});
+    line(v_ztop, {0.001 * hzf[size_t(nz)]});
+    line(v_time, {mtime});
+
+    fields(f, id);
+    f.close();
+    MPI_Barrier(all);
+    std::error_code error;
+    if (root) std::filesystem::rename(tmp, path, error);
+    int bad = error ? 1 : 0;
+    MPI_Allreduce(MPI_IN_PLACE, &bad, 1, MPI_INT, MPI_MAX, all);
+    if (bad) throw std::runtime_error("cm1k: cannot rename " + tmp + (error ? ": " + error.message() : ""));
   };
-  horizontal(v_xh, v_xf, c.dx, nx, 0, nx, nx + 1);
-  horizontal(v_yh, v_yf, c.dy, c.ny, m_band.j0, ny, nyf);
-  const auto hzh = m_m.grid().zh.to_host(), hzf = m_m.grid().zf.to_host();
-  x.clear();
-  for (int k = 1; k <= nz; ++k) x.push_back(0.001 * hzh(k));
-  line(v_zh, x);
-  x.clear();
-  for (int k = 1; k <= nz + 1; ++k) x.push_back(0.001 * hzf(k));
-  line(v_zf, x);
-  line(v_fcor, {double(c.fcor)});
-  line(v_ztop, {0.001 * hzf(nz + 1)});
-  line(v_time, {m_m.mtime()});
 
-  for (size_t n = 0; n < m_vars.size(); ++n) m_vars[n].write(f, id[n]);
-  f.close();
-  if (d.numprocs > 1) MPI_Barrier(d.comm);
-  if (root) std::filesystem::rename(tmp, path);
-  if (d.numprocs > 1) MPI_Barrier(d.comm);
-  m_seconds = timer.seconds();
   m_bytes = bytes;
+  if (m_o.queue && m_o.queue->room(bytes / 4 * sizeof(Real))) {
+    if (m_band_io == MPI_COMM_NULL) {        // made here, by all ranks, for the jobs only
+      m_o.queue->wait();
+      MPI_Comm_dup(m_band.comm, &m_band_io);
+    }
+    auto pieces = std::make_shared<std::vector<FieldWriter::Piece>>();
+    m_w.collect(pieces.get());
+    NcFile none = NcFile::none();
+    for (size_t n = 0; n < m_vars.size(); ++n) m_vars[n].write(none, int(n));
+    m_w.collect(nullptr);
+    m_o.queue->submit([=, this, all = m_o.queue->comm(), band = m_band_io, done = on_snapshot] {
+      const double t0 = MPI_Wtime();
+      write(all, band, [&](NcFile& f, const std::vector<int>& id) { FieldWriter::write(f, *pieces, id); });
+      if (done) done(file, MPI_Wtime() - t0, true);
+    });
+    m_seconds = timer.seconds();
+    return file;
+  }
+  if (m_o.queue) m_o.queue->wait();
+  write(d.numprocs > 1 ? d.comm : MPI_COMM_SELF, m_band.comm, [&](NcFile& f, const std::vector<int>& id) {
+    for (size_t n = 0; n < m_vars.size(); ++n) m_vars[n].write(f, id[n]);
+  });
+  m_seconds = timer.seconds();
+  if (on_snapshot) on_snapshot(file, m_seconds, false);
   return file;
 }
 
 // Statistics and profiles are small: the first rank writes them alone. A file
 // of an earlier run in the same directory (a restart) is copied up to the time
-// of the restart and continued.
+// of the restart and continued. PnetCDF is not safe for two threads, so with a
+// queue this goes through it as well.
 void Output::append(const std::string& file, const SeriesList& s) {
   const Decomp& d = m_m.decomp();
   bool first = true;
   for (const auto& n : m_started) first = first && n != file;
   if (first) m_started.push_back(file);
   if (d.myid != 0) return;
+  const auto hzh = levels(m_m.grid().zh, m_m.config().nz), hzf = levels(m_m.grid().zf, m_m.config().nz + 1);
+  const auto job = [=, this, now = m_m.mtime(), nstep = m_m.nstep(), dt = double(m_m.dt())] { append_record(file, s, first, now, nstep, dt, hzh.data(), hzf.data()); };
+  if (m_o.queue) m_o.queue->submit(job);
+  else job();
+}
 
+void Output::append_record(const std::string& file, const SeriesList& s, bool first, double now, int nstep, double dt, const Real* zh_m, const Real* zf_m) const {
   const std::string path = m_dir + "/" + file;
   const int nk = m_m.config().nz;
+#ifdef CM1K_HAVE_MPI
+  const MPI_Comm self = m_self_io != MPI_COMM_NULL ? m_self_io : MPI_COMM_SELF;      // the writer thread has its own
+#endif
   const bool profiles = std::any_of(s.begin(), s.end(), [](const Series& v) { return v.kind != Series::Scalar; });
-  const double now = m_m.mtime();
   auto count = [&](const Series& v) { return v.kind == Series::Scalar ? 1 : v.kind == Series::AtS ? nk : nk + 1; };
   for (const auto& v : s)
     if (int(v.v.size()) != count(v)) throw std::runtime_error("cm1k: output variable " + v.name + " has the wrong length");
@@ -496,7 +606,7 @@ void Output::append(const std::string& file, const SeriesList& s) {
     }
   };
   if (!first) {
-    NcFile f = NcFile::open(MPI_COMM_SELF, path, true);
+    NcFile f = NcFile::open(self, path, true);
     put_series(f, int(f.dim_len("time")));
     f.close();
     return;
@@ -504,7 +614,7 @@ void Output::append(const std::string& file, const SeriesList& s) {
 
   const std::string tmp = path + ".new";
   {
-    NcFile f = NcFile::create(MPI_COMM_SELF, tmp, NcFile::Format::Classic);
+    NcFile f = NcFile::create(self, tmp, NcFile::Format::Classic);
     const int xh = f.def_dim("xh", 1), yh = f.def_dim("yh", 1), zh = f.def_dim("zh", profiles ? nk : 1);
     const int zf = profiles ? f.def_dim("zf", nk + 1) : -1, time = f.def_dim("time", NcFile::unlimited);
     auto coord = [&](const char* n, int dim, const char* long_name, const char* units, const char* axis, NcType t = NcType::Float) {
@@ -533,17 +643,16 @@ void Output::append(const std::string& file, const SeriesList& s) {
     f.put(f.var("xh"), {0}, {1}, &zero);
     f.put(f.var("yh"), {0}, {1}, &zero);
     if (profiles) {
-      const auto hzh = m_m.grid().zh.to_host(), hzf = m_m.grid().zf.to_host();
-      f.put(f.var("zh"), {0}, {nk}, &hzh(1));
-      f.put(f.var("zf"), {0}, {nk + 1}, &hzf(1));
+      f.put(f.var("zh"), {0}, {nk}, zh_m);
+      f.put(f.var("zf"), {0}, {nk + 1}, zf_m);
     } else f.put(f.var("zh"), {0}, {1}, &zero);
 
     int record = 0;
-    if (m_m.nstep() > 0 && std::filesystem::exists(path)) {
-      NcFile old = NcFile::open(MPI_COMM_SELF, path);
+    if (nstep > 0 && std::filesystem::exists(path)) {
+      NcFile old = NcFile::open(self, path);
       std::vector<double> t(size_t(old.dim_len("time")));
       old.get(old.var("time"), {0}, {std::int64_t(t.size())}, t.data());
-      const double tol = 0.1 * m_m.dt();
+      const double tol = 0.1 * dt;
       while (record < int(t.size()) && t[size_t(record)] <= m_start + tol && t[size_t(record)] < now - tol) ++record;
       f.put(f.var("time"), {0}, {record}, t.data());
       for (const auto& v : s) {
@@ -574,6 +683,6 @@ void Output::append(const std::string&, const SeriesList&) { throw std::runtime_
 #endif
 
 void Output::write_statistics() { append("cm1out_stats.nc", statistics(m_m, m_nl)); }
-void Output::write_profiles() { append("cm1out_diag.nc", domain_diagnostics(m_m)); }
+void Output::write_profiles() { append("cm1out_diag.nc", domain_diagnostics(m_m, m_nl)); }
 
 } // namespace cm1k
