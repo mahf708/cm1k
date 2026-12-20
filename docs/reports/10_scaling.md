@@ -216,7 +216,6 @@ What could move these numbers:
 
 - The MAGPIE case itself, and its cost with deeper convection.
 - The same with grids B and C.
-- PR 17 on A100s: its change was made for ROCm's compiler and was not run on NVIDIA GPUs.
 - Double precision at this size, and strong scaling on Perlmutter.
 - Where the time goes at 4 million points per GCD (halo exchange is the likely cause of the 77%; not measured).
 

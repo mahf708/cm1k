@@ -84,6 +84,19 @@ Peak device memory of the giga-LES case on one GPU, from `nvidia-smi`:
 | Unit tests on 1, 3 and 4 ranks | pass, single and double | pass, single and double |
 | BOMEX (800 steps), RICO (900) and RICO on a moving grid (900), restarted on other rank counts | same bits on 64, 48 and 16 ranks, single and double; the state is also the one from before this work | same bits on 4, 1, 3 and 8 A100s; same state as before this work, in single and in double precision; in single also the bits of the CPU |
 
+## PR 17 on A100
+
+PR 17 changed how the large microphysics kernel gets its data, for AMD's compiler ([report 10](10_scaling.md), which also has the speed on MI250X).
+On an A100 it changes nothing. Cloudy RICO case of the first table, single precision, one 80 GB A100, three alternating runs of each version:
+
+| Version | `morrison_driver`, ms per block (timer) | s per step, 60 steps |
+|---|---|---|
+| e0cc786, without PR 17 | 15.70, 15.80, 15.66 | 0.304, 0.289, 0.289 |
+| 7681777, with PR 17 | 15.73, 15.73, 15.70 | 0.304, 0.289, 0.289 |
+
+All six runs end with the checksum `8db85b747fd5453e`. With PR 17, the microphysics dumps (4 cases, 13 steps) and the parts of a step in
+RICO, the supercell and the supercell with hail have the Fortran's bits. So both kinds of GPU use the same code.
+
 ## Cost on CPU
 
 The CPU build got slower in single precision: RICO on 64 ranks takes 0.188 s per step instead of 0.149, BOMEX 0.033 instead of 0.027.
@@ -94,10 +107,9 @@ checked, is that the column loops of the solver no longer vectorise. CPU runs ar
 
 - The halo exchange takes 15 to 22 ms more per step on 4 or 64 GPUs than on one. Computing while messages travel could win back part of it.
 - The acoustic steps are now 45% of the step in the 20 m case and 48% in the RICO case, and close to the memory speed.
-- MI250X: the changes to the loops apply there too, but their speed on Frontier is not measured.
 
 ## Where it is
 
 `S = /pscratch/sd/m/mahf708/cm1port/speed`: `bin/` (binaries), `bench.sh`, `giga.sh`, `radt.sh` (timing), `ktimer/`
 (kernel timer), `val/` (tested binaries), `runs/` (logs), `review/` (codex and agy).
-Jobs: 63518422, 63518423, 63520084 (giga-LES), 63520083 (A100 checks), 63520456 (memory, 40 GB), interactive 63516377, 63518474.
+Jobs: 63518422, 63518423, 63520084 (giga-LES), 63520083 (A100 checks), 63520456 (memory, 40 GB), interactive 63516377, 63518474, 63541351 (PR 17).
