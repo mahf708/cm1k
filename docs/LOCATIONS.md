@@ -107,6 +107,7 @@ the log, all output and the restart files.
 | `F/cm1k/`, `F/build/{hip,main,tune}_{sp,dp}`, `F/build/oracle_{sp,dp}` | Clone, HIP builds (first, with PR 11 and 12, tuned), Fortran builds |
 | `F/cm1k-exp/`, `F/build/exp_sp`, `F/kt/` | Copy with run-time switches for tiles and solver; kokkos-tools |
 | `F/runs/routine/`, `F/runs/cloudy_ref/` | Fortran cases made on Frontier (196 GB); can be remade with `scripts/frontier/validate_job.sh` |
+| `F/scale/{jobs,logs,runs,bin,cm1k}` | Runs at full size, to 512 nodes: scripts, results, binaries, clone ([report 10](reports/10_scaling.md)) |
 | `F/runs/{val,perf,prof,tri,ipc}_<job>/`, `F/logs/`, `F/tools/` | Results, logs, job scripts ([report 09](reports/09_frontier.md)) |
 
 ## Other places
