@@ -16,7 +16,9 @@ namespace cm1k {
 // only its own.
 class FortranRandom {
 public:
-  FortranRandom();                    // seeded as in init3d.F
+  // Seeded as in init3d.F. member = 1, 2, ...: as oracle/cm1seed.patch does for
+  // CM1_SEED_MEMBER, for ensembles; 0: the stock model.
+  explicit FortranRandom(int member = 0);
   std::uint64_t next_bits();
   Real next();                        // random_number(rand): 0 <= rand < 1
   std::uint64_t position() const { return m_pos; }   // numbers drawn so far

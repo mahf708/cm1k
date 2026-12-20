@@ -7,8 +7,9 @@
 namespace cm1k {
 
 // Number of acoustic steps per time step for psolver = 3 (misclibs.F dtsmall):
-// vertically implicit, so only dx and dy limit it.
-int acoustic_steps(Real dx, Real dy, double dbldt);
+// vertically implicit, so only dx and dy limit it. Above 192 steps it throws, or
+// with `shortened` (adapt_dt = 1) returns 192 and the time step that allows it.
+int acoustic_steps(Real dx, Real dy, double dbldt, double* shortened = nullptr);
 
 // Port of sound.F (psolver = 3): the Klemp-Wilhelmson time-split acoustic
 // steps of one RK stage, explicit in the horizontal and implicit in the

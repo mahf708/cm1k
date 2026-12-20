@@ -342,7 +342,7 @@ void init_fields(const InitConfig& ic, const Config& c, const Constants& cst, co
     const Real ztop = bomex ? 1600.0_r : 1000.0_r;
     const std::uint64_t draws = bomex ? 2 : 1;
     const std::uint64_t row = (std::uint64_t(d.nx) + 2) * draws;
-    FortranRandom rng;
+    FortranRandom rng(ic.member);
     rng.skip(std::uint64_t(d.myj1) * row + std::uint64_t(d.myi1) * draws);
     const FortranRandom::Jump next_row(row - std::uint64_t(ni) * draws);
     const FortranRandom::Jump next_level((std::uint64_t(d.ny) + 2 - std::uint64_t(nj)) * row);

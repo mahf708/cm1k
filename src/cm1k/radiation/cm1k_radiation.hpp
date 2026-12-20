@@ -63,6 +63,7 @@ private:
   rrtmg::LwOutput m_lw;
   rrtmg::SwOutput m_sw;
   Real m_dtrad = 0;
+  bool m_adaptive = false;
   double m_radtim = 0, m_seconds = 0;
   int m_calls = 0;
 };

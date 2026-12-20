@@ -90,7 +90,7 @@ const char* wind_comment =
 Output::Output(Model& m, const Namelist& nl, const std::string& dir, const OutputOptions& o)
     : m_m(m), m_nl(nl), m_dir(dir), m_o(o), m_band(NcBand::make(m.decomp(), o.files)), m_w(m.decomp(), m_band) {
   if (!NcFile::available()) throw std::runtime_error("cm1k: netCDF output needs a build with PnetCDF");
-  m_tapfrq = nl.getr("tapfrq", 0.0_r);
+  m_tapfrq = m.config().tapfrq;
   m_start = m.mtime();
   choose_variables();
 }
@@ -100,11 +100,11 @@ Output::~Output() { if (std::uncaught_exceptions() == 0) m_band.free(); }   // f
 bool Output::at_output_time() const {
   if (!(m_tapfrq > 0)) return m_m.mtime() == 0;
   const double x = m_m.mtime() / m_tapfrq;
-  return std::fabs(x - std::round(x)) * m_tapfrq <= 0.1 * m_m.dt();
+  return std::fabs(x - std::round(x)) * m_tapfrq <= 0.1 * m_m.time().last_dt();
 }
 
 int Output::snapshot_number() const {
-  return 1 + (m_tapfrq > 0 ? int(std::floor((m_m.mtime() + 0.1 * m_m.dt()) / m_tapfrq)) : 0);
+  return 1 + (m_tapfrq > 0 ? int(std::floor((m_m.mtime() + 0.1 * m_m.time().last_dt()) / m_tapfrq)) : 0);
 }
 
 void Output::choose_variables() {

@@ -10,6 +10,7 @@
 //     --restart DIR N    start from step N of such a dump instead of t = 0
 //     --restart-file F   continue from restart file F, on any number of ranks
 //     --io-hint K=V      MPI-IO or PnetCDF hint for restart files (repeatable)
+//     --member N         ensemble member N: other random perturbations (N > 0)
 //     --checksum         print the state checksum with every statistics line
 //     --files N          split every snapshot into N files (bands of rows)
 //     --stripes N        Lustre stripe count of the snapshot files
@@ -55,21 +56,6 @@ const Radiation* radiation(const Model& m) {
   return nullptr;
 }
 
-// Times at which something is due, as in cm1.F: within 0.1 dt of a multiple of
-// the interval; never if the interval is zero.
-class Clock {
-public:
-  Clock(double every, double now, double dt) : m_every(every), m_dt(dt) { if (every > 0) set_next(now); }
-  bool due(double now) {
-    if (!(m_every > 0) || now < m_next - 0.1*m_dt) return false;
-    set_next(now);
-    return true;
-  }
-private:
-  void set_next(double now) { m_next = (std::floor((now + 0.1*m_dt) / m_every) + 1.0) * m_every; }
-  double m_every, m_dt, m_next = 0;
-};
-
 struct File {
   FILE* f = nullptr;
   File(const std::string& path, const char* mode) : f(std::fopen(path.c_str(), mode)) {
@@ -107,7 +93,7 @@ int run(int argc, char** argv) {
   std::string nml, out = "output", restart, restart_file;
   IoHints hints;
   std::vector<std::pair<std::string, std::string>> sets;
-  int last_step = -1, restart_step = 0;
+  int last_step = -1, restart_step = 0, member = 0;
   bool dump = false, sums = false, netcdf = NcFile::available(), write_now = false;
   OutputOptions options;
   for (int n = 1; n < argc; ++n) {
@@ -120,6 +106,7 @@ int run(int argc, char** argv) {
     else if (a == "--steps") last_step = std::stoi(next());
     else if (a == "--dump") dump = true;
     else if (a == "--checksum") sums = true;
+    else if (a == "--member") member = std::stoi(next());
     else if (a == "--files") options.files = std::stoi(next());
     else if (a == "--stripes") options.stripes = std::stoi(next());
     else if (a == "--write-now") write_now = true;
@@ -140,7 +127,7 @@ int run(int argc, char** argv) {
     } else if (a.rfind("--", 0) == 0 || !nml.empty()) throw std::runtime_error("cm1k_run: unknown argument " + a);
     else nml = a;
   }
-  if (nml.empty()) throw std::runtime_error("usage: cm1k_run <namelist.input> [--out DIR] [--set name=value] [--steps N] [--dump] [--restart DIR N | --restart-file F] [--io-hint K=V] [--checksum] [--files N] [--stripes N] [--write-now] [--no-netcdf]");
+  if (nml.empty()) throw std::runtime_error("usage: cm1k_run <namelist.input> [--out DIR] [--set name=value] [--steps N] [--dump] [--restart DIR N | --restart-file F] [--io-hint K=V] [--checksum] [--member N] [--files N] [--stripes N] [--write-now] [--no-netcdf]");
 
   if (!restart.empty() && !restart_file.empty()) throw std::runtime_error("cm1k_run: --restart and --restart-file exclude each other");
   const bool cold = restart.empty() && restart_file.empty();
@@ -173,7 +160,12 @@ int run(int argc, char** argv) {
                           s.bytes*1e-9/s.seconds, s.io_seconds, s.bytes*1e-9/s.io_seconds);
     if (root) for (const auto& x : s.changed) std::printf("cm1k_run: WARNING: changed since the restart file was written: %s\n", x.c_str());
   };
-  if (cold) initialize_case(m, InitConfig::from_namelist(nl, cfg));
+  if (member < 0 || (member > 0 && !cold)) throw std::runtime_error("cm1k_run: --member needs N > 0 and a start from t = 0");
+  if (cold) {
+    InitConfig ic = InitConfig::from_namelist(nl, cfg);
+    ic.member = member;
+    initialize_case(m, ic);
+  }
   else if (!restart_file.empty()) report("read", restart_file, m.load_restart(restart_file, hints));
   else m.load_dump(restart, restart_step);
   Kokkos::fence();
@@ -182,14 +174,12 @@ int run(int argc, char** argv) {
 
   const double dt = m.dt(), run_time = nl.getr("run_time", -999.0_r);
   const double timax = run_time > 0 ? m.mtime() + run_time : double(nl.getr("timax"));
-  Clock stat(nl.getr("statfrq", 0.0_r), m.mtime(), dt), diag(nl.getr("diagfrq", 0.0_r), m.mtime(), dt), tape(nl.getr("tapfrq", 0.0_r), m.mtime(), dt);
-  double rstfrq = nl.getr("rstfrq", 0.0_r);
+  double rstfrq = cfg.rstfrq;
   if (rstfrq > 0 && !restart_files_available()) {
     if (root) std::printf("cm1k_run: WARNING: rstfrq = %g, but this build cannot write restart files (CM1K_ENABLE_PNETCDF)\n", rstfrq);
     rstfrq = 0;
   }
   if (rstfrq > 0) m.restart_checksums();   // an incomplete Process::restart_fields stops the run now, not after hours
-  Clock rst(rstfrq, m.mtime(), dt);
 
   std::unique_ptr<Output> nc;
   if (netcdf) {
@@ -271,8 +261,8 @@ int run(int argc, char** argv) {
   auto write_dump = [&] { m.write_dump(out + "/dump"); last_dump = m.nstep(); };
   if (cold || write_now) {
     statistics();
-    if (nl.getr("diagfrq", 0.0_r) > 0) profiles();
-    if (nc && nl.getr("tapfrq", 0.0_r) > 0) snapshot(nc->at_output_time());
+    if (cfg.diagfrq > 0) profiles();
+    if (nc && cfg.tapfrq > 0) snapshot(nc->at_output_time());
     if (dump && cold) write_dump();
   }
   bool fresh = true;   // statistics for this step written
@@ -284,10 +274,12 @@ int run(int argc, char** argv) {
     step_seconds += t.seconds();
     ++steps;
     fresh = false;
-    const bool do_tape = tape.due(m.mtime()), do_dump = dump && do_tape, do_restart = rst.due(m.mtime());
-    if (stat.due(m.mtime())) { statistics(); fresh = true; }
-    else if (do_tape || do_restart || m.nstep() % 10 == 0) check_courant(m, m.dyn().courant(m.dt()));
-    if (diag.due(m.mtime())) profiles();
+    const auto& t_now = m.time();
+    const bool do_tape = t_now.due(TimeControl::Tape), do_dump = dump && do_tape, do_restart = rstfrq > 0 && t_now.due(TimeControl::Restart);
+    if (t_now.adaptive()) check_courant(m, t_now.last_cfl());
+    if (t_now.due(TimeControl::Stat)) { statistics(); fresh = true; }
+    else if (!t_now.adaptive() && (do_tape || do_restart || m.nstep() % 10 == 0)) check_courant(m, m.dyn().courant(m.dt()));
+    if (t_now.due(TimeControl::Diag)) profiles();
     if (do_tape && nc) snapshot(true);
     if (do_dump) write_dump();
     if (do_restart) write_restart();

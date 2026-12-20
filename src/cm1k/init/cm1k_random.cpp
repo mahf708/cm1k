@@ -51,7 +51,7 @@ const Matrix& power(int p) {
 }
 } // namespace
 
-FortranRandom::FortranRandom() {
+FortranRandom::FortranRandom(int member) {
   // init3d.F: sand(n) = nint( 2.0e9*(2.0*float(n-1)/float(k-1)-1.0) ), k = 8.
   // random_seed(put=) stores the integers in reverse order and combines them
   // with fixed keys (libgfortran, intrinsics/random.c).
@@ -59,8 +59,13 @@ FortranRandom::FortranRandom() {
   constexpr std::uint64_t key[4] = {0xbd0c5b6e50c2df49u, 0xd46061cd46e1df38u, 0xbb4f4d4ed6103544u, 0x114a583d0756ad39u};
   std::uint32_t sand[k];
   for (int n = 1; n <= k; ++n)
-    sand[k - n] = std::uint32_t(std::int32_t(std::lround(2.0e9_r*(2.0_r*Real(n - 1)/Real(k - 1)-1.0_r))));
+  {
+    std::int64_t s = std::lround(2.0e9_r*(2.0_r*Real(n - 1)/Real(k - 1)-1.0_r));
+    if (member != 0) s = (s+std::int64_t(member)*1009*(104729+7919*std::int64_t(n))) % 2000000000;
+    sand[k - n] = std::uint32_t(std::int32_t(s));
+  }
   for (int i = 0; i < 4; ++i) m_s[i] = (std::uint64_t(sand[2 * i]) | (std::uint64_t(sand[2 * i + 1]) << 32)) ^ key[i];
+  if (member != 0) for (int n = 0; n < 1000; ++n) next();
   next();   // init3d.F draws one number and prints it
 }
 

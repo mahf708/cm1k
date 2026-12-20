@@ -14,7 +14,7 @@
 
 namespace cm1k {
 
-Model::Model(const Config& c, const Decomp& d) : m_c(c), m_k(Constants::make(c.testcase)), m_d(d) {
+Model::Model(const Config& c, const Decomp& d) : m_c(c), m_k(Constants::make(c.testcase)), m_d(d), m_time(c) {
   const Bounds b = Bounds::make(d, c.nz);
   m_g.allocate(b);
   m_g.set_spacing(c.dx, c.dy, c.dz);
@@ -22,8 +22,6 @@ Model::Model(const Config& c, const Decomp& d) : m_c(c), m_k(Constants::make(c.t
   m_s.allocate(c, b);
   m_t.allocate(c, b);
   m_dyn = std::make_unique<Dyncore>(m_c, m_k, m_d, m_g, m_f, m_s, m_t);
-  m_dt = c.dtl;
-  m_nsound = acoustic_steps(c.dx, c.dy, double(c.dtl));
   register_fields();
 }
 
@@ -155,6 +153,7 @@ void Model::load_dump(const std::string& root, int nstep) {
     const int halo = 2*m_g.b.ngxy;
     tiles = double(m_c.nx)*m_c.ny/(double(e.ub[0]-e.lb[0]+1-halo)*(e.ub[1]-e.lb[1]+1-halo));
   }
+  m_saved_time = r.time_control();
   start(r.nstep(), r.mtime(), nstep == 0 ? 0.0 : r.mass1()*tiles);
 }
 
@@ -166,6 +165,9 @@ void Model::write_dump(const std::string& root) const {
   std::snprintf(mass, sizeof mass, "#mass %.17g %.17g", m_dyn->mass1(), m_dyn->mass2());
   w.comment(mass);
   w.comment("#after_diagnose");
+  std::string times = "#time_control";
+  for (double v : m_time.pack()) { char x[40]; std::snprintf(x, sizeof x, " %.17g", v); times += x; }
+  w.comment(times);
   if (m_d.numprocs > 1) {
     std::string line = "#decomp";
     for (int v : {m_d.nodex, m_d.nodey, m_d.myi, m_d.myj, m_d.myi1, m_d.myi2, m_d.myj1, m_d.myj2}) line += " " + std::to_string(v);
@@ -201,6 +203,9 @@ void Model::start(int nstep, double mtime, double mass1) {
   m_nstep = nstep;
   m_mtime = mtime;
   m_started = true;
+  if (nstep == 0) m_time.start(m_c.adapt_dt == 1 ? m_dyn->courant(m_c.dtl) : 0.0);
+  else m_time.restart(mtime, m_saved_time);
+  m_saved_time.clear();
   m_from_restart = false;
   for (std::size_t n = 0; n < m_proc.size(); ++n) initialize_process(n);
 }
@@ -255,15 +260,39 @@ void Model::step() {
   if (!m_started) throw std::runtime_error("cm1k: step() before start() or load_dump()");
   if (!m_complete) { require_complete(); m_complete = true; }
   m_nstep += 1;
+  const Real dt = m_time.dt();
+  m_time.begin_step(m_mtime);
   m_dyn->begin_tendencies();
   if (m_c.use_tke()) m_t.tketen.fill(0.0_r);
   for (auto& p : m_proc) p->add_tendencies(*this);
-  m_dyn->end_tendencies(m_dt);
-  m_dyn->advance(m_dt, m_nsound);
+  m_dyn->end_tendencies(dt);
+  m_dyn->advance(dt, m_time.nsound());
   for (auto& p : m_proc) p->adjust(*this);
-  m_dyn->finish(m_dt);
-  m_mtime += double(m_dt);
+  m_dyn->finish(dt);
+  m_mtime += m_time.dbldt();
   for (auto& p : m_proc) p->diagnose(*this);
+  if (m_time.adaptive()) m_time.end_step(m_mtime, m_dyn->courant(dt), diffusion_number(dt));
+  else m_time.end_step(m_mtime, 0.0, 0.0);
+}
+
+double Model::diffusion_number(Real dt) const {
+  if (!m_fields.f3.count("kmh")) {   // no sub-grid scheme: CM1 keeps its initial values
+    const double k = std::max(m_c.viscosity, m_c.viscosity/m_c.pr_num), a = k*dt*m_g.rdx*m_g.rdx, b = k*dt*m_g.rdy*m_g.rdy;
+    return std::sqrt(a*a+b*b);
+  }
+  const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
+  const auto kmh = m_fields.f3.at("kmh").a, khh = m_fields.f3.at("khh").a, kmv = m_fields.f3.at("kmv").a;
+  const Real dtdx = dt*m_g.rdx*m_g.rdx, dtdy = dt*m_g.rdy*m_g.rdy;
+  double ks = 0;
+  Kokkos::parallel_reduce("diffusion_number", box3(1, ni, 1, nj, 2, nk), KOKKOS_LAMBDA(int i, int j, int k, double& m) {
+    const Real x = Kokkos::fmax(Kokkos::fmax(kmh(i, j, k), khh(i, j, k)), kmv(i, j, k));
+    const Real a = x*dtdx, b = x*dtdy;
+    double s = Kokkos::sqrt( a*a+b*b );
+    const Real all = kmh(i, j, k)+khh(i, j, k)+kmv(i, j, k);
+    if (all != all) s = Kokkos::Experimental::infinity_v<double>;   // fmax drops a NaN
+    if (s > m) m = s;
+  }, Kokkos::Max<double>(ks));
+  return allreduce_max(m_d, ks);
 }
 
 std::uint64_t Model::checksum() const {

@@ -107,6 +107,7 @@ void Radiation::setup(Model& m) {
   const auto& c = m.config();
   const auto& b = m.grid().b;
   m_dtrad = std::max(c.radiation.dtrad, m.dt());
+  m_adaptive = c.adapt_dt == 1;
   const auto prs0 = m.grid().prs0.to_host();
   const auto& g = m.grid();
   rrtmg::Rrtmg::Options o;
@@ -166,7 +167,9 @@ void Radiation::restart_fields(RestartFields& r) {
   r.carry("lwten");
   r.carry("swten");
   for (const auto& f : fluxes()) r.carry(f.first);
-  r.scalar_or_found("radtim", &m_radtim);
+  // next_call_after() needs a constant step
+  if (m_adaptive) r.scalar("radtim", &m_radtim);
+  else r.scalar_or_found("radtim", &m_radtim);
 }
 
 // solve1.F, eqtset = 2
@@ -181,7 +184,8 @@ void Radiation::add_tendencies(Model& m) {
 }
 
 void Radiation::diagnose(Model& m) {
-  if (m.mtime() < m_radtim - 0.1*double(m.dt())) return;
+  if (m.mtime() < m_radtim - 0.1*m.time().dbldt()) return;
+  m_dtrad = std::max(m_dtrad, m.dt());     // the step may have grown (adapt_dt = 1)
   call(m);
   do m_radtim += double(m_dtrad); while (!(m_radtim > m.mtime()));
 }
