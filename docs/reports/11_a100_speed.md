@@ -70,17 +70,19 @@ Peak device memory of the giga-LES case on one GPU, from `nvidia-smi`:
 | 625 x 625, after | 64 million | 28.9 GiB |
 | 1100 x 1100, after | 198 million | 76.2 GiB of 80; fits |
 | 1150 x 1150 | 217 million | does not fit |
+| 750 x 750, 40 GB A100 | 92 million | 38.9 GiB of 40; fits |
+| 775 x 775, 40 GB A100 | 98 million | fits, but the radiation has less room and takes 1.4 times as long per column |
 
-MEM40
+800 x 800 starts on a 40 GB A100, but the radiation is then about ten times slower. These are one-GPU runs; with several GPUs the halo buffers need a little more.
 
 ## Checks
 
 | Check | CPU | A100 |
 |---|---|---|
-| Parts of a step from the Fortran's own input (`cm1k_validate stages`), 15 cases each in single and double precision: BOMEX, RICO, moving grid, other surface schemes, supercells with ice and with hail, radiation | single: same bits in all; double: same bits, except round-off in pressure and density in 5 cases (known from before, see report 01) | GPUSTAGES |
-| Radiation routine dumps (`rrtmg_check`), 5 cases, and microphysics dumps (`morrison_check`), 4 cases | same bits, single and double | GPUROUT |
-| Unit tests on 1, 3 and 4 ranks | pass, single and double | GPUUNIT |
-| BOMEX (800 steps), RICO (900) and RICO on a moving grid (900), restarted on other rank counts | same bits on 64, 48 and 16 ranks, single and double; the state is also the one from before this work | GPUFULL |
+| Parts of a step from the Fortran's own input (`cm1k_validate stages`), 15 cases each in single and double precision: BOMEX, RICO, moving grid, other surface schemes, supercells with ice and with hail, radiation | single: same bits in all; double: same bits, except round-off in pressure and density in 5 cases (known from before, see report 01) | single: same bits in all; double: round-off, within the tolerance of 2e-10 (4 eps for pressure) |
+| Radiation routine dumps (`rrtmg_check`), 5 cases, and microphysics dumps (`morrison_check`), 4 cases | same bits, single and double | single: same bits; double: round-off (radiation 2e-11 of the maximum, microphysics 1e-12 of its change) |
+| Unit tests on 1, 3 and 4 ranks | pass, single and double | pass, single and double |
+| BOMEX (800 steps), RICO (900) and RICO on a moving grid (900), restarted on other rank counts | same bits on 64, 48 and 16 ranks, single and double; the state is also the one from before this work | same bits on 4, 1, 3 and 8 A100s; same state as before this work, in single and in double precision; in single also the bits of the CPU |
 
 ## Cost on CPU
 
