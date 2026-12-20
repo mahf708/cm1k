@@ -7,6 +7,7 @@ Where the data sets are: [docs/LOCATIONS.md](../docs/LOCATIONS.md).
 | File | Purpose |
 |---|---|
 | `cm1dump.patch` | All source changes against cm1-ucla `78c10fc`: the dump code and its hooks. No change to the model's arithmetic |
+| `exact_mass.patch` | Optional: an exact dry-mass sum, so that DP results do not depend on the rank count and match cm1k bit for bit |
 | `set_makefile.py`, `env_cpu.sh`, `build.sh` | Perlmutter GNU flags for single (SP) and double (DP) precision, modules, full build |
 | `run/rrun.sh` | One run: namelist edits (more with `EXTRA="sfcmodel=3 set_flx=0"`), dump settings, launch |
 | `run/replay_all.sh`, `replay/` | Call one Fortran routine again from its dumped inputs and compare with its dumped outputs |
@@ -62,7 +63,8 @@ inside an allocation (it calls `srun`; in the CPU pool it uses `$POOL_NODES`). I
 DP: the same with `oracle_dp`; with `radopt=2` also set `RRTMG_DATA` to the directory with the 8-byte tables. "Dry" means before any cloud forms; moisture is on.
 
 **What to expect.** SP results do not depend on the rank count. DP results do, at rounding level, because the dry-mass correction
-(`apmasscon=1`) uses a global sum: compare DP runs with the same number of ranks, or check a tolerance.
+(`apmasscon=1`) uses a global sum: compare DP runs with the same number of ranks, check a tolerance,
+or build with `exact_mass.patch`.
 
 ## Dump settings (environment variables)
 

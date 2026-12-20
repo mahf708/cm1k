@@ -59,20 +59,40 @@ Three kinds of test, all with `cm1k_validate` and all physics of the case on
 | RICO over cold water, 100 steps | 1e-11 | 1e-11 to 3e-10 |
 | RICO over cold water, 400 steps | 4e-3 (Exner perturbation) | 2e-4 to 9e-4 (vapour) |
 
-### The cold-water drift in double precision
+### Why double precision drifts
 
-The last row is above the Fortran's own spread, so it was followed up. The flow
-amplifies any difference more than a million times from step 100 to 400, in the Fortran too.
+The order of the dry-mass sum explains all of it. With the same exact sum in the
+Fortran (`oracle/exact_mass.patch`), cm1k is **bit-identical in double** on CPU:
 
-- **No single step differs.** From the Fortran's state, one call of each stage at
-  steps 101, 110, 120, 130, 140 and 150 is bit-identical in double (702 of 702),
-  and so are three complete steps (101, 120, 140).
-- **The order of the mass sum explains most of it.** A test build that sums in the
-  Fortran's order ends at 2.5e-4 (Exner perturbation) and 7e-4 (vapour) on 16
-  ranks, like the Fortran between its own rank counts.
-- **Not resolved:** that test build is still not bit-identical, also on one rank. It
-  does not reproduce the Fortran's sum exactly: the initial dry mass differs in
-  the last bits in 3 of 5 runs.
+| Case | Fortran ranks | Compared |
+|---|---|---|
+| RICO over cold water, steps 1, 2, 10, 100, 200, 300, 400 | 16 and 64 | 126 of 126 fields identical on each |
+| Supercell, steps 225, 300, 600, 900 | 16 | 72 of 72 fields identical |
+
+The flow then amplifies the last-bit difference, more than a million times from
+step 100 to 400 over cold water, in the Fortran too. An earlier test, which gave
+cm1k the Fortran's order of summation, did not reach identical bits because it did
+not reproduce that order exactly.
+
+## Moving grid (`imove = 1`)
+
+With `sfcmodel = 3` the surface fields that the scheme carries over (`znt`, `ust`,
+`tsk`) now move with the grid, as in `movesfc`: upwind WENO5, three Runge-Kutta
+stages, sub-steps with a Courant number of at most 1.
+
+References: RICO with Charnock roughness, moving at (-9.9, -3.2) m/s, dx = 100 m
+(one sub-step) and 50 m (two).
+
+| Test | CPU single | CPU double | A100 single | A100 double |
+|---|---|---|---|---|
+| One call, steps 1, 100, 2881, 2890, 2980, with `movesfc` by itself | identical | identical | identical | round-off |
+| Free runs, 0 to 100 and 2880 to 2980 | identical | round-off | identical | round-off |
+
+- A100 free runs from t = 0 were made at 50 m only.
+- Not moved, as in the Fortran: `mol`. Not moved, unlike the Fortran: `hfx`, `qfx`
+  and `qsfc`, which the scheme overwrites before it reads them, and the soil fields.
+- Not ported: the second rain total, which follows the ground. A grid that follows
+  a vortex (`do_adapt_move`) stops with an error.
 
 **Verdict: pass.** cm1k now integrates the full BOMEX and RICO physics, and a storm
 with ice, and reproduces the Fortran bit for bit in single precision, on CPU and
@@ -111,8 +131,7 @@ The cost of the surface layer and turbulence alone was not measured.
 ## Not ported, and not tested
 
 - Stop the run with an error: land, slab and ocean mixed layer, `sfcmodel` 2, 4
-  to 7, `isftcflx > 0`, a moving grid (`imove = 1`) with `sfcmodel = 3` (the
-  Fortran then moves the surface fields too; MAGPIE needs it), domain-mean surface winds (`testcase` 1, 2, 9, 11, 14),
+  to 7, `isftcflx > 0`, domain-mean surface winds (`testcase` 1, 2, 9, 11, 14),
   `testcase` 13, explicit vertical diffusion, sub-grid models other than 1, and
   `bbc = 3` without the sub-grid scheme.
 - Ported but not tested: the extra gustiness for grid spacings above 5 km, and
@@ -132,5 +151,6 @@ cm1k_validate $W/runs/cloudy_ref/supercell_sp run 300 600 900 --tol 0
 New references: `W/sgs/60-sgs-ref.sh`, `61-sgs-var.sh`, `66-sgs-slip.sh` (made
 with `oracle/run/rrun.sh` and `oracle/cold_case.py`). Logs in `W/sgs`: CPU
 `logs/cpu4`, `logs/cpu5`, `logs/super`; A100 `gpu4`, `gpu5`; drift
-`logs/growth`, `logs/mo2` (test build: `exp`), Fortran controls `cold`; reviews
-`review`.
+`logs/growth`, `logs/mo2`, `logs/exact` (Fortran with the exact sum: `oracle_exact`),
+Fortran controls `cold`; moving grid `logs/move`, `logs/move2`, `gpu6`, `gpu7`;
+reviews `review`.

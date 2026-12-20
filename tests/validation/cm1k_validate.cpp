@@ -31,6 +31,8 @@
 //   solve3   step_N.mp                  -> end of step   vs step_N
 //   sfcturb  step_N.s3                  -> surface layer, eddy viscosity and
 //            stresses vs step_N.sgs (written with CM1_DUMP_ROUTINES=turb)
+//   movesfc  <case>/movesfc/step_N/in  -> moved surface fields vs .../out, if
+//            there (imove = 1, sfcmodel = 3)
 // Differences are over owned points. Exit status 1 if any exceeds the tolerance.
 
 #include "driver/cm1k_model.hpp"
@@ -45,6 +47,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -180,6 +183,53 @@ void check_turb(Model& m, Physics& ph, const std::string& root, int step) {
   for (const char* n : {"tkea", "tke3d"}) cmp(n, {1, ni, 1, nj, 1, nk + 1}, n);
 }
 
+// The surface fields that the scheme carries over, moved with the grid. The
+// dumps hold owned points of the whole domain only.
+void check_move(Model& m, Physics& ph, const std::string& root, int step) {
+  char name[32];
+  std::snprintf(name, sizeof name, "/step_%06d", step);
+  const std::string dir = root + "/../movesfc" + name;
+  FILE* t = std::fopen((dir + "/in/index.txt").c_str(), "r");
+  if (!t) return;
+  std::fclose(t);
+  if (!ph.have_turb) throw std::runtime_error("cm1k_validate: the movesfc check needs the .s3 dump or the state before step " + std::to_string(step));
+  const DumpReader in(dir + "/in"), out(dir + "/out");
+  const auto& b = m.grid().b;
+  const int i0 = m.decomp().myi1 - 1, j0 = m.decomp().myj1 - 1;
+  const char* names[] = {"znt", "ust", "tsk"};
+  for (const char* n : names) {
+    const auto h = in.read_host<3>(n);
+    const auto a = m.fields().f2.at(n);
+    auto x = a.to_host();
+    for (int j = 1; j <= b.nj; ++j) for (int i = 1; i <= b.ni; ++i) x(i, j) = Real(h((i0 + i - 1) % h.ub(0) + 1, (j0 + j - 1) % h.ub(1) + 1, 1));
+    a.deep_copy_from(x);
+  }
+  ph.surface.translate(m);
+  for (const char* n : names) {
+    const auto h = out.read_host<3>(n);
+    const auto x = m.fields().f2.at(n).to_host();
+    double v[2] = {0, 0}, nd = 0;       // largest difference, largest value; points that differ
+    for (int j = 1; j <= b.nj; ++j) for (int i = 1; i <= b.ni; ++i) {
+      const double p = x(i, j), q = h((i0 + i - 1) % h.ub(0) + 1, (j0 + j - 1) % h.ub(1) + 1, 1), d = std::fabs(p - q);
+      v[0] = std::max(v[0], d == d ? d : 1.0e300);
+      v[1] = std::max(v[1], std::fabs(q));
+      nd += p != q;
+    }
+#ifdef CM1K_HAVE_MPI
+    if (m.decomp().numprocs > 1) {
+      MPI_Allreduce(MPI_IN_PLACE, v, 2, MPI_DOUBLE, MPI_MAX, m.decomp().comm);
+      MPI_Allreduce(MPI_IN_PLACE, &nd, 1, MPI_DOUBLE, MPI_SUM, m.decomp().comm);
+    }
+#endif
+    const double rel = v[1] > 0 ? v[0]/v[1] : v[0];
+    const bool bad = !(rel <= g_tol);
+    g_bad += bad;
+    if (g_rank == 0)
+      std::printf("  %-10s %-12s max|ref| %10.3e  max|diff| %10.3e  rel %9.2e  points %9.0f%s\n", "movesfc", n, v[1], v[0], rel, nd,
+                  v[0] == 0 ? "  identical" : bad ? "  <-- FAIL" : "");
+  }
+}
+
 void check_stages(Model& m, Physics& ph, const std::string& root, int step) {
   const DumpReader s1(m.dump_dir(root, step, "s1")), s2(m.dump_dir(root, step, "s2")), mp(m.dump_dir(root, step, "mp")),
       end(m.dump_dir(root, step));
@@ -250,6 +300,7 @@ void check_stages(Model& m, Physics& ph, const std::string& root, int step) {
     if (cfg.ptype >= 1) for (const char* n : {"qpten", "qtten", "qvten", "qcten"}) compare(m, n, n1, n, "solve3");
   }
   if (cfg.use_tke()) check_turb(m, ph, root, step);
+  if (cfg.bbc == 3 && cfg.imove == 1 && cfg.surface.sfcmodel == 3) check_move(m, ph, root, step);
 }
 
 // Columns (grid metrics, base state, damping, forcing) over all their levels.
