@@ -12,10 +12,11 @@
 //     --files N          split every snapshot into N files (bands of rows)
 //     --stripes N        Lustre stripe count of the snapshot files
 //     --write-now        write all output for the starting state after a
-//                        restart too (it is always written at t = 0)
+//                        restart too (it is always written at t = 0); between
+//                        output times the snapshot is cm1out_step_NNNNNNNN.nc
 //     --no-netcdf        text output only
 //
-// Output, with the namelist's intervals (docs/reports/04_io.md):
+// Output, with the namelist's intervals (docs/reports/06_io.md):
 //   DIR/stats.txt               every statfrq s: extremes, Courant number, mass
 //   DIR/cm1out_stats.nc         every statfrq s: CM1's statistics file
 //   DIR/cm1out_diag.nc          every diagfrq s: CM1's profiles
@@ -34,7 +35,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 
 using namespace cm1k;
@@ -140,7 +143,8 @@ int run(int argc, char** argv) {
 
   Kokkos::Timer clock;
   Model m(cfg, d);
-  m.add_default_processes();
+  // the terms of the sub-grid scheme stay in memory only if the namelist wants them
+  m.add_default_processes(netcdf && (nl.geti("output_nm", 0) > 0 || nl.geti("output_def", 0) > 0 || nl.geti("output_dissten", 0) > 0));
   m.require_complete();   // before the work of building a state that cannot be run
   if (restart.empty()) initialize_case(m, InitConfig::from_namelist(nl, cfg));
   else m.load_dump(restart, restart_step);
@@ -169,9 +173,9 @@ int run(int argc, char** argv) {
     c.seconds += t.seconds();
     ++c.n;
   };
-  auto snapshot = [&] {
+  auto snapshot = [&](bool scheduled) {
     std::string f;
-    timed(cost_snap, [&] { f = nc->write_snapshot(); });
+    timed(cost_snap, [&] { f = nc->write_snapshot(scheduled); });
     if (root) std::printf("wrote %s: %.3f GB in %.2f s (%.2f GB/s)\n", f.c_str(), nc->bytes() / 1e9, nc->seconds(), nc->bytes() / 1e9 / nc->seconds());
   };
   auto profiles = [&] { timed(cost_prof, [&] { if (nc) nc->write_profiles(); else write_profiles(m, out); }); };
@@ -179,6 +183,19 @@ int run(int argc, char** argv) {
   if (root && (restart.empty() || !std::filesystem::exists(out + "/stats.txt"))) {
     File f(out + "/stats.txt", "w");
     std::fprintf(f.f, "# step time umax umin vmax vmin wmax wmin thpmax thpmin ppimax ppimin qvmax qvmin cflmax dry_mass_error\n");
+  }
+  else if (root) {   // drop what the earlier run wrote after the restart time
+    std::ifstream in(out + "/stats.txt");
+    std::string line, keep;
+    const double tol = 0.1 * dt;
+    while (std::getline(in, line)) {
+      std::istringstream x(line);
+      double step, time;
+      if (line[0] == '#' || ((x >> step >> time) && time <= m.mtime() + tol && (!write_now || time < m.mtime() - tol))) keep += line + "\n";
+    }
+    in.close();
+    File f(out + "/stats.txt", "w");
+    std::fputs(keep.c_str(), f.f);
   }
   double step_seconds = 0;   // since the last statistics line
   int steps = 0;
@@ -211,7 +228,7 @@ int run(int argc, char** argv) {
   if (restart.empty() || write_now) {
     statistics();
     if (nl.getr("diagfrq", 0.0_r) > 0) profiles();
-    if (nc && nl.getr("tapfrq", 0.0_r) > 0) snapshot();
+    if (nc && nl.getr("tapfrq", 0.0_r) > 0) snapshot(nc->at_output_time());
     if (dump && restart.empty()) write_dump();
   }
   bool fresh = true;   // statistics for this step written
@@ -227,7 +244,7 @@ int run(int argc, char** argv) {
     if (stat.due(m.mtime())) { statistics(); fresh = true; }
     else if (do_tape || m.nstep() % 10 == 0) check_courant(m, m.dyn().courant(m.dt()));
     if (diag.due(m.mtime())) profiles();
-    if (do_tape && nc) snapshot();
+    if (do_tape && nc) snapshot(true);
     if (do_dump) write_dump();
   }
   if (!fresh) statistics();

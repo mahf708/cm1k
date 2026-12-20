@@ -39,7 +39,10 @@ public:
   NcFile(NcFile&& o) noexcept;
   NcFile& operator=(NcFile&&) = delete;
   NcFile(const NcFile&) = delete;
-  ~NcFile();     // closes, reporting an error only on stderr: call close() where it matters
+// Closes, reporting an error only on stderr: call close() where it matters.
+  // While an exception unwinds the file stays open: closing is collective and
+  // would hang if the other ranks did not fail.
+  ~NcFile();
   void close();
 
   // definitions: after create() or redef(), until enddef()

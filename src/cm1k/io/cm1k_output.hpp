@@ -11,7 +11,7 @@
 //
 // The namelist's output_* and stat_* switches choose the variables. A variable
 // that is switched on but not available (not ported, or its process is not in
-// the run) is left out and named in missing(); docs/reports/04_io.md lists
+// the run) is left out and named in missing(); docs/reports/06_io.md lists
 // the differences from CM1's files.
 
 #include "driver/cm1k_model.hpp"
@@ -51,11 +51,16 @@ public:
   Output& operator=(const Output&) = delete;
 
   // Each writes the model's present state. Collective.
-  std::string write_snapshot();     // returns the file name
+  // A snapshot between two output times (scheduled = false: what a restart
+  // writes on request) is named by its step, cm1out_step_NNNNNNNN.nc, so that
+  // it does not replace a numbered one.
+  std::string write_snapshot(bool scheduled = true);   // returns the file name
   void write_statistics();
   void write_profiles();
   void append(const std::string& file, const SeriesList& s);   // one more time in DIR/file
 
+  // is the present time one of the output times?
+  bool at_output_time() const;
   // number of the snapshot at the present time: 1 + time / tapfrq
   int snapshot_number() const;
   // variables that the namelist asks for and the files do not hold
@@ -78,6 +83,7 @@ private:
   std::vector<Var> m_vars;
   std::vector<std::string> m_missing;
   std::vector<std::string> m_started;   // statistics files this run has opened
+  double m_start = 0;                   // model time when this object was made: a restart continues from here
   double m_tapfrq = 0, m_seconds = 0, m_bytes = 0;
 };
 

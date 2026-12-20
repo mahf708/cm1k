@@ -51,12 +51,17 @@ TEST_CASE("netCDF definitions, attributes and errors", "[io]") {
       f.put(s, {r}, {d.myid == 0}, &time);      // one rank writes, the others join with nothing
     }
     f.redef();
-    f.def_var("later", NcType::Double, {t});
+    const int later = f.def_var("later", NcType::Double, {t});
     f.enddef();
+    const float half = 0.5f;
+    f.put(later, {1}, {d.myid == 0}, d.myid == 0 ? &half : nullptr);   // converted; nothing from the others
     f.close();
 
     NcFile g = NcFile::open(d.comm, path);
     REQUIRE(g.dim_len("time") == 3);
+    double back = 0;
+    g.get(g.var("later"), {1}, {1}, &back);
+    REQUIRE(back == 0.5);
     REQUIRE(g.shape(g.var("a")) == std::vector<std::int64_t>{3, 16});
     REQUIRE(g.type(g.var("a")) == NcType::Float);
     REQUIRE(g.att_text(g.var("a"), "units") == "m/s");
@@ -277,6 +282,18 @@ TEST_CASE("CM1 output files: contents, parts, continuation after a restart", "[i
   REQUIRE(read("cm1out_stats.nc", "wmax") == stats_before);
   series(more);
   REQUIRE(read("cm1out_stats.nc", "time").size() == 4);
+  // the first output after a restart may be later: records after the restart time go all the same
+  Model third(c, d);
+  third.add_default_processes();
+  third.load_dump(dir + "/dump", 2);
+  Output late(third, nl, dir);
+  for (int n = 0; n < 5; ++n) third.step();
+  series(late);
+  REQUIRE(read("cm1out_stats.nc", "time") == std::vector<double>{0.0, 6.0, 21.0});
+  // a snapshot between two output times does not replace a numbered one
+  REQUIRE(!late.at_output_time());
+  REQUIRE(late.write_snapshot(false) == "cm1out_step_00000007.nc");
+  REQUIRE(read(snap, "time") == std::vector<double>{6.0});
   if (d.myid == 0) std::filesystem::remove_all(dir);
   MPI_Barrier(d.comm);
 }
