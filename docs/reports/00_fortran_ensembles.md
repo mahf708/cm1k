@@ -110,4 +110,10 @@ Files: `docs/LOCATIONS.md`, "Seed ensembles".
 
 ## Acceptance criterion (decided 20 Dec 2026)
 
-Naser chose this criterion: run at least 5 C++ members that differ only in the random seed. Each member must fall within the Fortran ensemble mean ± 3σ for every profile level and every time-series metric in this report. A single run on the stock seed is not enough, because the stock seed is itself an outlier for BOMEX.
+The 3σ check: a run lies within the Fortran ensemble mean ± 3σ at every profile level
+and in every time-series metric in this report. Most Fortran runs fail it against the
+rest of their own ensemble: 19 of 48 pass for BOMEX and 2 of 16 for RICO. So Naser
+changed the first version ("every C++ member must pass") to: independent C++ members, at
+least 5, pass about as often as Fortran members do, and the state matches the Fortran
+bit for bit. A run on the stock seed alone is not enough, because that seed is itself an
+outlier for BOMEX.
