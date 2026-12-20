@@ -13,4 +13,4 @@ mkdir -p "$B"; git -C "$SRC" archive $PIN cm1r21.0 | tar -x -C "$B" --strip-comp
 cd "$B/src"; python3 "$HERE/set_makefile.py" $P "$X"
 rc=0; nice make -k -j ${NPROC:-12} CODE_VERSION=$PIN-oracle-$P > "$B/build.log" 2>&1 || rc=$?
 echo "$N rc=$rc log=$B/build.log"; [ $rc = 0 ] || { grep -nE 'Error|\*\*\*' "$B/build.log" | head -20; exit $rc; }
-bash "$HERE/replay/build_replay.sh" "$B" morrison turb
+bash "$HERE/replay/build_replay.sh" "$B" morrison turb movesfc rrtmg
