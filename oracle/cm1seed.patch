@@ -1,0 +1,37 @@
+diff --git a/cm1r21.0/src/init3d.F b/cm1r21.0/src/init3d.F
+index a5a8efe..11c16cd 100644
+--- a/cm1r21.0/src/init3d.F
++++ b/cm1r21.0/src/init3d.F
+@@ -142,6 +142,8 @@
+       real rmin,foo1,foo2,umax,umin,vmin
+       real :: rand,rand2,amplitude
+       integer, dimension(:), allocatable :: sand
++      integer :: seedmem
++      character(len=32) :: seedenv
+       double precision :: dpi
+ 
+       logical :: setppi,maintain_rh
+@@ -428,7 +430,23 @@
+         do n=1,k
+           sand(n) = nint( 2.0e9*(2.0*float(n-1)/float(k-1)-1.0) )
+         enddo
++        ! cm1k ensemble hook: CM1_SEED_MEMBER = 1, 2, ... gives other perturbations;
++        ! unset, empty or 0: the stock numbers.  Same value on every rank.
++        call get_environment_variable('CM1_SEED_MEMBER',seedenv)
++        seedmem = 0
++        if( len_trim(seedenv).gt.0 ) read(seedenv,*) seedmem
++        if( seedmem.ne.0 )then
++          do n=1,k
++            sand(n) = int( mod( int(sand(n),8) + int(seedmem,8)*1009_8*(104729_8+7919_8*int(n,8)) , 2000000000_8 ) )
++          enddo
++        endif
+         call random_seed(put=sand(1:k))
++        if( seedmem.ne.0 )then
++          do n=1,1000
++            call random_number(rand)
++          enddo
++        endif
++        if(dowr) write(outfile,*) '  CM1_SEED_MEMBER = ',seedmem
+         call random_number(rand)
+         if(dowr) write(outfile,*) '  rand-1 = ',rand
+         deallocate( sand )

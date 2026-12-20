@@ -363,3 +363,27 @@ Result: **the stubs are correct but do not scale, and errors are hidden.**
    The two must change together.
 3. After a fatal error in RRTMG the job ends with exit code 0 (seen in the DP run with the 4-byte tables), so a script or a job chain takes it for a
    success. If only some ranks fail, nothing stops the others. Check for "Program terminated normally" in the log, as `rrun.sh` does.
+
+## Seed ensembles (BOMEX 6 h, RICO 24 h)
+
+Full-length runs of the stock namelists, for the statistical tests (the C++ run
+against the spread of the Fortran). Results: `docs/reports/00_fortran_ensembles.md`.
+
+- **Seeding in CM1.** `init3d.F` fills the random generator with one fixed seed,
+  and there is no namelist option (`use_truly_random_pert` uses the clock, so
+  it cannot be repeated). Every rank draws the numbers of the whole domain, so
+  the perturbation does not depend on the rank count.
+- **The hook** (`cm1seed.patch`, 20 lines in `init3d.F`): the environment variable
+  `CM1_SEED_MEMBER` = 1, 2, ... changes the seed and skips the first 1000 numbers.
+  Unset or 0 gives the stock numbers. It must have the same value on every rank.
+- **Build:** `CM1_SRC=... bash build_seed.sh sp seed_sp`. No dump code.
+- **Run:** `run/ens_run.sh <bomex|rico> <member> 64`. Only `ppnode` differs from the
+  stock namelist (it must divide the rank count; no effect on results). After an
+  interruption, run the same command again: it goes on from the last complete
+  restart file, with `restart_reset_frqtim = .false.` so that the output times stay.
+- **Statistics:** `ensemble_stats.py <case> OUT.nc MEMBER_DIRS... [--check NAME=DIR]`
+  writes members, mean, standard deviation, minimum and maximum, and tests other
+  runs against them. It needs only `cm1out_diag.nc` with the stock variable names.
+  `plot_ensemble.py` draws the figure. Both need `module load python`.
+
+To check a C++ run, use `--check cm1k=DIR`.

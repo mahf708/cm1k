@@ -65,6 +65,21 @@ the four cloudy cases, and all comparisons (205 or 123) identical on the six `ri
 and on the `rico_mv*`, `rico_radday`, `rico_raddusk` and `rico_irain1` cases. On `rico_radset_dp` 3 of 164 differ in the last bit (relative 1e-16).
 It runs the supercells (graupel and hail) too, but not `ss11` (`testcase=16`).
 
+## Seed ensembles
+
+Full-length runs for the statistical tests ([report 00](reports/00_fortran_ensembles.md)).
+
+| What | Scratch | CFS |
+|---|---|---|
+| Members, mean and spread (netCDF), and the printed table | `W/runs/ens/{bomex_ensemble48,rico_ensemble16}.{nc,txt}` | `C/reference/ensembles/`, same names |
+| BOMEX runs: `bomex_m01` to `m48`; `m00` and `bomex_stock` (stock random numbers; seed build and unmodified build); `bomex_m01_rst` (stopped and resumed) | `W/runs/ens/bomex_*` | `C/reference/ensembles/bomex_seed_ensemble_sp.tar` (10 GB) |
+| BOMEX, stock random numbers with eight other first time steps | `W/runs/ens/bomex_m00_dt*` | `bomex_stock_dt_variants_sp.tar` |
+| RICO runs: `rico_m01` to `m16`, `m00`, `rico_stock`, `rico_m01_rst` | `W/runs/ens/rico_*` | `rico_seed_ensemble_sp.tar` |
+| Builds | `W/build/seed_sp` (seed hook), `W/build/sp` (unmodified) | no; `oracle/build_seed.sh` |
+
+Each run directory has the namelist, `namelist.diff` against the stock one, `legs.txt` (when it ran, return code),
+the log, all output and the restart files.
+
 ## Fortran oracle build (summary)
 
 - Source: cm1-ucla at `78c10fc`. Toolchain: PrgEnv-gnu 8.7.0, gfortran 14.3.0,
