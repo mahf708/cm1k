@@ -1658,6 +1658,20 @@ KOKKOS_INLINE_FUNCTION bool Column::clear(int i, int j) const {
   return true;
 }
 
+// The columns in a list. The Column must be the first member, as in
+// GraupelColumn: with a lambda that held the list first, ROCm's compiler made
+// micro(), which both kernels call, use the stack 4 times as often, and the
+// kernel took 1.4 times as long on an MI250X (docs/reports/10_scaling.md).
+struct ListedColumn {
+  Column c;
+  Kokkos::View<int*, Device> list;
+  int first, ni;
+  KOKKOS_INLINE_FUNCTION void operator()(int ic, int& err) const {
+    const int n = list(first + ic);
+    c.driver(n % ni + 1, n / ni + 1, ic, err);
+  }
+};
+
 struct GraupelColumn {
   Column c;
   KOKKOS_INLINE_FUNCTION void operator()(int i, int j, int ic, int& err) const { c.mp_graupel(i, j, ic, err); }
@@ -1763,10 +1777,7 @@ void Morrison::driver(Real dt, const FArray1& pi0, const FArray1& th0, const FAr
   for (int n0 = 0; n0 < active; n0 += block) {
     int e = 0;
     Kokkos::parallel_reduce("morrison_driver", Kokkos::RangePolicy<ExeSpace, Kokkos::IndexType<int>, Kokkos::LaunchBounds<64>>(0, std::min(block, active - n0)),
-                            KOKKOS_LAMBDA(int ic, int& err) {
-      const int n = list(columns + n0 + ic);
-      c.driver(n % ni + 1, n / ni + 1, ic, err);
-    }, e);
+                            ListedColumn{c, list, columns + n0, ni}, e);
     nerr += e;
   }
   check(nerr);
