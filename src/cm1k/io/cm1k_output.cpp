@@ -133,6 +133,14 @@ void Output::choose_variables() {
       }, s.former, ""});
       continue;
     }
+    if (f == "zinv" || f == "hmix") {
+      const auto h = ColumnHeights::of(m);
+      const bool inversion = f == "zinv";
+      m_vars.push_back({s.name, s.long_name, s.units, Var::D2, [=, this](NcFile& nc, int v) {
+        m_w.put_level(nc, v, 0, KOKKOS_LAMBDA(int i, int j, int) { return inversion ? h.inversion(i, j) : h.mixed_layer(i, j); }, 1);
+      }, "", ""});
+      continue;
+    }
     if (!reg.f2.count(f)) { missing(s.name); continue; }
     const auto a = reg.f2.at(f);
     m_vars.push_back({s.name, s.long_name, s.units, Var::D2, [=, this](NcFile& nc, int v) { m_w.put_level(nc, v, 0, a); }, s.former, s.comment});
@@ -236,7 +244,31 @@ void Output::choose_variables() {
     if (it == reg.f3.end() || it->second.a.ub(2) < nk + 1) missing(f.name);
     else at_w(f.name, f.long_name, f.units, it->second.a, f.former);
   }
-  if (on("output_sfcdiags", 2)) missing("zi");
+  const int tc = m.config().testcase;
+  if (on("output_sfcdiags", 2) && ((tc >= 1 && tc <= 7) || tc == 9 || tc >= 16)) {
+    // in each column near the height of the largest gradient of the mean theta_v
+    const auto qv = species(st.qa, m.config().nqv);
+    const auto zf = g.zf, mf = g.mf;
+    const Real rdz = g.rdz, repsm1 = m.constants().repsm1;
+    m_vars.push_back({"zi", "BL depth: z of max dtheta/dz near height of max mean dthv/dz", "m", Var::D2, [=, this](NcFile& nc, int v) {
+      const double points = double(m_m.config().nx) * m_m.config().ny;
+      const auto thv = level_sums<1>(m_m.decomp(), 1, nk, KOKKOS_LAMBDA(int i, int j, int k, double* t) { t[0] += (th0(k)+tha(i, j, k))*(1.0_r+repsm1*qv(i, j, k)); });
+      const auto mfh = mf.to_host(), zfh = zf.to_host();
+      Real tmax = -1.0e30_r, zbar = 0;
+      for (int k = nk; k >= 2; --k) {
+        const Real dt = Real((thv[size_t(k - 1)].v[0]/points-thv[size_t(k - 2)].v[0]/points)*rdz*mfh(k));
+        if (dt > tmax) { tmax = dt; zbar = zfh(k); }
+      }
+      m_w.put_level(nc, v, 0, KOKKOS_LAMBDA(int i, int j, int) {
+        Real most = -1.0e30_r, z = 0;
+        for (int k = nk; k >= 2; --k) {
+          const Real dt = ((th0(k)+tha(i, j, k))-(th0(k - 1)+tha(i, j, k - 1)))*rdz*mf(k);
+          if (dt >= most && Kokkos::fabs(zf(k)-zbar) <= 0.5_r*zbar) { most = dt; z = zf(k); }
+        }
+        return z;
+      }, 1);
+    }, "", ""});
+  }
   if (on("output_sfclayer")) missing("psiq");
   for (const char* sw : {"output_coldpool", "output_zs", "output_zh", "output_basestate", "output_buoyancy", "output_upert", "output_vpert", "output_vort",
                          "output_pv", "output_uh", "output_pblten", "output_fallvel", "output_radten", "output_thbudget",

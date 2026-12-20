@@ -31,6 +31,39 @@ template <typename F> void fill_levels(const Decomp& d, const FArray3& x, int k1
   Kokkos::parallel_for("output_scalar", box3(1, d.ni, 1, d.nj, k1, k2), KOKKOS_LAMBDA(int i, int j, int k) { x(i, j, k) = f(i, j, k); });
 }
 
+// Cloud water of a parcel that rises from `low` to `high` without mixing and
+// keeps its water: it conserves thl and qt (domaindiag.F, qc_ad). The parcel is
+// the mean air of the levels in that range, or of level 1 if there are none.
+struct Parcel { std::vector<double> qc; double lcl; };
+Parcel adiabatic_parcel(double low, double high, const FArray<1, HostSpace>& zh, const std::vector<double>& thavg, const std::vector<double>& qvavg,
+                        const std::vector<double>& pavg, const Constants& K) {
+  const size_t nk = thavg.size();
+  Real thl = 0, qt = 0;
+  int n = 0;
+  for (size_t k = 0; k < nk; ++k) {
+    const Real z = zh(int(k) + 1);
+    if (z >= Real(low) && z <= Real(high)) { thl = thl+Real(thavg[k]); qt = qt+Real(qvavg[k]); ++n; }
+  }
+  if (n == 0) { thl = Real(thavg[0]); qt = Real(qvavg[0]); n = 1; }
+  thl = thl/Real(n); qt = qt/Real(n);
+  Parcel r{{}, -1.0};
+  for (size_t k = 0; k < nk; ++k) {
+    const Real p = Real(pavg[k]), pi = Kokkos::pow(p*phys::rp00, K.rovcp);
+    auto water = [&](Real t) { return Kokkos::fmax(0.0_r, qt-rslf(p, t, K.eps)); };
+    auto too_warm = [&](Real t) { return (t/pi)*(1.0_r-K.xlv*water(t)/(K.cp*t)) > thl; };
+    Real lo = thl*pi-1.0_r, hi = thl*pi+20.0_r;
+    // CM1 stops at +20 K, which is too little if more than about 8 g/kg condense
+    while (!too_warm(hi) && hi < thl*pi+200.0_r) hi = hi+20.0_r;
+    for (int it = 0; it < 40; ++it) {
+      const Real t = 0.5_r*(lo+hi);
+      (too_warm(t) ? hi : lo) = t;
+    }
+    r.qc.push_back(water(0.5_r*(lo+hi)));
+    if (r.qc.back() > 0 && r.lcl < 0) r.lcl = zh(int(k) + 1);
+  }
+  return r;
+}
+
 } // namespace
 
 SeriesList domain_diagnostics(Model& m) {
@@ -280,6 +313,11 @@ SeriesList domain_diagnostics(Model& m) {
   column("qt", "total water mixing ratio", "kg/kg", S, qtavg);
   column("qcrit", "cloud threshold mixing ratio: min(1e-5, 1% of saturation over liquid)", "kg/kg", S, qcrit);
 
+  const Parcel mixed = adiabatic_parcel(100.0, 300.0, zh, thavg, qvavg, pavg, K), surface_air = adiabatic_parcel(-1.0e30, 50.0, zh, thavg, qvavg, pavg, K);
+  column("qc_ad", "adiabatic qc of a parcel from the 100-300 m mean air (reversible, liquid)", "kg/kg", S, mixed.qc);
+  column("qc_ad_sl", "adiabatic qc of a parcel from the z<=50 m mean air (reversible, liquid)", "kg/kg", S, surface_air.qc);
+  scalar("zlcl_ad", "LCL of the mixed-layer parcel used for qc_ad (first level with qc_ad>0)", "m", mixed.lcl);
+
   // ---- second and third moments at scalar levels, cloud fractions -------
   const auto um = on_device(uavg), vm = on_device(vavg), wm = on_device(wavg), thm = on_device(thavg), qvm = on_device(qvavg), qlm = on_device(qlavg),
              qtm = on_device(qtavg), thvm = on_device(thvavg), thlm = on_device(thlavg), crit = on_device(qcrit);
@@ -372,6 +410,144 @@ SeriesList domain_diagnostics(Model& m) {
       {"wpwptp_zh", "< w-prime w-prime theta-prime >, at scalar levels (w averaged to them)", "K m^2/s^2", WWT},
       {"wptptp_zh", "< w-prime theta-prime theta-prime >, at scalar levels (w averaged to them)", "K^2 m/s", WTT}};
   for (const auto& x : moments) column(x.name, x.long_name, x.units, S, unpack(a, x.n));
+
+  // ---- averages over classes of points ----------------------------------
+  // Cloudy: qc+qi >= qcrit. Precipitating condensate qp: all other condensate.
+  //   _c   cloudy                  _cc  cloudy, thv > mean, w > 0 (cloud core)
+  //   _cu  cloudy, w > 0           _bc  cloudy, thv > mean
+  //   _dd  not cloudy, qp >= 1e-5, w < 0
+  //   _cdn cloudy or qp >= 1e-4, thv < mean
+  // Means are over the points of the class, 0 at levels without any; the mass
+  // fluxes mf and mfm are per total area. Perturbations in the covariances are
+  // from the domain mean, so that (fraction x mean) adds up between classes.
+  {
+    constexpr int nclass = 6;
+    const struct { const char *suffix, *average, *label, *fraction; } classes[nclass] = {
+        {"_c", "in-cloud", "cloud", "cloud area fraction (qc+qi>=qcrit)"},
+        {"_cc", "in-cloud-core", "cloud-core", "cloud-core area fraction (cloudy, thv>thvavg, w>0)"},
+        {"_cu", "in-cloudy-updraft", "cloudy-updraft", "cloudy-updraft area fraction (cloudy, w>0)"},
+        {"_bc", "in-buoyant-cloud", "buoyant-cloud", "buoyant-cloud area fraction (cloudy, thv>thvavg)"},
+        {"_dd", "in-precip-downdraft", "precip-downdraft", "precip-downdraft area fraction (not cloudy, qp>=1e-5, w<0)"},
+        {"_cdn", "in-downdraft-core", "downdraft-core", "downdraft-core area fraction (cloudy or qp>=1e-4, thv<thvavg)"}};
+    const auto cloud = KOKKOS_LAMBDA(int i, int j, int k) { return one_q(i, j, k, nqc)+one_q(i, j, k, nqi); };
+    const auto precip = KOKKOS_LAMBDA(int i, int j, int k) { return Kokkos::fmax(0.0_r, liquid(i, j, k)+frozen(i, j, k)-cloud(i, j, k)); };
+    const auto w_s = KOKKOS_LAMBDA(int i, int j, int k) { return 0.5_r*(wa(i, j, k)+wa(i, j, k + 1)); };
+    const auto member = KOKKOS_LAMBDA(int n, int i, int j, int k) {
+      const bool cloudy = cloud(i, j, k) >= Real(crit(k));
+      const Real w = w_s(i, j, k);
+      if (n == 0) return cloudy;
+      if (n == 2) return cloudy && w > 0.0_r;
+      if (n == 4) return !cloudy && w < 0.0_r && precip(i, j, k) >= 1.0e-5_r;
+      if (n == 5) return (cloudy || precip(i, j, k) >= 1.0e-4_r) && theta_v(i, j, k) < Real(thvm(k));
+      return cloudy && (n == 3 || w > 0.0_r) && theta_v(i, j, k) > Real(thvm(k));
+    };
+    enum { XW = nclass, XU, XV, XQC, NFIRST };
+    auto first = local_level_sums<NFIRST>(d, 1, nk, KOKKOS_LAMBDA(int i, int j, int k, double* t) {
+      for (int n = 0; n < nclass; ++n) t[n] += member(n, i, j, k);
+      t[XW] += w_s(i, j, k); t[XU] += 0.5_r*(ua(i, j, k)+ua(i + 1, j, k)); t[XV] += 0.5_r*(va(i, j, k)+va(i, j + 1, k)); t[XQC] += one_q(i, j, k, nqc);
+    });
+    const auto here = first;
+    sum_over_ranks(d, first);
+    const auto wsm = on_device(unpack(first, XW)), usm = on_device(unpack(first, XU)), vsm = on_device(unpack(first, XV)), qcm = on_device(unpack(first, XQC)),
+               ad = on_device(mixed.qc), ad_sl = on_device(surface_air.qc);
+    enum { CU, CV, CW, CTH, CTHV, CTHL, CQV, CQL, CQI, CQT, CB, CMF, CMFM, CWW, CWTHL, CWQT, CWQC, CWTHV, CWU, CWV, CQP, CAF, CAFU, CAFSL, CAFUSL, CMSE, CMSEF, NC };
+    const struct { const char *name, *long_name, *units; int n; } vars[] = {
+        {"u", "u component of velocity (grid-relative)", "m/s", CU}, {"v", "v component of velocity (grid-relative)", "m/s", CV},
+        {"w", "vertical velocity at scalar levels", "m/s", CW}, {"th", "potential temperature", "K", CTH},
+        {"thv", "virtual pot. temp. incl. condensate loading", "K", CTHV}, {"thl", "liquid-water pot. temperature (simple def.)", "K", CTHL},
+        {"qv", "water vapor mixing ratio", "kg/kg", CQV}, {"ql", "liquid water mixing ratio (qc+qr)", "kg/kg", CQL},
+        {"qice", "ice mixing ratio (all ice species)", "kg/kg", CQI}, {"qt", "total water mixing ratio", "kg/kg", CQT},
+        {"buoy", "buoyancy, g*(thv-thvavg)/thvavg", "m/s^2", CB}, {"mf", " dry-air mass flux, per unit total area", "kg/m^2/s", CMF},
+        {"mfm", " moist-air mass flux, per unit total area", "kg/m^2/s", CMFM}, {"ww", "w-variance wrt domain avg", "m^2/s^2", CWW},
+        {"wthl", "w-thl covariance wrt domain avg", "K m/s", CWTHL}, {"wqt", "w-qt covariance wrt domain avg", "kg/kg m/s", CWQT},
+        {"wqc", "w-qc (cloud water) covariance wrt domain avg", "kg/kg m/s", CWQC}, {"wthv", "w-thv covariance wrt domain avg", "K m/s", CWTHV},
+        {"wu", "w-u covariance wrt domain avg", "m^2/s^2", CWU}, {"wv", "w-v covariance wrt domain avg", "m^2/s^2", CWV},
+        {"qp", "precip condensate (total condensate - qc - qi)", "kg/kg", CQP},
+        {"af", "adiabatic fraction qc/qc_ad, 0 if qc_ad<1e-6", "nondimensional", CAF}, {"afund", "fraction of the class with qc/qc_ad >= 0.9", "nondimensional", CAFU},
+        {"afsl", "adiabatic fraction qc/qc_ad_sl, 0 if qc_ad_sl<1e-6", "nondimensional", CAFSL},
+        {"afundsl", "fraction of the class with qc/qc_ad_sl >= 0.9", "nondimensional", CAFUSL},
+        {"mse", "moist static energy /cp, (cp T + g z + Lv qv)/cp", "K", CMSE}, {"msef", "frozen MSE /cp, (cp T + g z + Lv qv - Lf qice)/cp", "K", CMSEF}};
+    // all classes in one sum over the ranks; a level without points on this rank costs nothing
+    std::vector<SumsOf<NC>> sums(size_t(nclass * nk));
+    for (int n = 0; n < nclass; ++n) {
+      for (int k = 1; k <= nk; ++k) {
+        if (here[size_t(k - 1)].v[n] == 0) continue;
+        Kokkos::parallel_reduce("class_means", box2(1, d.ni, 1, d.nj), KOKKOS_LAMBDA(int i, int j, SumsOf<NC>& r) {
+          if (!member(n, i, j, k)) return;
+          double* t = r.v;
+          const Real th = theta(i, j, k), tv = theta_v(i, j, k), tl = theta_l(i, j, k), q = qv(i, j, k), ql = liquid(i, j, k), qi = frozen(i, j, k), qt = q+ql+qi;
+          const Real w = w_s(i, j, k), wp = w-Real(wsm(k)), tvm = Real(thvm(k)), qc = one_q(i, j, k, nqc);
+          const Real u = 0.5_r*(ua(i, j, k)+ua(i + 1, j, k)), v = 0.5_r*(va(i, j, k)+va(i, j + 1, k));
+          t[CU] += u; t[CV] += v; t[CW] += w; t[CTH] += th; t[CTHV] += tv; t[CTHL] += tl; t[CQV] += q; t[CQL] += ql; t[CQI] += qi; t[CQT] += qt;
+          t[CB] += K.g*(tv-tvm)/tvm; t[CMF] += rho(i, j, k)*w; t[CMFM] += rho(i, j, k)*(1.0_r+q+ql+qi)*w;
+          t[CWW] += wp*wp; t[CWTHL] += wp*(tl-Real(thlm(k))); t[CWQT] += wp*(qt-Real(qtm(k))); t[CWQC] += wp*(qc-Real(qcm(k)));
+          t[CWTHV] += wp*(tv-tvm); t[CWU] += wp*(u-Real(usm(k))); t[CWV] += wp*(v-Real(vsm(k))); t[CQP] += precip(i, j, k);
+          const Real qa1 = Real(ad(k)), qa2 = Real(ad_sl(k));
+          if (qa1 >= 1.0e-6_r) { t[CAF] += qc/qa1; t[CAFU] += qc >= 0.9_r*qa1; }
+          if (qa2 >= 1.0e-6_r) { t[CAFSL] += qc/qa2; t[CAFUSL] += qc >= 0.9_r*qa2; }
+          const Real temp = th*(pi0(k)+ppi(i, j, k)), e = K.g*zhd(k)+K.xlv*q;
+          t[CMSE] += temp+e/K.cp; t[CMSEF] += temp+(e-(K.xls-K.xlv)*qi)/K.cp;
+        }, Kokkos::Sum<SumsOf<NC>>(sums[size_t(n * nk + k - 1)]));
+      }
+    }
+    sum_over_ranks(d, sums);
+    for (int n = 0; n < nclass; ++n) {
+      const auto& x = classes[n];
+      column(std::string("frac") + x.suffix, x.fraction, "nondimensional", S, unpack(first, n));
+      for (const auto& y : vars) {
+        if ((!ice && (y.n == CQI || y.n == CMSEF)) || (nqc == 0 && (y.n == CWQC || (y.n >= CAF && y.n <= CAFUSL)))) continue;
+        const bool flux = y.n == CMF || y.n == CMFM;
+        std::vector<double> v;
+        for (int k = 0; k < nk; ++k) v.push_back(sums[size_t(n * nk + k)].v[y.n] / (flux ? points : std::max(1.0, first[size_t(k)].v[n])));
+        column(std::string(y.name) + x.suffix, flux ? std::string(x.label) + y.long_name : std::string(y.long_name) + " (" + x.average + " average)", y.units, S, v);
+      }
+    }
+  }
+
+  // ---- boundary-layer depth: heights of the largest gradients -----------
+  {
+    const auto h = ColumnHeights::of(m);
+    const auto r = domain_sums<4>(d, 1, 1, KOKKOS_LAMBDA(int i, int j, int, double* t) {
+      const Real z = h.inversion(i, j), x = h.mixed_layer(i, j);
+      if (z >= 0.0_r) { t[0] += z; t[1] += 1; }
+      if (x >= 0.0_r) { t[2] += x; t[3] += 1; }
+    });
+    scalar("zinv", "inversion height: z of max d(theta)/dz below the sponge (-1: at its top)", "m", r.v[1] > 0 ? r.v[0] / r.v[1] : -1.0);
+    scalar("hmix", "mixed-layer height (mean over columns with one; -1: none)", "m", r.v[3] > 0 ? r.v[2] / r.v[3] : -1.0);
+    const int tc = c.testcase;
+    const bool zitb = (tc >= 1 && tc <= 7) || tc == 9 || tc == 10 || tc == 15 || tc >= 16;
+    if (zitb || tc == 11 || tc == 14) {
+      const auto zf = g.zf;
+      const FArray2 zi("output_zi", {1, 1}, {d.ni, d.nj});
+      const auto t = domain_sums<2>(d, 1, 1, KOKKOS_LAMBDA(int i, int j, int, double* y) {
+        Real tmax = 0, qmax = 0, z = 0, zq = 0;   // above 200 m
+        for (int k = nk; k >= 2 && zhd(k) >= 200.0_r; --k) {
+          const Real dt = (tha(i, j, k)-tha(i, j, k - 1))*rdz*mf(k), dq = (qv(i, j, k)-qv(i, j, k - 1))*rdz*mf(k);
+          if (dt >= tmax) { tmax = dt; z = zf(k); }
+          if (Kokkos::fabs(dq) >= Kokkos::fabs(qmax)) { qmax = dq; zq = zf(k); }
+        }
+        zi(i, j) = z;
+        y[0] += z; y[1] += zq;
+      });
+      const double mean = t.v[0] / points;
+      const Extremes e = extremes_of(d, 1, 1, KOKKOS_LAMBDA(int i, int j, int) { return zi(i, j); });
+      const auto var = domain_sums<1>(d, 1, 1, KOKKOS_LAMBDA(int i, int j, int, double* y) { y[0] += (zi(i, j)-mean)*(zi(i, j)-mean); });
+      scalar("zi", "BL depth: domain mean of column z(max dtheta/dz), z>=200 m (moist: theta-theta0)", "m", mean);
+      scalar("zimin", "minimum value of zi", "m", e.min);
+      scalar("zimax", "maximum value of zi", "m", e.max);
+      scalar("zivar", "variance of zi", "m^2", var.v[0] / points);
+      scalar("ziq", "BL depth: domain mean of column z(max |dqv/dz|), z>=200 m", "m", t.v[1] / points);
+    }
+    if (zitb) {
+      const auto mfh = g.mf.to_host(), zfh = g.zf.to_host();
+      Real tmax = -1.0e30_r, z = 0;
+      for (int k = nk; k >= 2; --k) {
+        const Real dt = (Real(thvavg[size_t(k - 1)])-Real(thvavg[size_t(k - 2)]))*rdz*mfh(k);
+        if (dt >= tmax) { tmax = dt; z = zfh(k); }
+      }
+      scalar("zitb", "BL depth: max-gradient method on mean theta_rho (thv incl. condensate)", "m", z);
+    }
+  }
 
   // ---- moments at w levels ----------------------------------------------
   enum { XUU, XVV, XWW, XUV, XUW, XVW, XWWW, XWUU, XWVV, XTT, NW };
