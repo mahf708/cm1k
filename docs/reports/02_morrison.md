@@ -22,13 +22,19 @@ Two kinds of test, both one call from the Fortran's own input:
 | RICO, steps 2881, 2890, 2930, 2980 (4 h) | 128 x 128 x 100 | clouds and rain from the full Fortran run |
 | BOMEX, steps 1201, 1210, 1300 | 64 x 64 x 75 | clouds, little rain, from the full Fortran run |
 | Supercell, steps 225, 300, 600, 900 (up to 1.5 h) | 120 x 120 x 40 | deep storm with ice, snow, graupel and heavy rain, from the full Fortran run |
+| Supercell with hail, same steps | 120 x 120 x 40 | the same storm run with `ihail = 1` |
+| RICO with `irain = 1`, steps 2881, 2890, 2980 | 128 x 128 x 100 | clouds and Seifert-Beheng rain, from the full Fortran run |
+| SS11 on a small grid, steps 1200, 4800 | 64 x 64 x 160 | stratocumulus with almost no rain, `irain = 1`, moving domain |
 | 8 synthetic cases | 48 x 32 x 64 each | random columns with cloud, rain, ice, snow, graupel or hail, also negative and tiny values; time steps 1 to 60 s |
 
 Ice is tested in two ways. The supercell is a real storm from the full Fortran
 run, with up to 2.4 g/kg of cloud ice, 1.0 g/kg of snow and 11.7 g/kg of graupel,
 part of it melting. It covers graupel with Khairoutdinov-Kogan rain
-(`ihail = 0`, `irain = 0`). Hail, Seifert-Beheng rain and `eqtset = 1` are tested
-on ice only with the synthetic columns, whose inputs come from
+(`ihail = 0`, `irain = 0`). The hail storm has up to 13.7 g/kg of hail, also partly
+melting, and rain rates up to 127 mm/h. Seifert-Beheng rain is tested on two real
+warm cases: RICO, with up to 0.46 g/kg of rain, and SS11, with only 1e-4 g/kg.
+Seifert-Beheng rain together with ice, and `eqtset = 1`, are tested
+only with the synthetic columns, whose inputs come from
 `tests/microphysics/tools/make_morrison_inputs.py` and whose answers come from the
 original Fortran routine (`oracle/replay/replay_morrison.F`).
 
@@ -39,13 +45,18 @@ original Fortran routine (`oracle/replay/replay_morrison.F`).
 | Scheme alone, 8 ice cases | identical | identical | identical | round-off |
 | Scheme alone, RICO, 4 steps | identical | identical | identical | round-off |
 | Scheme alone, supercell, 4 steps | identical | identical | identical | round-off |
+| Scheme alone, supercell with hail, 4 steps | identical | identical | identical | round-off |
+| Scheme alone, RICO with `irain = 1`, 3 steps | identical | identical | identical | round-off |
+| Scheme alone, SS11, 2 steps | identical | identical | identical | round-off |
+| Whole step, supercell with hail, 4 steps | 56 of 56 fields identical | 56 of 56 | 56 of 56 | round-off |
+| Whole step, RICO with `irain = 1`, 3 steps | 42 of 42 fields identical | 42 of 42 | 42 of 42 | round-off |
 | Whole step, supercell, 4 steps | 56 of 56 fields identical | 56 of 56 | 56 of 56 | round-off |
 | Whole step, BOMEX, 3 steps | 42 of 42 fields identical | 42 of 42 | 42 of 42 | round-off |
 | Whole step, RICO, 3 steps | 42 of 42 fields identical (64 ranks) | 42 of 42 (16 ranks) | not run (no one-rank dump) | not run |
 
 "Identical" means the same bits at every owned point. Round-off on
 the GPU in double: the root-mean-square error of every prognostic field is
-below 1e-12 of the rms change that the scheme makes (below 1e-13 on RICO), and
+at most 1.1e-12 of the rms change that the scheme makes (below 1e-13 on RICO with `irain = 0`), and
 the largest difference in the whole step is 1e-12 of the field's maximum. The
 cause is that the GPU's own `exp`, `log` and `pow` round differently. In single precision the
 port carries glibc's algorithms (`cm1k_libm.hpp`). Compared with glibc 2.38 over
@@ -54,10 +65,17 @@ all 2^32 floats, `exp` differs for 2 values and `log` for none; `pow` differs fo
 
 In the supercell the dynamics stages and the end of the step were compared as
 well: 220 of 220 comparisons are identical in single and double precision on CPU
-and in single precision on the A100.
+and in single precision on the A100. The same holds for the supercell with hail
+(348 of 348) and RICO with `irain = 1` (319 of 319); the validator compares more
+fields since the turbulence was added.
 
-**Verdict: pass** for warm clouds and for ice with graupel. Hail and
-Seifert-Beheng rain with ice: pass on synthetic columns only.
+The whole step of SS11 was not run: the validator does not support
+`testcase = 16`. SS11 has two rain totals because its domain moves. Only the first
+is compared; the second is not ported.
+
+**Verdict: pass** for warm clouds with both rain options, and for ice with
+graupel or hail and Khairoutdinov-Kogan rain. Seifert-Beheng rain together with
+ice: pass on synthetic columns only.
 
 There is no figure: the single-precision differences are zero everywhere.
 
@@ -68,6 +86,10 @@ Speed of `MP_GRAUPEL` on one A100 (measured, pool node, best of 5):
 | raining RICO, 512 x 512 x 100 | single | 354 |
 | supercell, 480 x 480 x 40 | single | 248 |
 | same | double | 219 |
+| supercell with hail, 480 x 480 x 40 | single | 215 |
+| same | double | 192 |
+| RICO with `irain = 1`, 512 x 512 x 100 | single | 335 |
+| same | double | 213 |
 | ice everywhere (hail_sb), 480 x 320 x 64 | single | 174 |
 | same | double | 123 |
 
@@ -108,7 +130,9 @@ RICO, SS11 and LBA set-ups. Restarting the rain total waits for restart I/O.
 
 ## Open problems and follow-ups
 
-- A reference run with ice for `irain = 1`, which the SS11 and LBA set-ups use.
+- A reference run with both ice and `irain = 1`, which the LBA set-up uses.
+- The second rain total of a moving grid, which SS11 and MAGPIE need for output.
+  The Fortran moves it in `movesfc`.
 - Less work space and skipping clear columns, for tall domains.
 
 ## Where the files are
@@ -118,4 +142,6 @@ RICO, SS11 and LBA set-ups. Restarting the rain total waits for restart I/O.
 reviews `t/codex.out`, `t/agy3.out`. Fortran dumps: `W/runs/routine`. CPU task
 `80-micro-validate-b.sh` (job 63493515); GPU pool tasks `75-cm1k-morrison-a` to
 `-e`. Supercell: dumps in `W/runs/cloudy_ref/supercell_{sp,dp}`, logs `log3_*`, GPU
-pool task `75-cm1k-morrison-ice`.
+pool task `75-cm1k-morrison-ice`. Hail, RICO with `irain = 1` and SS11: dumps in
+`W/runs/cloudy_ref/{supercell_hail,rico_irain1,ss11}_{sp,dp}`, logs `log4_*`, CPU
+pool task `80-micro-hail-sb`, GPU pool task `75-cm1k-morrison-hail-sb`.

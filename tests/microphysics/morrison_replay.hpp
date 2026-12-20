@@ -64,7 +64,7 @@ struct MorrisonCase {
     q = FArray4("q3d", {t.lb(0), t.lb(1), t.lb(2), 1}, {t.ub(0), t.ub(1), t.ub(2), 10});
     for (int n = 0; n < 10; ++n)
       Kokkos::deep_copy(Kokkos::subview(q.view(), Kokkos::ALL, Kokkos::ALL, Kokkos::ALL, n), device(in.read<3>(qn[n])).view());
-    out.rain = device(in.read<2>("rainnc"));
+    out.rain = device(in.read<2>("rainnc", true));     // the second total of a moving grid is not ported
     out.prate = device(in.read<2>("prate"));
     auto alloc = [&](const char* name) {
       return FArray3(name, {t.lb(0), t.lb(1), t.lb(2)}, {t.ub(0), t.ub(1), t.ub(2)});
@@ -113,7 +113,7 @@ struct MorrisonCase {
       add(qn[n], nk, [&](int i, int j, int k) { return qh(i, j, k, n + 1); }, ref.read<3>(qn[n]), in.read<3>(qn[n]));
     const std::pair<FArray2, const char*> surface[] = {{out.rain, "rainnc"}, {out.prate, "prate"}};
     for (const auto& [a, name] : surface) {
-      const FArray<2, HostSpace> h = a.to_host(), r = ref.read<2>(name), r0 = in.read<2>(name);
+      const FArray<2, HostSpace> h = a.to_host(), r = ref.read<2>(name, true), r0 = in.read<2>(name, true);
       add(name, 1, [&](int i, int j, int) { return h(i, j); }, [&](int i, int j, int) { return r(i, j); },
           [&](int i, int j, int) { return r0(i, j); });
     }

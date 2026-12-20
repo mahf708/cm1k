@@ -63,7 +63,7 @@ Checked: the dump code leaves the model's results bit-identical; the original ro
 outputs bit for bit (BOMEX and RICO, SP and DP); `cm1k_validate` at the version of PR 4 gives 123 of 123 comparisons identical on each of
 the four cloudy cases, and all comparisons (205 or 123) identical on the six `rico_sfc3` cases
 and on the `rico_mv*`, `rico_radday`, `rico_raddusk` and `rico_irain1` cases. On `rico_radset_dp` 3 of 164 differ in the last bit (relative 1e-16).
-It cannot run `ss11` (`testcase=16`) or the supercells.
+It runs the supercells (graupel and hail) too, but not `ss11` (`testcase=16`).
 
 ## Fortran oracle build (summary)
 
