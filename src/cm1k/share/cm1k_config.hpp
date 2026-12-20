@@ -15,6 +15,9 @@ namespace cm1k {
 struct Config {
   int nx = 0, ny = 0, nz = 0;
   Real dx = 0, dy = 0, dz = 0, dtl = 0;
+  // driver/cm1k_time_control.hpp. Intervals in s; 0: never. diagfrq is 0 without dodomaindiag.
+  int adapt_dt = 0;
+  Real tapfrq = 0, rstfrq = 0, statfrq = 0, diagfrq = 0, viscosity = 0, pr_num = 1;
   int cm1setup = 1, testcase = 0, sgsmodel = 1, ptype = 0, radopt = 0;
   int imove = 0;            // 1: the grid moves with (umove, vmove)
   int apmasscon = 1, irdamp = 0, icor = 0, lspgrad = 0, bbc = 1, tbc = 1;

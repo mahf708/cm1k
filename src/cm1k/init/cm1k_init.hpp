@@ -12,6 +12,7 @@ namespace cm1k {
 // from_namelist throws on values that are not ported.
 struct InitConfig {
   int isnd = 0, iwnd = 0, iinit = 0, irandp = 0, iorigin = 2, stretch_z = 0;
+  int member = 0;             // not in the namelist: ensemble member, changes the random numbers (cm1k_random.hpp)
   Real ztop = 0, str_bot = 0, str_top = 0, dz_bot = 0, dz_top = 0;
   std::vector<Real> levels;   // stretch_z = 3 or 4: contents of input_grid_z
   static InitConfig from_namelist(const Namelist& nl, const Config& c);
