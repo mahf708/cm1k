@@ -292,6 +292,43 @@ void Output::choose_variables() {
       else missing(vt);
     }
   }
+  // cm1k's own, not in CM1: maps for pictures and animations, far smaller than the 3-d fields
+  if (on("output_maps")) {
+    auto map = [&](const std::string& name, const std::string& longname, const char* units, auto f) {
+      m_vars.push_back({name, longname, units, Var::D2, [=, this](NcFile& nc, int v) { m_w.put_level(nc, v, 0, f, 1); }, "", ""});
+    };
+    const auto zh = g.zh, zf = g.zf;
+    const int nqv = m.config().nqv;
+    map("th1", "potential temperature at the lowest scalar level", "K", KOKKOS_LAMBDA(int i, int j, int) { return th0(1)+tha(i, j, 1); });
+    if (moist) {
+      const auto qv = species(st.qa, nqv);
+      map("qv1", "water vapor mixing ratio at the lowest scalar level", "kg/kg", KOKKOS_LAMBDA(int i, int j, int) { return qv(i, j, 1); });
+      int nqc = 0;
+      for (int n = 1; n <= m.config().numq; ++n) if (m.config().qname[size_t(n - 1)] == "qc") nqc = n;
+      if (nqc > 0) {
+        const auto qc = species(st.qa, nqc);
+        map("ctop", "top of the highest layer with qc >= 1e-5 kg/kg (0: no cloud)", "m", KOKKOS_LAMBDA(int i, int j, int) {
+          for (int k = nk; k >= 1; --k) if (qc(i, j, k) >= 1.0e-5_r) return zf(k + 1)-zf(1);
+          return 0.0_r;
+        });
+        map("cbase", "bottom of the lowest layer with qc >= 1e-5 kg/kg (0: no cloud)", "m", KOKKOS_LAMBDA(int i, int j, int) {
+          for (int k = 1; k <= nk; ++k) if (qc(i, j, k) >= 1.0e-5_r) return zf(k)-zf(1);
+          return 0.0_r;
+        });
+      } else { missing("ctop"); missing("cbase"); }
+    }
+    const auto zfh = g.zf.to_host();
+    for (int n = 1; n <= 3; ++n) {
+      const std::string key = "map_z" + std::to_string(n);
+      const Real z = m_nl.getr(key, 0.0_r);
+      if (!(z > 0)) continue;
+      int kw = 1;
+      for (int k = 2; k <= nk + 1; ++k) if (std::fabs(zfh(k)-zfh(1)-z) < std::fabs(zfh(kw)-zfh(1)-z)) kw = k;
+      char where[64];
+      std::snprintf(where, sizeof where, "vertical velocity at z = %g m", double(zfh(kw)-zfh(1)));
+      map("w_" + key.substr(4), where, "m/s", KOKKOS_LAMBDA(int i, int j, int) { return wa(i, j, kw); });
+    }
+  }
   if (radiation && on("output_radten")) {
     scalar("swten", "temperature tendency, shortwave radiation", "K/s", reg.f3.at("swten").a);
     scalar("lwten", "temperature tendency, longwave radiation", "K/s", reg.f3.at("lwten").a);

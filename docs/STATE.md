@@ -144,6 +144,10 @@ Give them with `cm1k_run --set name=1` or in the namelist group `&cm1k`, on whic
 | `fix_calm_znt` | with `set_ust = 1`, the roughness is at most the height of the lowest level (report 04) |
 | `budgets` | budgets of theta, vapour, wind, water and energy in the output ([report 06](reports/06_io.md)). Changes no results |
 
+`output_maps = 1` adds maps to the snapshots, for pictures and animations: cloud top and base (`ctop`, `cbase`: qc >= 1e-5 kg/kg, 0 without cloud), `th1` and `qv1`
+at the lowest level, and the vertical velocity `w_z1` to `w_z3` at the w levels nearest to `map_z1` to `map_z3` (m; 0: none). With the 3-d switches off, a
+snapshot of 2048 x 2048 columns is about 0.3 GB.
+
 ## Adding a component
 
 1. Derive from `Process`. `role()` is `"microphysics"`, `"sgs"`, `"surface"` or

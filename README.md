@@ -12,7 +12,7 @@ from a CM1 namelist, on CPUs, NVIDIA GPUs and AMD GPUs.
 | | State | Evidence |
 |---|---|---|
 | Dynamics, Morrison microphysics, TKE turbulence, surface layer over water, RRTMG radiation, moving grid, adaptive time step | ported | reports [01](docs/reports/01_dynamics_core.md), [02](docs/reports/02_morrison.md), [04](docs/reports/04_turbulence_surface.md), [07](docs/reports/07_rrtmg.md) |
-| Agreement with the Fortran | single precision: the same bits in every model state compared, on CPUs and both kinds of GPU. Double precision: the same on CPUs and NVIDIA GPUs, if the Fortran sums the dry mass in an order-independent way; not retested on AMD | report [12](docs/reports/12_audit.md) |
+| Agreement with the Fortran | single precision: the same bits in every model state compared, on CPUs and both kinds of GPU. Double precision: the same on CPUs and both kinds of GPU, if the Fortran sums the dry mass in an order-independent way | report [12](docs/reports/12_audit.md) |
 | Full BOMEX (6 h) and RICO (24 h) | pass, against 48 and 16 Fortran runs | report [08](docs/reports/08_bomex_rico.md) |
 | CM1's netCDF output; restart on any number of ranks with the same bits | done; some output variables are missing | reports [06](docs/reports/06_io.md), [05](docs/reports/05_restart.md) |
 | 200 km x 200 km grids at 40 m and 20 m | run at full size on up to 4096 Frontier GPUs (512 nodes), with RICO-like forcing | report [10](docs/reports/10_scaling.md) |
