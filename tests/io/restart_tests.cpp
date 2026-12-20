@@ -114,11 +114,12 @@ void barrier() { MPI_Barrier(MPI_COMM_WORLD); }
 } // namespace
 
 TEST_CASE("Restart continues with the same bits on any decomposition", "[restart]") {
-  const int option = GENERATE(0, 1, 2);          // dynamics; with turbulence and either surface scheme
+  const int option = GENERATE(0, 1, 2, 3);       // dynamics; with turbulence and either surface scheme; moving grid
   CAPTURE(option);
   Namelist nl = bomex(18, 16, 60);
   if (option == 1) add_turbulence(nl, "1", "1");
-  if (option == 2) add_turbulence(nl, "3", "2");
+  if (option >= 2) add_turbulence(nl, "3", "2");
+  if (option == 3) for (const char* kv : {"imove", "umove", "vmove"}) nl.set(kv, std::string(kv) == "imove" ? "1" : "-9.9");
   const Config c = Config::from_namelist(nl);
   const InitConfig ic = InitConfig::from_namelist(nl, c);
   const Decomp d = testing::decomp(c.nx, c.ny), s = Decomp::serial(c.nx, c.ny);
