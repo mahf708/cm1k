@@ -13,6 +13,7 @@ using flux::Pencil;
 using flux::After;
 using flux::Before;
 using flux::max2;
+using flux::min2;
 using flux::hface;
 using flux::vface;
 
@@ -205,18 +206,15 @@ void species_kernel(const Bounds& b, const ScalarTransport& a, Real dt, const Sp
 template <bool W>
 void limiter_kernels(const Bounds& b, const ScalarTransport& a, Real dt, const Species& q) {
   const int ni = b.ni, nj = b.nj, nk = b.nk, sj = q.mx.stride_j(), sk = q.mx.stride_k();
-  int count = 0;
-  Kokkos::parallel_scan("limiter_list", Kokkos::RangePolicy<ExeSpace, Kokkos::IndexType<int>>(0, ni*nj*nk),
-                        KOKKOS_LAMBDA(int n, int& sum, bool final) {
-    const int i = n%ni+1, j = n/ni%nj+1, k = n/(ni*nj)+1;
+  const Kokkos::View<int, Device> found("limiter_count");
+  Kokkos::parallel_for("limiter_list", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
     const Real *const mx = q.mx.at(i, j, k), *const my = q.my.at(i, j, k), *const mz = q.mz.at(i, j, k);
-    const bool near = mx[-1] < 0.0_r || mx[0] < 0.0_r || mx[1] < 0.0_r || my[-sj] < 0.0_r || my[0] < 0.0_r || my[sj] < 0.0_r
-                      || (k > 1 && mz[-sk] < 0.0_r) || mz[0] < 0.0_r || (k < nk && mz[sk] < 0.0_r);
-    if (near) {
-      if (final) q.list(sum) = n;
-      ++sum;
-    }
-  }, count);
+    const Real low = min2(min2(min2(min2(mx[-1], mx[0]), mx[1]), min2(min2(my[-sj], my[0]), my[sj])),
+                          min2(mz[0], min2(k > 1 ? mz[-sk] : 0.0_r, k < nk ? mz[sk] : 0.0_r)));
+    if (low < 0.0_r) q.list(Kokkos::atomic_fetch_add(&found(), 1)) = i-1+ni*(j-1+nj*(k-1));   // in any order
+  });
+  int count = 0;
+  Kokkos::deep_copy(count, found);
   if (count == 0) return;
   const Real rdt = 1.0_r/dt;
   Kokkos::parallel_for("limiter", Kokkos::RangePolicy<ExeSpace, Kokkos::IndexType<int>>(0, count), KOKKOS_LAMBDA(int l) {

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -121,6 +122,15 @@ private:
 
   view_type m_view;
   Kokkos::Array<int, Rank> m_lb{}, m_ub{};
+};
+
+// The values of a 3-d array above one point (i, j), as a function of k.
+struct ColumnOf {
+  Real* p;        // at k = 0, which may lie outside the array
+  int stride;
+  KOKKOS_FORCEINLINE_FUNCTION ColumnOf(const FArray<3>& a, int i, int j)
+    : p(a.at(i, j, a.lb(2)) - std::ptrdiff_t(a.lb(2))*a.stride_k()), stride(a.stride_k()) {}
+  KOKKOS_FORCEINLINE_FUNCTION Real& operator()(int k) const { return p[k*stride]; }
 };
 
 using FArray1 = FArray<1>;

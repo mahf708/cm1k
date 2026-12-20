@@ -99,20 +99,22 @@ void Sound::run(const Args& a, const State& s, const MassFlux& avg) {
   //  Vertically implicit solver: the matrix does not change during the stage,
   //  so it is factored once. Sub-diagonal aa, super-diagonal cc, diagonal bb.
   Kokkos::parallel_for("sound_matrix", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) {
+    const ColumnOf thv_(thv, i, j), piadv_(piadv, i, j), ppterm_(ppterm, i, j), mm_(mm, i, j), gam_(gam, i, j),
+                   piv_(piv, i, j);
     Real g = 0.0_r;
-    auto below = weights(1, 0.0_r, piadv(i, j, 1), piadv(i, j, 2), ppterm(i, j, 1));
+    auto below = weights(1, 0.0_r, piadv_(1), piadv_(2), ppterm_(1));
     for (int k = 2; k <= nk; ++k) {
-      const auto here = weights(k, piadv(i, j, k - 1), piadv(i, j, k), k < nk ? piadv(i, j, k + 1) : 0.0_r, ppterm(i, j, k));
+      const auto here = weights(k, piadv_(k - 1), piadv_(k), k < nk ? piadv_(k + 1) : 0.0_r, ppterm_(k));
       const Real tem1 = dts * rdz * cp * mf(k);
-      const Real m = tem1 * (c2(k) * thv(i, j, k) + c1(k) * thv(i, j, k - 1));
+      const Real m = tem1 * (c2(k) * thv_(k) + c1(k) * thv_(k - 1));
       const Real aa = -asq * (+m * below.lower);
       const Real cc = -asq * (-m * here.upper);
       const Real bb = 1.0_r - asq * (+m * (-here.lower + below.upper));
       const Real r1 = (k == 2) ? 1.0_r / bb : 1.0_r / (aa * g + bb);
       g = -cc * r1;
-      mm(i, j, k) = m;
-      gam(i, j, k) = g;
-      piv(i, j, k) = r1;
+      mm_(k) = m;
+      gam_(k) = g;
+      piv_(k) = r1;
       below = here;
     }
   });
@@ -155,32 +157,36 @@ void Sound::run(const Args& a, const State& s, const MassFlux& avg) {
     //  upwards: the explicit part of the pressure equation and the forward
     //  elimination, which leaves its result in w3d
     Kokkos::parallel_for("sound_up", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) {
-      Real del = 0.0_r, pim = 0.0_r, pic = piadv(i, j, 1), wc = w(i, j, 1), lower = 0.0_r, ppb = 0.0_r, sumb = 0.0_r;
+      const ColumnOf piadv_(piadv, i, j), w_(w, i, j), w3d_(w3d, i, j), ppterm_(ppterm, i, j), u3d_(u3d, i, j),
+                     v3d_(v3d, i, j), ppten_(ppten, i, j), fpk_(fpk, i, j), pp_(pp, i, j), mm_(mm, i, j), wten_(wten, i, j),
+                     piv_(piv, i, j), ue_(u3d, i + 1, j), vn_(v3d, i, j + 1), pw_(piadv, i - 1, j), pe_(piadv, i + 1, j),
+                     ps_(piadv, i, j - 1), pn_(piadv, i, j + 1);
+      Real del = 0.0_r, pim = 0.0_r, pic = piadv_(1), wc = w_(1), lower = 0.0_r, ppb = 0.0_r, sumb = 0.0_r;
       for (int k = 1; k <= nk; ++k) {
-        const Real pip = k < nk ? piadv(i, j, k + 1) : 0.0_r, wp = k < nk ? w(i, j, k + 1) : w3d(i, j, nk + 1);
-        const Real pt = ppterm(i, j, k);
+        const Real pip = k < nk ? piadv_(k + 1) : 0.0_r, wp = k < nk ? w_(k + 1) : w3d_(nk + 1);
+        const Real pt = ppterm_(k);
         const auto q = weights(k, pim, pic, pip, pt);
-        const Real uw = u3d(i, j, k), ue = u3d(i + 1, j, k), vs = v3d(i, j, k), vn = v3d(i, j + 1, k);
+        const Real uw = u3d_(k), ue = ue_(k), vs = v3d_(k), vn = vn_(k);
         Real div = (ue - uw) * rdx
                  + (vn - vs) * rdy;
         if (Kokkos::fabs(div) < smeps) div = 0.0_r;
-        const Real f = dts * (ppten(i, j, k) - pt * div)
-                     + (-(uw * (pic - piadv(i - 1, j, k))
-                          + ue * (piadv(i + 1, j, k) - pic)) * temx
-                        - (vs * (pic - piadv(i, j - 1, k))
-                          + vn * (piadv(i, j + 1, k) - pic)) * temy)
+        const Real f = dts * (ppten_(k) - pt * div)
+                     + (-(uw * (pic - pw_(k))
+                          + ue * (pe_(k) - pic)) * temx
+                        - (vs * (pic - ps_(k))
+                          + vn * (pn_(k) - pic)) * temy)
                      + beta * (wc * q.lower
                              + wp * q.upper);
-        fpk(i, j, k) = f;
-        const Real ppc = pp(i, j, k), sum = ppc + f;
+        fpk_(k) = f;
+        const Real ppc = pp_(k), sum = ppc + f;
         if (k >= 2) {
-          const Real m = mm(i, j, k);
-          const Real fwk = dts * wten(i, j, k) + beta * (-m * (ppc - ppb));
+          const Real m = mm_(k);
+          const Real fwk = dts * wten_(k) + beta * (-m * (ppc - ppb));
           const Real dd = wc + fwk + alph * (
                           -m * (sum - sumb));
           const Real aa = -asq * (+m * lower);
-          del = (k == 2) ? dd * piv(i, j, k) : (dd - aa * del) * piv(i, j, k);
-          w3d(i, j, k) = del;
+          del = (k == 2) ? dd * piv_(k) : (dd - aa * del) * piv_(k);
+          w3d_(k) = del;
         }
         pim = pic; pic = pip; wc = wp; lower = q.lower; ppb = ppc; sumb = sum;
       }
@@ -190,25 +196,28 @@ void Sound::run(const Args& a, const State& s, const MassFlux& avg) {
     //  divergence damping for the next step (or, saved in ppx, time step)
     const bool save_ppx = last && a.nrk == 3;
     Kokkos::parallel_for("sound_down", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) {
-      Real wp = w3d(i, j, nk + 1), pip = 0.0_r, pic = piadv(i, j, nk);
+      const ColumnOf w3d_(w3d, i, j), piadv_(piadv, i, j), gam_(gam, i, j), wa_(wa, i, j), rrw_(rrw, i, j),
+                     ppterm_(ppterm, i, j), pp_(pp, i, j), fpk_(fpk, i, j), pp3d_(pp3d, i, j), ppd_(ppd, i, j),
+                     ppx_(ppx, i, j);
+      Real wp = w3d_(nk + 1), pip = 0.0_r, pic = piadv_(nk);
       for (int k = nk; k >= 1; --k) {
-        Real wc = w3d(i, j, k);
+        Real wc = w3d_(k);
         if (k >= 2) {
-          if (k < nk) { wc = gam(i, j, k) * wp + wc; w3d(i, j, k) = wc; }
-          const Real sum = first ? wa(i, j, k) * beta : rrw(i, j, k);
-          rrw(i, j, k) = last ? (sum + wc * alph) * tavg : sum + wc;
+          if (k < nk) { wc = gam_(k) * wp + wc; w3d_(k) = wc; }
+          const Real sum = first ? wa_(k) * beta : rrw_(k);
+          rrw_(k) = last ? (sum + wc * alph) * tavg : sum + wc;
         }
-        const Real pim = k > 1 ? piadv(i, j, k - 1) : 0.0_r;
-        const auto q = weights(k, pim, pic, pip, ppterm(i, j, k));
-        const Real old = pp(i, j, k);
-        Real x = old + fpk(i, j, k)
+        const Real pim = k > 1 ? piadv_(k - 1) : 0.0_r;
+        const auto q = weights(k, pim, pic, pip, ppterm_(k));
+        const Real old = pp_(k);
+        Real x = old + fpk_(k)
                + alph * (wc * q.lower
                        + wp * q.upper);
         if (Kokkos::fabs(x) < smeps) x = 0.0_r;
-        pp3d(i, j, k) = x;
+        pp3d_(k) = x;
         const Real damp = kdiv * (x - old);
-        if (!last) ppd(i, j, k) = x + damp;
-        if (save_ppx) ppx(i, j, k) = damp;
+        if (!last) ppd_(k) = x + damp;
+        if (save_ppx) ppx_(k) = damp;
         wp = wc; pip = pic; pic = pim;
       }
     });
