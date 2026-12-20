@@ -301,6 +301,7 @@ TEST_CASE("CM1 output files: contents, parts, continuation after a restart", "[i
   REQUIRE(!late.at_output_time());
   REQUIRE(late.write_snapshot(false) == "cm1out_step_00000007.nc");
   REQUIRE(read(snap, "time") == std::vector<double>{6.0});
+  MPI_Barrier(d.comm);   // the other ranks may still be reading
   if (d.myid == 0) std::filesystem::remove_all(dir);
   MPI_Barrier(d.comm);
 }
