@@ -1,8 +1,11 @@
 #include "io/cm1k_output.hpp"
 #include "io/cm1k_output_impl.hpp"
+#include "share/cm1k_saturation.hpp"
 
 #include <cmath>
+#include <algorithm>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <functional>
 #include <stdexcept>
@@ -88,10 +91,17 @@ Output::Output(Model& m, const Namelist& nl, const std::string& dir, const Outpu
     : m_m(m), m_nl(nl), m_dir(dir), m_o(o), m_band(NcBand::make(m.decomp(), o.files)), m_w(m.decomp(), m_band) {
   if (!NcFile::available()) throw std::runtime_error("cm1k: netCDF output needs a build with PnetCDF");
   m_tapfrq = nl.getr("tapfrq", 0.0_r);
+  m_start = m.mtime();
   choose_variables();
 }
 
-Output::~Output() { m_band.free(); }
+Output::~Output() { if (std::uncaught_exceptions() == 0) m_band.free(); }   // freeing is collective
+
+bool Output::at_output_time() const {
+  if (!(m_tapfrq > 0)) return m_m.mtime() == 0;
+  const double x = m_m.mtime() / m_tapfrq;
+  return std::fabs(x - std::round(x)) * m_tapfrq <= 0.1 * m_m.dt();
+}
 
 int Output::snapshot_number() const {
   return 1 + (m_tapfrq > 0 ? int(std::floor((m_m.mtime() + 0.1 * m_m.dt()) / m_tapfrq)) : 0);
@@ -113,6 +123,14 @@ void Output::choose_variables() {
       m_vars.push_back({s.name, s.long_name, s.units, Var::D2, [=, this](NcFile& nc, int v) {
         m_w.put_level(nc, v, 0, KOKKOS_LAMBDA(int i, int j, int) { return surface_stress(t13, t23, rf, i, j); }, 1);
       }, "", ""});
+      continue;
+    }
+    if ((f == "hfx" || f == "qfx") && SurfaceHeatFluxes::available(reg)) {
+      const auto h = SurfaceHeatFluxes::of(m);
+      const bool latent = f == "qfx";
+      m_vars.push_back({s.name, s.long_name, s.units, Var::D2, [=, this](NcFile& nc, int v) {
+        m_w.put_level(nc, v, 0, KOKKOS_LAMBDA(int i, int j, int) { return latent ? h.latent(i, j) : h.sensible(i, j); }, 1);
+      }, s.former, ""});
       continue;
     }
     if (!reg.f2.count(f)) { missing(s.name); continue; }
@@ -140,10 +158,49 @@ void Output::choose_variables() {
   if (on("output_rhopert")) scalar("rhopert", "dry-air density perturbation", "kg/m^3", KOKKOS_LAMBDA(int i, int j, int k) { return rho(i, j, k)-rho0(k); });
   if (moist) {
     const auto& c = m.config();
+    // column water paths: sums over the species first..last (none if last < first)
+    const Real dz = c.dz, eps = m.constants().eps;
+    const auto rmh = g.rmh;
+    const auto qa = st.qa;
+    auto path = [&](const char* name, const char* longname, std::pair<int, int> one, std::pair<int, int> two = {1, 0}) {
+      m_vars.push_back({name, longname, "kg/m^2", Var::D2, [=, this](NcFile& nc, int v) {
+        m_w.put_level(nc, v, 0, KOKKOS_LAMBDA(int i, int j, int) {
+          Real sum = 0;
+          for (int k = 1; k <= nk; ++k) {
+            Real q = 0;
+            for (int n = one.first; n <= one.second; ++n) q = q+qa(i, j, k, n);
+            for (int n = two.first; n <= two.second; ++n) q = q+qa(i, j, k, n);
+            sum = sum+rho(i, j, k)*q*dz*rmh(k);
+          }
+          return sum;
+        }, 1);
+      }, "", ""});
+    };
+    auto number = [&](const char* q) -> std::pair<int, int> {
+      for (int n = 1; n <= c.numq; ++n) if (c.qname[size_t(n - 1)] == q) return {n, n};
+      return {1, 0};
+    };
+    const std::pair<int, int> none{1, 0}, ice = c.nqs1 > 0 ? std::pair<int, int>{c.nqs1, c.nqs2} : none, liquid = c.nql1 > 0 ? std::pair<int, int>{c.nql1, c.nql2} : none;
+    if (on("output_wpaths")) {
+      path("cwp", "cloud water path (qc only)", number("qc"));
+      path("lwp", "liquid water path (qc+qr; differs from CF clwvi)", number("qc"), number("qr"));
+      if (ice.second >= ice.first) path("fwp", "frozen water path (all ice species)", ice);
+      if (on("output_wpaths", 2)) path("tcwp", "total condensate water path (all liquid + all ice)", liquid, ice);
+      path("pwat", "water vapor path (qv only; CF: prw, precipitable water)", {c.nqv, c.nqv});
+      m_vars.push_back({"spwr", "saturated water vapor path wrt liquid (column RH = pwat/spwr)", "kg/m^2", Var::D2, [=, this](NcFile& nc, int v) {
+        m_w.put_level(nc, v, 0, KOKKOS_LAMBDA(int i, int j, int) {
+          Real sum = 0;
+          for (int k = 1; k <= nk; ++k) sum = sum+rho(i, j, k)*rslf(prs(i, j, k), (th0(k)+tha(i, j, k))*(pi0(k)+ppi(i, j, k)), eps)*dz*rmh(k);
+          return sum;
+        }, 1);
+      }, "", ""});
+    }
     for (int n = 1; n <= c.numq; ++n) {
       const std::string q = c.qname[size_t(n - 1)];
-      if (!on(n == c.nqv ? "output_qv" : "output_q")) continue;
-      scalar(q.c_str(), species_long_name(q), species_units(q), species(st.qa, n));
+      // the ice of the Morrison scheme has its own switch
+      const bool ice_switch = c.ptype == 5 && ((n >= c.nqs1 && n <= c.nqs2) || q == "nci" || q == "ncs" || q == "ncg");
+      if (n == c.nqv ? on("output_qv") : on("output_q") && (!ice_switch || on("output_q_ice")))
+        scalar(q.c_str(), species_long_name(q), species_units(q), species(st.qa, n));
       if (n == c.nqv && on("output_qvpert")) {
         const auto qv = species(st.qa, n);
         scalar("qvpert", "water vapor mixing ratio perturbation", "kg/kg", KOKKOS_LAMBDA(int i, int j, int k) { return qv(i, j, k)-qv0(k); });
@@ -182,7 +239,7 @@ void Output::choose_variables() {
   if (on("output_sfcdiags", 2)) missing("zi");
   if (on("output_sfclayer")) missing("psiq");
   for (const char* sw : {"output_coldpool", "output_zs", "output_zh", "output_basestate", "output_buoyancy", "output_upert", "output_vpert", "output_vort",
-                         "output_pv", "output_uh", "output_pblten", "output_fallvel", "output_radten", "output_wpaths", "output_thbudget",
+                         "output_pv", "output_uh", "output_pblten", "output_fallvel", "output_radten", "output_thbudget",
                          "output_qvbudget", "output_ubudget", "output_vbudget", "output_wbudget", "output_albedo"})
     if (on(sw)) missing(std::string("all of ") + sw);
 }
@@ -216,21 +273,25 @@ void Output::put_config(NcFile& f) const {
   for (const char* n : {"ctrlat", "ctrlon", "cnst_znt", "dtrad"}) if (m_nl.has(n)) f.att(G, n, float(m_nl.getr(n)));
 }
 
-std::string Output::write_snapshot() {
+#ifdef CM1K_HAVE_MPI
+std::string Output::write_snapshot(bool scheduled) {
   Kokkos::fence();
   Kokkos::Timer timer;
   const Config& c = m_m.config();
   const Decomp& d = m_m.decomp();
   const int nx = c.nx, nz = c.nz, ny = m_band.ny, nyf = ny + m_band.last;
   char name[64];
-  std::snprintf(name, sizeof name, "cm1out_%06d", snapshot_number());
+  if (scheduled) std::snprintf(name, sizeof name, "cm1out_%06d", snapshot_number());
+  else std::snprintf(name, sizeof name, "cm1out_step_%08d", m_m.nstep());
   std::string file = name;
   if (m_o.files > 1) { std::snprintf(name, sizeof name, "_part%04d", m_band.index); file += name; }
   file += ".nc";
 
   // CDF-2 holds variables below 4 GiB; the rest of the format is the same
   const double largest = 4.0 * (nx + 1.0) * nyf * (nz + 1.0);
-  NcFile f = NcFile::create(m_band.comm, m_dir + "/" + file, largest < 4294967292.0 ? NcFile::Format::Classic : NcFile::Format::Large, m_o.stripes);
+  // the files get their names when all are complete
+  const std::string path = m_dir + "/" + file, tmp = path + ".new";
+  NcFile f = NcFile::create(m_band.comm, tmp, largest < 4294967292.0 ? NcFile::Format::Classic : NcFile::Format::Large, m_o.stripes);
   const int time = f.def_dim("time", NcFile::unlimited), one = f.def_dim("one", 1);
   const int xh = f.def_dim("xh", nx), yh = f.def_dim("yh", ny), zh = f.def_dim("zh", nz);
   const int xf = f.def_dim("xf", nx + 1), yf = f.def_dim("yf", nyf), zf = f.def_dim("zf", nz + 1);
@@ -299,15 +360,17 @@ std::string Output::write_snapshot() {
 
   for (size_t n = 0; n < m_vars.size(); ++n) m_vars[n].write(f, id[n]);
   f.close();
-  MPI_Barrier(d.comm);
+  if (d.numprocs > 1) MPI_Barrier(d.comm);
+  if (root) std::filesystem::rename(tmp, path);
+  if (d.numprocs > 1) MPI_Barrier(d.comm);
   m_seconds = timer.seconds();
   m_bytes = bytes;
   return file;
 }
 
 // Statistics and profiles are small: the first rank writes them alone. A file
-// of an earlier run in the same directory (a restart) is copied up to the
-// present time and continued.
+// of an earlier run in the same directory (a restart) is copied up to the time
+// of the restart and continued.
 void Output::append(const std::string& file, const SeriesList& s) {
   const Decomp& d = m_m.decomp();
   bool first = true;
@@ -364,6 +427,7 @@ void Output::append(const std::string& file, const SeriesList& s) {
       f.att(n, "long_name", v.long_name);
       f.att(n, "units", v.units);
       if (!v.former_name.empty()) f.att(n, "former_name", v.former_name);
+      f.att(n, "missing_value", missing_value);
     }
     put_config(f);
     f.enddef();
@@ -381,7 +445,8 @@ void Output::append(const std::string& file, const SeriesList& s) {
       NcFile old = NcFile::open(MPI_COMM_SELF, path);
       std::vector<double> t(size_t(old.dim_len("time")));
       old.get(old.var("time"), {0}, {std::int64_t(t.size())}, t.data());
-      while (record < int(t.size()) && t[size_t(record)] < now - 0.1 * m_m.dt()) ++record;
+      const double tol = 0.1 * m_m.dt();
+      while (record < int(t.size()) && t[size_t(record)] <= m_start + tol && t[size_t(record)] < now - tol) ++record;
       f.put(f.var("time"), {0}, {record}, t.data());
       for (const auto& v : s) {
         auto shape = f.shape(f.var(v.name));
@@ -404,6 +469,11 @@ void Output::append(const std::string& file, const SeriesList& s) {
   }
   std::filesystem::rename(tmp, path);
 }
+
+#else
+std::string Output::write_snapshot(bool) { throw std::runtime_error("cm1k: netCDF output needs MPI"); }
+void Output::append(const std::string&, const SeriesList&) { throw std::runtime_error("cm1k: netCDF output needs MPI"); }
+#endif
 
 void Output::write_statistics() { append("cm1out_stats.nc", statistics(m_m, m_nl)); }
 void Output::write_profiles() { append("cm1out_diag.nc", domain_diagnostics(m_m)); }

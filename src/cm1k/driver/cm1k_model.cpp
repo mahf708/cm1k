@@ -228,9 +228,9 @@ void Model::add(std::unique_ptr<Process> p) {
   m_complete = false;
 }
 
-void Model::add_default_processes() {
+void Model::add_default_processes(bool keep_sgs_terms) {
   if (m_c.bbc == 3) add(std::make_unique<Surface>());
-  if (m_c.use_tke()) add(std::make_unique<Sgs>());
+  if (m_c.use_tke()) add(std::make_unique<Sgs>(keep_sgs_terms));
   if (m_c.testcase >= 1) add(std::make_unique<LargeScaleForcing>());
   if (m_c.ptype == 0) add(std::make_unique<PositiveVapor>());
   if (m_c.ptype == 5) add(std::make_unique<MorrisonProcess>());

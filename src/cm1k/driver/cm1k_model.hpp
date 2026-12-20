@@ -67,7 +67,7 @@ public:
   // Surface layer (bbc = 3), sub-grid turbulence (sgsmodel = 1), large-scale
   // forcing (testcase >= 1) and the microphysics: the moisture fix of
   // ptype = 0, or Morrison (ptype = 5).
-  void add_default_processes();
+  void add_default_processes(bool keep_sgs_terms = false);   // keep: four more 3-d arrays, for output
   // Throws if the options ask for physics that no process provides; the first
   // step() checks this.
   void require_complete() const;

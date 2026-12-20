@@ -26,6 +26,11 @@ KOKKOS_INLINE_FUNCTION Real upwind(bool weno, Real w, const FArray3& a, int i, i
   return one*(weno ? flux::vface_weno5(one, l, k - 1, 1, nk, one*lin, weps, skip_zero) : flux::vface_flx5(one, l, k - 1, 1, nk, one*lin));
 }
 
+// x = f at all points of levels k1..k2
+template <typename F> void fill_levels(const Decomp& d, const FArray3& x, int k1, int k2, const F& f) {
+  Kokkos::parallel_for("output_scalar", box3(1, d.ni, 1, d.nj, k1, k2), KOKKOS_LAMBDA(int i, int j, int k) { x(i, j, k) = f(i, j, k); });
+}
+
 } // namespace
 
 SeriesList domain_diagnostics(Model& m) {
@@ -151,7 +156,6 @@ SeriesList domain_diagnostics(Model& m) {
       {"tsk", "tsk", "surface skin temperature (soil/ocean)", "K", ""}, {"psfc", "psfc", "surface pressure", "Pa", ""},
       {"qvsfc", "qsfc", "surface water vapor mixing ratio (sfcmodel=7: approximate)", "kg/kg", "qsfc"},
       {"thflux", "thflux", "surface potential temperature flux", "K m/s", ""}, {"qvflux", "qvflux", "surface water vapor mixing ratio flux", "kg/kg m/s", ""},
-      {"shf", "hfx", "surface sensible heat flux, rho*cpm*thflux", "W/m^2", "hfx"}, {"lhf", "qfx", "surface latent heat flux, rho*Lv(tsk)*qvflux", "W/m^2", "qfx"},
       {"u10", "u10", "diagnostic 10 m u wind component (ground-relative)", "m/s", ""}, {"v10", "v10", "diagnostic 10 m v wind component (ground-relative)", "m/s", ""},
       {"s10", "s10", "diagnostic 10 m wind speed (same frame as u10, v10)", "m/s", ""}, {"t2", "t2", "diagnostic 2 m temperature", "K", ""},
       {"qv2", "q2", "diagnostic 2 m water vapor mixing ratio", "kg/kg", "q2"}, {"th2", "th2", "diagnostic 2 m potential temperature", "K", ""},
@@ -163,6 +167,12 @@ SeriesList domain_diagnostics(Model& m) {
       {"rain", "rain", "surface precip. accumulated since model start, all species (liquid equiv.)", "cm", ""},
       {"prate", "prate", "sfc precip. rate, last time step only (ptype=2,4: last fallout species only)", "kg/m^2/s", ""}};
   for (const auto& x : surface) if (f2.count(x.field)) scalar(x.name, x.long_name, x.units, mean2(f2.at(x.field)), x.former);
+  if (SurfaceHeatFluxes::available(m.fields())) {
+    const auto h = SurfaceHeatFluxes::of(m);
+    const auto r = domain_sums<2>(d, 1, 1, KOKKOS_LAMBDA(int i, int j, int, double* t) { t[0] += h.sensible(i, j); t[1] += h.latent(i, j); });
+    scalar("shf", "surface sensible heat flux, rho*cpm*thflux", "W/m^2", r.v[0] / points, "hfx");
+    scalar("lhf", "surface latent heat flux, rho*Lv(tsk)*qvflux", "W/m^2", r.v[1] / points, "qfx");
+  }
   if (f3.count("t13")) {
     const auto t13 = f3.at("t13").a, t23 = f3.at("t23").a;
     scalar("stau", "surface kinematic stress magnitude (tau/rho)", "m^2/s^2",
@@ -432,7 +442,7 @@ SeriesList domain_diagnostics(Model& m) {
   {
     // derived scalars need a 3-d array (with ghost levels): one at a time
     const FArray3 x("output_scalar", {1, 1, 0}, {d.ni, d.nj, nk + 1});
-    auto fill = [&](const auto& f) { Kokkos::parallel_for("output_scalar", box3(1, d.ni, 1, d.nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) { x(i, j, k) = f(i, j, k); }); };
+    auto fill = [&](const auto& f) { fill_levels(d, x, 1, nk, f); };
     fill(KOKKOS_LAMBDA(int i, int j, int k) { return (th0(k)-phys::th0r)+tha(i, j, k); });
     flux_of("thf", "theta", "K m/s", x, weno_s, 10.0 * eps18, false, 0, 0, diffusive(x, sfc_th));
     fill(theta_v);
@@ -462,8 +472,7 @@ SeriesList domain_diagnostics(Model& m) {
   {
     std::vector<double> wmax, wmin, smax, smin, zmax, zmin;
     auto level = [&](int k, const auto& f, std::vector<double>& hi, std::vector<double>& lo) {
-      Extremes e{};
-      Kokkos::parallel_reduce("level_extremes", box2(1, d.ni, 1, d.nj), KOKKOS_LAMBDA(int i, int j, Extremes& r) { r.add(double(f(i, j, k)), k); }, ExtremesReducer<HostSpace>(e));
+      const Extremes e = local_extremes(d, k, k, f);
       hi.push_back(e.max); lo.push_back(-e.min);
     };
     const auto speed = KOKKOS_LAMBDA(int i, int j, int k) {

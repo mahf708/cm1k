@@ -207,7 +207,8 @@ void NcFile::put(int var, const std::vector<std::int64_t>& start, const std::vec
     if (type(var) == NcType::Double) {
       std::int64_t n = 1;
       for (const std::int64_t x : count) n *= x;
-      const std::vector<double> x(data, data + n);
+      std::vector<double> x(size_t(n) + 1);   // never empty: a rank without data passes a valid pointer too
+      std::copy(data, data + n, x.begin());
       check(put_all(m_id, var, s.data(), c.data(), x.data()), "write variable " + std::to_string(var));
       return;
     }
@@ -277,13 +278,14 @@ NcBand NcBand::make(const Decomp& d, int files) {
   auto band_of = [&](int myj) { return (myj - 1) * files / d.nodey; };   // myj = 1..nodey
   b.index = band_of(d.myj);
   b.last = b.index == files - 1;
-  b.j0 = d.ny;
-  for (int r = 0; r < d.numprocs; ++r) {
-    const Decomp x = Decomp::layout(d.numprocs, r, d.nx, d.ny);
-    if (x.myi != 1 || band_of(x.myj) != b.index) continue;
-    b.j0 = std::min(b.j0, x.myj1 - 1);
-    b.ny += x.nj;
-  }
+  // rows of ranks in this file, and their points (the split of Decomp::layout)
+  const int q = d.ny / d.nodey, more = d.ny % d.nodey;
+  int first = d.myj, end = d.myj + 1;
+  while (first > 1 && band_of(first - 1) == b.index) --first;
+  while (end <= d.nodey && band_of(end) == b.index) ++end;
+  auto start = [&](int myj) { return (myj - 1) * q + std::min(myj - 1, more); };
+  b.j0 = start(first);
+  b.ny = start(end) - b.j0;
 #ifdef CM1K_HAVE_MPI
   MPI_Comm_split(d.comm == MPI_COMM_NULL ? MPI_COMM_SELF : d.comm, b.index, d.myid, &b.comm);
 #endif
