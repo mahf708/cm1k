@@ -53,6 +53,7 @@ struct Column {
   // mp_driver / MP_GRAUPEL on column (i,j), using work slot ic
   KOKKOS_INLINE_FUNCTION void driver(int i, int j, int ic, int& err) const;
   KOKKOS_INLINE_FUNCTION void mp_graupel(int i, int j, int ic, int& err) const;
+  KOKKOS_INLINE_FUNCTION bool clear(int i, int j) const;
 
 private:
   KOKKOS_INLINE_FUNCTION void column(int i, int j, int ic, int& err) const;
@@ -1123,6 +1124,7 @@ KOKKOS_INLINE_FUNCTION int Column::micro(int i, int j, int ic, Real& precrt) con
 
   //---------------------------------------------------------- sedimentation
   int NSTEPR = 1, NSTEPI = 1, NSTEPS = 1, NSTEPC = 1, NSTEPG = 1;
+  bool has_r = false, has_i = false, has_s = false, has_c = false, has_g = false;   // anything to fall
 
   Real DLAMI = Real(0.0), DLAMR = Real(0.0), DLAMC = Real(0.0), DLAMS = Real(0.0), DLAMG = Real(0.0);
   for (int k = KTE; k >= KTS; --k) {
@@ -1261,6 +1263,11 @@ KOKKOS_INLINE_FUNCTION int Column::micro(int i, int j, int ic, Real& precrt) con
     RGVM = fmax2(FG(k), FNG(k));
     NSTEPG = Kokkos::max(int(RGVM * DT * temz + Real(1.0)), NSTEPG);
 
+    has_r = has_r || DUMR(k) != Real(0.0) || DUMFNR(k) != Real(0.0);
+    has_i = has_i || DUMI(k) != Real(0.0) || DUMFNI(k) != Real(0.0);
+    has_s = has_s || DUMQS(k) != Real(0.0) || DUMFNS(k) != Real(0.0);
+    has_c = has_c || DUMC(k) != Real(0.0) || DUMFNC(k) != Real(0.0);
+    has_g = has_g || DUMG(k) != Real(0.0) || DUMFNG(k) != Real(0.0);
     DUMR(k) = DUMR(k) * rho_k;
     DUMI(k) = DUMI(k) * rho_k;
     DUMFNI(k) = DUMFNI(k) * rho_k;
@@ -1308,11 +1315,11 @@ KOKKOS_INLINE_FUNCTION int Column::micro(int i, int j, int ic, Real& precrt) con
       precrt = precrt + (fq_k) * dttmp;
     }
   };
-  fall(NSTEPR, W_FR, W_FNR, W_DUMR, W_DUMFNR, W_QRS, W_NRT);    // RAIN
-  fall(NSTEPI, W_FI, W_FNI, W_DUMI, W_DUMFNI, W_QIS, W_NIT);     // CLOUD ICE
-  fall(NSTEPC, W_FC, W_FNC, W_DUMC, W_DUMFNC, W_QCS, W_NCT);    // CLOUD DROPLETS
-  fall(NSTEPS, W_FS, W_FNS, W_DUMQS, W_DUMFNS, W_QNIS, W_NST);   // SNOW
-  fall(NSTEPG, W_FG, W_FNG, W_DUMG, W_DUMFNG, W_QGS, W_NGT);     // GRAUPEL
+  if (has_r) fall(NSTEPR, W_FR, W_FNR, W_DUMR, W_DUMFNR, W_QRS, W_NRT);    // RAIN
+  if (has_i) fall(NSTEPI, W_FI, W_FNI, W_DUMI, W_DUMFNI, W_QIS, W_NIT);     // CLOUD ICE
+  if (has_c) fall(NSTEPC, W_FC, W_FNC, W_DUMC, W_DUMFNC, W_QCS, W_NCT);    // CLOUD DROPLETS
+  if (has_s) fall(NSTEPS, W_FS, W_FNS, W_DUMQS, W_DUMFNS, W_QNIS, W_NST);   // SNOW
+  if (has_g) fall(NSTEPG, W_FG, W_FNG, W_DUMG, W_DUMFNG, W_QGS, W_NGT);     // GRAUPEL
 
   //---------------------------------------------------------- final kloop
   for (int k = KTS; k <= KTE; ++k) {
@@ -1611,6 +1618,46 @@ KOKKOS_INLINE_FUNCTION void Column::driver(int i, int j, int ic, int& err) const
   }
 }
 
+// Columns that the scheme leaves as they are: no negative vapour, all
+// condensate below qsmall, and no level near saturation, so that micro() skips
+// every level. Applies what driver() does to such a column (clips, default
+// radii, no rain) and returns true; otherwise changes nothing.
+KOKKOS_INLINE_FUNCTION bool Column::clear(int i, int j) const {
+  const Params& P = p;
+  const ColumnOf th(th3d, i, j), pp(pp3d, i, j), pr(prs, i, j);
+  const auto species = [&](int n) { return &q(i, j, 0, n); };
+  const int sk = q.stride_k();
+  const Real *const v = species(nqv), *const c = species(nqc), *const r = species(nqr), *const ice = species(nqi),
+             *const s = species(nqs), *const g = species(nqg);
+  for (int k = 1; k <= nk; ++k) {
+    const int o = k * sk;
+    const Real qv = v[o];
+    if (!(qv >= Real(0.0) && c[o] < qsmall && r[o] < qsmall && ice[o] < qsmall && s[o] < qsmall && g[o] < qsmall)) return false;
+    const Real T = (th0(k) + th(k)) * (pi0(k) + pp(k)), pres = pr(k);
+    Real es = fmin2(pres * Real(0.5), Real(611.2) * libm::exp(Real(17.67) * (T - Real(273.15)) / (T - Real(29.65))));
+    if (T < P.tmelt) {
+      const Real EIS = fmin2(pres * Real(0.5), Real(611.2) * libm::exp(Real(21.8745584) * (T - Real(273.15)) / (T - Real(7.66))));
+      if (!(EIS > es)) es = EIS;
+    }
+    const Real qs = P.ep_2 * es / (pres - es);
+    if (!(qv / qs < Real(0.999))) return false;
+  }
+  for (int n : {nqc, nqi, nqs, nqr, nqg, nnci, nncs, nncr, nncg}) {
+    Real* const x = species(n);
+    for (int k = 1; k <= nk; ++k) if (x[k * sk] != Real(0.0)) x[k * sk] = Real(0.0);
+  }
+  if (dorad) {
+    const Real radius = radopt == 2 ? Real(25.0) * Real(1.0e-6) : Real(25.0);
+    for (const FArray3* a : {&out.effc, &out.effi, &out.effs}) {
+      const ColumnOf x(*a, i, j);
+      for (int k = 1; k <= nk; ++k) if (x(k) != radius) x(k) = radius;
+    }
+    if (dorad6) for (int k = 1; k <= nk; ++k) out.effr(i, j, k) = out.effg(i, j, k) = out.effis(i, j, k) = radius;
+  }
+  out.prate(i, j) = Real(0.0);
+  return true;
+}
+
 struct DriverColumn {
   Column c;
   KOKKOS_INLINE_FUNCTION void operator()(int i, int j, int ic, int& err) const { c.driver(i, j, ic, err); }
@@ -1668,6 +1715,7 @@ Morrison::Morrison(const Options& o, int ni, int nj, int nk, int ncol_block)
   m_njb = std::clamp(ncol_block / ni, 1, nj);
   m_wk = Kokkos::View<Real***, Device>(Kokkos::view_alloc("morrison_wk", Kokkos::WithoutInitializing), ni * m_njb,
                                        NWORK, nk + 1);
+  m_list = Kokkos::View<int*, Device>("morrison_list", 2 * size_t(ni) * nj);
 }
 
 template <typename Col>
@@ -1682,6 +1730,10 @@ void Morrison::run(const char* name, Col col) const {
         KOKKOS_LAMBDA(int ic, int& err) { col(ic % ni + 1, j0 + ic / ni + 1, ic, err); }, e);
     nerr += e;
   }
+  check(nerr);
+}
+
+void Morrison::check(int nerr) {
   if (nerr != 0)
     throw std::runtime_error("cm1k morrison: satadj2 did not converge in " + std::to_string(nerr) + " column(s)");
 }
@@ -1698,7 +1750,32 @@ void Morrison::driver(Real dt, const FArray1& pi0, const FArray1& th0, const FAr
   c.pp3d = pp3d;
   c.th3d = th3d;
   c.q = q3d;
-  run("morrison_driver", DriverColumn{c});
+  if (c.getvt) { run("morrison_driver", DriverColumn{c}); return; }
+
+  // Most columns are clear. Settle those first with a small kernel, so that
+  // the large one, with its work arrays, gets only the others.
+  const int ni = m_ni, columns = m_ni * m_nj;
+  const auto list = m_list;
+  Kokkos::parallel_for("morrison_clear", box2(1, ni, 1, m_nj), KOKKOS_LAMBDA(int i, int j) {
+    list(i - 1 + ni * (j - 1)) = c.clear(i, j) ? 0 : 1;
+  });
+  int active = 0;
+  Kokkos::parallel_scan("morrison_list", Kokkos::RangePolicy<ExeSpace, Kokkos::IndexType<int>>(0, columns),
+                        KOKKOS_LAMBDA(int n, int& sum, bool final) {
+    if (list(n) != 0) { if (final) list(columns + sum) = n; ++sum; }
+  }, active);
+  int nerr = 0;
+  const int block = m_ni * m_njb;
+  for (int n0 = 0; n0 < active; n0 += block) {
+    int e = 0;
+    Kokkos::parallel_reduce("morrison_driver", Kokkos::RangePolicy<ExeSpace, Kokkos::IndexType<int>>(0, std::min(block, active - n0)),
+                            KOKKOS_LAMBDA(int ic, int& err) {
+      const int n = list(columns + n0 + ic);
+      c.driver(n % ni + 1, n / ni + 1, ic, err);
+    }, e);
+    nerr += e;
+  }
+  check(nerr);
 }
 
 void Morrison::mp_graupel(Real dt, const FArray1& dzq, const FArray3& rho, const FArray3& prs, const FArray3& t,
