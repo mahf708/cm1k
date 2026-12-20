@@ -1,0 +1,134 @@
+\section{Advection}\label{sec:adv}
+
+\subsection{Flux form with a divergence correction}
+
+All quantities are advected in flux form with base-state density weights, plus a term that
+removes the effect of the discrete mass-flux divergence, so that the operator is the advective
+form $-\mathbf u\cdot\nabla s$ to within truncation and a uniform field stays uniform. For a
+scalar at cell $(i,j,k)$, with face mass fluxes
+$M^x = \rho_0(k)\,u$, $M^y=\rho_0(k)\,v$, $M^z = \rho_{f0}(k)\,w$ (zero at $k=1$ and $k=n_k{+}1$),
+\begin{equation}
+\mathcal A(s) = \frac{1}{\rho_0(k)}\Big[-\frac{\delta_x(M^x s_f)}{\Delta x} - \frac{\delta_y(M^y s_f)}{\Delta y}
+ - \frac{m_h(k)\,\delta_z(M^z s_f)}{\Delta z} + s\,\Big(\frac{\delta_x M^x}{\Delta x} + \frac{\delta_y M^y}{\Delta y} + \frac{m_h(k)\,\delta_z M^z}{\Delta z}\Big)\Big] + \mathcal S(s),
+\label{eq:adv}
+\end{equation}
+where $s_f$ is the value of $s$ at the face (\S\ref{sec:faces}), $\delta$ the difference across the
+cell and $\mathcal S$ the large-scale subsidence (\S\ref{sec:subs}). A divergence below
+\fn{smeps} in magnitude is set to zero. The mass fluxes are formed where they are used rather
+than stored (\fn{MassFlux::faces}, \fn{MassFlux::divergence}).
+
+The transport velocity depends on what is advected:
+\begin{itemize}
+\item $u$, $v$, $w$ are advected by the velocities of the previous stage, $\mathbf u^{(r-1)}$
+  (\fn{m_stage});
+\item $\theta$, the water species and TKE by the stage's acoustic averages $\bar{\mathbf u}$
+  (\fn{m_mean}, \S\ref{sec:sound}).
+\end{itemize}
+For $u$ the faces of its control volume lie at cell centres and corners: the mass fluxes there are
+the averages of those of the two scalar cells that share the $u$ point, and the divergence term
+uses the mean of their two divergences. For $w$ (and TKE, which shares its grid) the horizontal
+mass fluxes are interpolated to $w$ level $k$ with $c_1,c_2$, the vertical ones are averaged to
+the scalar levels, and the result is divided by $\rho_{f0}(k)$.
+
+$\theta$ is advected as $\theta-\theta_r$ with $\theta_r=300$\,K. This changes no result in exact
+arithmetic and reduces round-off in the differences.
+
+\impl{dynamics/cm1k_adv.cpp}{ScalarTransport::terms, VelocityTransport::horizontal, VelocityTransport::w}
+\impl{dynamics/cm1k_adv.cpp}{Advection::velocities, Advection::theta, Advection::moisture, Advection::tke}
+
+The $u$, $v$ and $w$ tendencies of the stage are
+\begin{align}
+u_t &= \mathcal A(u) + f(\bar v^{xy}+V_m) + \texttt{uten1},\qquad
+v_t = \mathcal A(v) - f(\bar u^{xy}+U_m) + \texttt{vten1},\\
+w_t &= \mathcal A(w) + c_1 B_{k-1} + c_2 B_k + \texttt{wten1},
+\end{align}
+where $\bar v^{xy}$ is the four-point average of $v$ around the $u$ point (\nl{icor=1} only),
+and \fn{uten1}, \fn{vten1}, \fn{wten1} hold the step's slow tendencies (damping, geostrophic
+pressure gradient, sub-grid stresses, large-scale forcing). Scalars are advanced in one step from
+time $n$:
+\begin{equation}
+\theta'^{(r)} = \theta'^n + \Delta t_r\big[\mathcal A(\theta) - \texttt{thterm}\;\nabla\!\cdot\bar{\mathbf u} + \texttt{thten1}\big],\qquad
+q^{(r)} = q^n + \Delta t_r\big[\mathcal A(q) + \texttt{qten}\big],
+\end{equation}
+with $\nabla\cdot\bar{\mathbf u}$ the divergence of the averaged velocity itself (not of the mass flux).
+TKE is advanced likewise from \fn{tkea} with \fn{tketen}, and values below $10^{-10}$ are set to
+zero.
+
+\subsection{Face values}\label{sec:faces}
+
+Let $s_1..s_5$ be the five values upwind-biased around a face: for a positive velocity through the
+face between cells $i{-}1$ and $i$, $(s_1,..,s_5)=(s_{i-3},..,s_{i+1})$, mirrored for a negative
+one.
+
+\paragraph{Fifth-order upwind} (\fn{flx5}):
+\begin{equation}
+s_f = \tfrac{1}{60}\big(2s_1 - 13s_2 + 47s_3 + 27s_4 - 3s_5\big).
+\end{equation}
+
+\paragraph{WENO5} (\fn{weno5}), Jiang and Shu (1996) with the weights of Borges et al.\ (2008):
+\begin{gather}
+\beta_1 = \tfrac{13}{12}(s_1-2s_2+s_3)^2 + \tfrac14(s_1-4s_2+3s_3)^2,\quad
+\beta_2 = \tfrac{13}{12}(s_2-2s_3+s_4)^2 + \tfrac14(s_2-s_4)^2,\\
+\beta_3 = \tfrac{13}{12}(s_3-2s_4+s_5)^2 + \tfrac14(3s_3-4s_4+s_5)^2,\\
+\tilde\omega_m = d_m\Big[1 + \min\Big(\frac{|\beta_1-\beta_3|}{\beta_m+\varepsilon},\,10^{30}\Big)^{2}\Big],\quad (d_1,d_2,d_3)=(0.1,0.6,0.3),\\
+p_1 = \tfrac{2s_1-7s_2+11s_3}{6},\; p_2 = \tfrac{-s_2+5s_3+2s_4}{6},\; p_3 = \tfrac{2s_3+5s_4-s_5}{6},\qquad
+s_f = \frac{\sum_m\tilde\omega_m p_m}{\sum_m\tilde\omega_m}.
+\end{gather}
+The smoothness indicators and weights are formed in double precision, the stencil values in
+working precision, as in the Fortran. $\varepsilon$ scales with the field: $10^{-17}$ for
+$\theta$, $10^{-16}$ for velocities and TKE, $10^{-20}$ for mixing ratios and $10^{-12}$ for
+number concentrations (\fn{qmag}$\times10^{-18}$).
+
+\paragraph{Choice by stage.} \nl{advwenos} (scalars and TKE) and \nl{advwenov} (velocities):
+0 uses \fn{flx5} on every stage, 1 WENO5 on every stage, 2 WENO5 on the last stage and \fn{flx5}
+on the first two (the BOMEX and RICO setting).
+
+\paragraph{Near the surface and the top.} A vertical face whose upwind five-point stencil would
+leave the column uses a lower order. With room for one point on the upwind side, \fn{flx5} drops
+to third order, $s_f = (-s_1 + 5s_2 + 2s_3)/6$ (\fn{flx3}), and WENO5 to the positive-definite
+upstream scheme of Beets and Koren (1996),
+\begin{equation}
+s_f = s_2 + \phi(r)\,(s_2-s_1),\qquad r = \frac{s_3-s_2}{s_2-s_1 + \mathrm{sign}(s_2-s_1)\,\varepsilon},\qquad
+\phi = \max\!\big(0, \min(r, \tfrac16+\tfrac13 r, 1)\big)
+\end{equation}
+(\fn{upstrpd}); at the faces next to the boundary $s_f$ is the linear interpolation
+$c_1 s_{k-1} + c_2 s_k$.
+
+\impl{dynamics/cm1k_flux.hpp}{flx3, flx5, weno5, upstrpd, hface, vface}
+
+\subsection{Positive-definite moisture}\label{sec:pdef}
+
+On the last stage, water species are kept non-negative in two ways (\nl{pdscheme=1}):
+\begin{enumerate}
+\item WENO fluxes of a species are zero through a face whose five stencil values are all at most
+  $\varepsilon$ (horizontal faces for every species; vertical faces for all but $q_v$).
+\item A directional limiter (\fn{pdef.F}). For each direction $d$ separately the mass after the
+  one-dimensional flux-form update, $m_d = \rho_0 q^n + \Delta t\,(\text{flux divergence in }d)$,
+  is formed. Where $m_d<0$ at a point, the deficit is taken from its two neighbours along $d$ in
+  proportion to their positive masses: with $P$ the sum of those, the point gains
+  $\min(-m_d, P)$ and each neighbour loses its share. The directional flux divergence of every
+  point that changes is replaced by the corrected one, and the point is advanced again.
+\end{enumerate}
+Only points next to a negative mass can change. They are few, so the code lists them and
+recomputes only those (kernels \fn{limiter_list}, \fn{limiter}); the corrections are gathered
+in the order in which the Fortran scatters them, so the sums keep the Fortran's bits.
+
+\impl{dynamics/cm1k_adv.cpp}{species_kernel, limiter_kernels, pdef_gather}
+
+After the step, the microphysics also clips each column and rescales it to keep its mass
+(\S\ref{sec:micro}). Without microphysics (\nl{ptype=0}) \fn{PositiveVapor::adjust} does the
+same for $q_v$: negative values are set to zero and the column rescaled by
+$\sum\rho q^\mathrm{before}/\sum\rho q^\mathrm{after}$.
+
+\subsection{Large-scale subsidence}\label{sec:subs}
+
+For BOMEX and RICO (\nl{testcase} 3--7) a prescribed subsidence $w_\mathrm{ls}(z)$
+(\fn{wprof}, \S\ref{sec:forcing}) advects all scalars and $u$, $v$:
+\begin{equation}
+\mathcal S(s) = -\frac{1}{\rho_0}\Big[\frac{m_h}{\Delta z}\,\delta_z(\rho_{f0}w_\mathrm{ls}\,s_f) - s\,\frac{m_h}{\Delta z}\,\delta_z(\rho_{f0}w_\mathrm{ls})\Big],
+\end{equation}
+with $s_f$ from \fn{upstrpd} on the upwind side (above, where $w_\mathrm{ls}\le0$) and linear at
+the faces next to the surface and the top. For scalars it is part of the vertical flux, so the
+limiter sees it.
+
+\impl{dynamics/cm1k_adv.cpp}{Subsidence}

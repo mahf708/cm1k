@@ -1,0 +1,74 @@
+\section{Damping, rotation, large-scale forcing and the moving grid}\label{sec:forcing}
+
+\subsection{Rayleigh damping}
+
+With \nl{irdamp=1}, above the height $z_d$ (\nl{zd}) the flow is relaxed towards the base state
+with the coefficient $\alpha_R$ (\nl{rdalpha}) and the profile
+\begin{equation}
+\tau(z) = \tfrac12\Big[1-\cos\Big(\pi\,\frac{z-z_d}{z_\mathrm{top}-z_d}\Big)\Big],\quad z>z_d,
+\end{equation}
+evaluated at scalar levels (\fn{tauh}, \fn{taus}) and $w$ levels (\fn{tauf}):
+\begin{equation}
+R_u = -\alpha_R\tau_h(u-u_0),\quad R_v = -\alpha_R\tau_h(v-v_0),\quad R_w=-\alpha_R\tau_f w,\quad R_\theta=-\alpha_R\tau_s\theta'.
+\end{equation}
+These are the first terms written into \fn{uten1}, \fn{vten1}, \fn{wten1}, \fn{thten1} each step
+(they set, the others add). A damping layer deeper than half the domain is refused.
+
+\impl{init/cm1k_init.cpp}{init_damping}
+\impl{dynamics/cm1k_dyncore.cpp}{Dyncore::begin_tendencies (kernel "rdamp")}
+
+\subsection{Coriolis force and geostrophic wind}
+
+With \nl{icor=1} the Coriolis terms $f(v+V_m)$ and $-f(u+U_m)$ are evaluated at each stage with
+the stage velocities averaged to the other component's points
+(\fn{Advection::velocities}). With \nl{lspgrad=2} the large-scale pressure gradient is expressed
+through a geostrophic wind,
+\begin{equation}
+\Big(\ddt u\Big)_\mathrm{lspg} = -f\,(v_g+V_m),\qquad \Big(\ddt v\Big)_\mathrm{lspg} = f\,(u_g+U_m),
+\end{equation}
+added once per step in \fn{Dyncore::begin_tendencies} (kernel \fn{"lspgrad"}). $u_g$, $v_g$ are
+stored relative to the moving frame, so $u_g+U_m$ is the ground-relative value.
+
+\subsection{Large-scale forcing of BOMEX and RICO}\label{sec:lsforcing}
+
+The case sets profiles of subsidence $w_\mathrm{ls}$ (at $w$ levels), $\theta$ and $q_v$
+tendencies, and the geostrophic wind (\fn{init_forcing}):
+
+\begin{center}\small
+\begin{tabular}{L{2.2cm}L{6.3cm}L{6.3cm}}
+\toprule
+& BOMEX (\nl{testcase=3}; Siebesma et al.\ 2003) & RICO (\nl{testcase=7}; van Zanten et al.\ 2011)\\
+\midrule
+$w_\mathrm{ls}$ & 0 to $-0.65$\,cm/s at 1500\,m, back to 0 at 2100\,m, linear & 0 to $-0.5$\,cm/s at 2260\,m, constant above\\
+$\dot\theta_\mathrm{ls}$ & $-2$\,K/day below 1500\,m, to 0 at 2100\,m & $-2.5$\,K/day everywhere\\
+$\dot q_{v,\mathrm{ls}}$ & $-1.2\times10^{-8}$\,s$^{-1}$ below 300\,m, to 0 at 500\,m & $-1$ to $+0.3456$\,g/kg/day, linear to 2980\,m, constant above\\
+$u_g$, $v_g$ & $u_g=-10+0.0018z$\,m/s, $v_g=0$ & the initial wind $u_0$, $v_0$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The process \fn{LargeScaleForcing} adds $\dot\theta_\mathrm{ls}$ and $\dot q_{v,\mathrm{ls}}$ every
+step, and \fn{ufrc}, \fn{vfrc}, which are zero for these cases. The subsidence acts through
+advection (\S\ref{sec:subs}).
+
+\impl{init/cm1k_init.cpp}{init_forcing}
+\impl{driver/cm1k_model.cpp}{LargeScaleForcing::add_tendencies}
+
+\subsection{Moving grid}\label{sec:imove}
+
+With \nl{imove=1} the grid translates with the constant velocity $(U_m,V_m)$, which keeps a
+cloud field with a mean wind near the centre of a smaller domain and lowers the advective Courant
+number. In the model frame:
+\begin{itemize}
+\item the base and geostrophic winds are stored as $u_0-U_m$, $u_g-U_m$ (\fn{init_base_state},
+  \fn{init_forcing});
+\item the Coriolis and geostrophic terms use ground-relative winds (above);
+\item the surface layer uses the ground-relative wind at the lowest level, $u_1 = \bar u^x + U_m$,
+  $v_1 = \bar v^y + V_m$ (\fn{Surface::lowest_level}), and the RICO surface stress uses $u+U_m$;
+\item the surface itself moves at $(-U_m,-V_m)$ across the grid: the 2-D fields $z_0$
+  (\fn{znt}), $u_*$ (\fn{ust}) and the surface temperature (\fn{tsk}) are advected each step
+  with WENO5 face values and three Runge--Kutta stages, in sub-steps short enough for a Courant
+  number of at most 1, and clipped at zero.
+\end{itemize}
+
+\impl{surface/cm1k_surface.cpp}{Surface::translate (kernels "sfc_move", "sfc_move_stage")}

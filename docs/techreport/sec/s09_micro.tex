@@ -1,0 +1,76 @@
+\section{Microphysics}\label{sec:micro}
+
+\subsection{Species and options}
+
+\nl{ptype=5} is the two-moment scheme of Morrison et al.\ (2005, 2009) as in cm1-ucla
+(\fn{morrison.F}: \fn{GRAUPEL_INIT}, \fn{MP_GRAUPEL}, \fn{M2005MICRO_GRAUPEL}, \fn{satadj2}).
+It carries ten fields:
+\begin{center}\small
+\begin{tabular}{llllllllll}
+\toprule
+\fn{qv} & \fn{qc} & \fn{qr} & \fn{qi} & \fn{qs} & \fn{qg} & \fn{nci} & \fn{ncs} & \fn{ncr} & \fn{ncg}\\
+vapour & cloud & rain & ice & snow & graupel/hail & \multicolumn{4}{l}{number concentrations of ice, snow, rain, graupel}\\
+\bottomrule
+\end{tabular}
+\end{center}
+Cloud droplets have a constant number concentration \nl{ndcnst} (cm$^{-3}$). The options are
+\nl{ihail} (0: graupel, 1: hail) and \nl{irain} (warm rain after Khairoutdinov and Kogan 2000, or
+Seifert and Beheng 2001). \nl{ptype=0} carries $q_v$ only; \nl{ptype=1} declares
+$q_v,q_c,q_r$ but no Kessler process exists, so such a run stops at its start.
+
+\impl{share/cm1k_config.cpp}{Config::from_namelist (switch on ptype)}
+\impl{microphysics/cm1k_morrison.hpp}{morrison::Options, morrison::Morrison}
+
+\subsection{Coupling to the dynamics}
+
+The scheme runs once per step, after the Runge--Kutta stages, as the \fn{adjust} hook of
+\fn{MorrisonProcess}, on the state from which the held-over tendencies have been removed
+(\S\ref{sec:holdover}). For each column (\fn{Column::driver}):
+\begin{enumerate}
+\item $T = (\theta_0+\theta')(\pi_0+\pi')$ is formed and kept with $q_v$;
+\item every species is clipped and rescaled to keep the column's mass (\fn{Column::pdefq}): values
+  below a threshold (0 for $q_v$, \fn{qsmall} for the others) are set to zero and the column is
+  multiplied by $\sum\rho q^\mathrm{before}/\sum\rho q^\mathrm{after}$, with double-precision sums;
+\item the scheme (\fn{Column::column}, \fn{Column::micro}) applies, level by level, the process
+  rates of Morrison's scheme in the Fortran's order: above freezing, autoconversion, accretion,
+  self-collection, rain evaporation and the melting of snow and graupel; below freezing in
+  addition ice nucleation, deposition and sublimation, freezing of droplets and rain, riming,
+  rime splintering, aggregation and conversion to graupel; conservation limits on each species;
+  saturation adjustment of cloud water; then sedimentation of each species with its own number of
+  sub-steps, chosen so that the fastest mass- or number-weighted fall speed moves at most one
+  level per sub-step; finally instantaneous melting and homogeneous freezing and the effective
+  radii;
+\item where $T$ or $q_v$ changed by at least \fn{tsmall} or \fn{qsmall}, the thermodynamic state
+  is made consistent at constant density:
+  \begin{equation}
+  p = \rho\,(R_d + R_v q_v)\,T,\qquad \pi' = (p/p_{00})^{R_d/c_p} - \pi_0,\qquad \theta' = T/(\pi_0+\pi') - \theta_0.
+  \end{equation}
+\end{enumerate}
+Surface rain accumulates in \fn{rain} (cm) and its rate in \fn{prate}.
+
+\impl{microphysics/cm1k_morrison_process.cpp}{MorrisonProcess::adjust}
+\impl{microphysics/cm1k_morrison.cpp}{Morrison::driver, Column::driver, Column::pdefq, Column::micro}
+
+\subsection{Effective radii for radiation}
+
+With \nl{radopt=2} the scheme also returns the effective radii of cloud droplets, ice and snow
+(\fn{effc}, \fn{effi}, \fn{effs}) in metres, with the ice radius capped at 140\,$\mu$m. They are
+25\,$\mu$m until the scheme first sets them, and in the clear columns described below.
+
+\impl{microphysics/cm1k_morrison.cpp}{Column::column}
+
+\subsection{Execution on GPUs}
+
+Each column is independent, so the scheme runs one thread per column with work arrays in global
+memory. Two arrangements keep that affordable without changing any result:
+\begin{itemize}
+\item \emph{Clear columns.} A first small kernel (\fn{"morrison_clear"}) finds columns that the
+  scheme would leave unchanged: no negative vapour, all condensate below \fn{qsmall}, and relative
+  humidity below 0.999 at every level. For those it does what the driver would do (clip, default
+  radii, no rain) and skips the scheme; in trade-cumulus fields this is most columns
+  (\fn{Column::clear}).
+\item \emph{Column blocks.} The remaining columns are listed and processed in blocks whose size
+  bounds the work-array memory.
+\end{itemize}
+
+\impl{microphysics/cm1k_morrison.cpp}{Column::clear, Morrison::driver (kernels "morrison_clear", "morrison_driver")}

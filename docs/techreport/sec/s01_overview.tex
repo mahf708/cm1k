@@ -1,0 +1,106 @@
+\section{What cm1k is, and the map of the code}\label{sec:overview}
+
+cm1k solves the same equations as CM1 with \nl{psolver=3} (split-explicit compressible) and
+\nl{eqtset=2} (the mass- and energy-conserving set of Bryan and Fritsch 2002) for a doubly
+periodic domain over a flat ocean. It covers the parts of cm1-ucla that the shallow-cumulus LES
+cases use: BOMEX (\nl{testcase=3}), RICO (\nl{testcase=7}) and, once its inputs are ported,
+MAGPIE. Everything else in CM1 is refused at start-up with a message that names the option
+(\S\ref{sec:options}); nothing is silently ignored.
+
+The code is organized as one dynamical core, which advances the resolved flow, and a list of
+\emph{processes} that add tendencies to it or adjust the state between steps (sub-grid
+turbulence, surface layer, microphysics, radiation, large-scale forcing). Table~\ref{tab:tree}
+lists the directories.
+
+\begin{table}[h]
+\centering\small
+\caption{Source tree, \fn{src/cm1k/}.}\label{tab:tree}
+\begin{tabular}{L{2.6cm}L{6.4cm}L{5.4cm}}
+\toprule
+Directory & Contents & Fortran origin\\
+\midrule
+\fn{driver/} & \fn{Model} (the step), \fn{Process} interface, \fn{TimeControl} (adaptive $\Delta t$, output times), large-scale forcing & \fn{cm1.F}, \fn{solve1.F}, \fn{misclibs.F}\\
+\fn{dynamics/} & \fn{Dyncore} (RK3 stages, thermodynamic coefficients, mass correction), \fn{Advection}, \fn{Sound} (acoustic steps), face fluxes & \fn{solve2.F}, \fn{solve3.F}, \fn{sound.F}, \fn{adv.F}, \fn{adv_routines.F}, \fn{pdef.F}\\
+\fn{turbulence/} & \fn{Sgs}: TKE closure, stresses, implicit diffusion & \fn{turb.F}, \fn{turbtend.F}\\
+\fn{surface/} & \fn{Surface}: bulk and SFCLAYREV surface layer, moving surface & \fn{sfcphys.F}, \fn{sfclayrev.F}, \fn{turb.F}\\
+\fn{microphysics/} & Morrison two-moment scheme and its process & \fn{morrison.F}, \fn{mp_driver.F}\\
+\fn{radiation/} & RRTMG LW and SW, the radiation process & \fn{radiation_driver.F}, \fn{module_ra_rrtmg_lw.F}, \fn{\_sw.F}\\
+\fn{init/} & vertical grid, base state, forcing profiles, initial fields, gfortran's random numbers & \fn{param.F}, \fn{base.F}, \fn{init3d.F}\\
+\fn{share/} & namelist, \fn{Config}, constants, \fn{FArray}, grid and state structs, MPI decomposition and halos, exact sums, \fn{libm} & \fn{constants.F}, \fn{comm.F}\\
+\fn{io/} & PnetCDF output, statistics, restart files & \fn{writeout.F}, \fn{writeout_nc.F}, \fn{statpack.F}, \fn{domaindiag.F}, \fn{restart_write.F}\\
+\fn{../app/} & \fn{cm1k_run.cpp}, the executable & \fn{cm1.F}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{One time step}\label{sec:step}
+
+\fn{Model::step} (\fn{driver/cm1k_model.cpp}) is the whole step. Its order is CM1's main loop:
+
+\begin{enumerate}
+\item \fn{TimeControl::begin_step}: decide which output is due at the end of this step.
+\item \fn{Dyncore::begin_tendencies}: zero \fn{qten}; set the Rayleigh damping tendencies of
+  $u,v,w,\theta$; add the large-scale pressure gradient (\S\ref{sec:forcing}).
+\item \fn{Process::add_tendencies} of each process, in the order they were registered:
+  radiative heating, sub-grid diffusion of TKE, $u$, $v$, $w$, $\theta$ and all water species, and
+  the large-scale forcing (\S\S\ref{sec:sgs}--\ref{sec:radiation}).
+\item \fn{Dyncore::end_tendencies}: the pressure tendency \fn{ppten} implied by the diabatic
+  $\theta$ and $q_v$ tendencies, and the microphysics tendencies held over from the last step
+  (\S\ref{sec:holdover}).
+\item \fn{Dyncore::advance}: three Runge--Kutta stages, each with advection, acoustic sub-steps and
+  scalar transport (\S\ref{sec:time}); after the last stage, pressure and density, and the dry-mass
+  correction.
+\item \fn{Process::adjust}: microphysics (saturation adjustment, all Morrison processes,
+  sedimentation); moving the surface fields when the grid translates.
+\item \fn{Dyncore::finish}: new microphysics tendencies, halo exchanges, copy to the ``a''
+  arrays, $1/\rho$ and $\rho$ at $w$ levels.
+\item $t \leftarrow t+\Delta t$; \fn{Process::diagnose}: surface fluxes, radiation (when due),
+  eddy viscosities and stresses for the next step.
+\item \fn{TimeControl::end_step}: Courant and diffusion numbers give the next $\Delta t$.
+\end{enumerate}
+
+The processes registered by \fn{Model::add_default_processes} are, in this order:
+\fn{PositiveVapor} (\nl{ptype=0}) or \fn{MorrisonProcess} (\nl{ptype=5}); \fn{Surface}
+(\nl{bbc=3}); \fn{Radiation} (\nl{radopt=2}); \fn{Sgs} (\nl{sgsmodel=1}); \fn{LargeScaleForcing}
+(\nl{testcase}$\,\ge1$). The order matters only where two processes add to the same tendency,
+and then it reproduces the order of the sums in \fn{solve1.F}. \fn{Model::require_complete}
+stops the run if an option needs a process that is not registered.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[font=\footnotesize, node distance=3mm,
+  box/.style={draw=navy, rounded corners=2pt, fill=ivory, align=left, inner sep=3pt, text width=10.5cm},
+  arr/.style={-{Latex[length=2mm]}, navy}]
+\node[box] (a) {\textbf{begin\_tendencies}\quad Rayleigh damping (set), $-f(v_g{+}V_m)$, $f(u_g{+}U_m)$};
+\node[box, below=of a] (b) {\textbf{add\_tendencies}\quad Radiation: $\theta$ heating \;|\; Sgs: $\partial_j\tau_{ij}$, $\partial_j F_j$, TKE \;|\; LargeScaleForcing};
+\node[box, below=of b] (c) {\textbf{end\_tendencies}\quad \fn{ppten} from $\dot\theta,\dot q_v$ at fixed $\rho$; add held-over microphysics tendencies};
+\node[box, below=of c] (d) {\textbf{advance}, stages $r=1,2,3$, $\Delta t_r=\Delta t/(4-r)$:\\
+\quad thermo coefficients $\to$ velocity advection $\to$ \textbf{acoustic steps} ($u,v$ explicit; $w,\pi'$ implicit)\\
+\quad $\to$ $\theta$, $q$, TKE advection with the time-averaged velocities\\
+\quad last stage: remove held-over tendencies, $p$ and $\rho$ from EOS, dry-mass correction};
+\node[box, below=of d] (e) {\textbf{adjust}\quad Morrison (or $q_v\ge0$); translate $z_0,u_*,T_s$};
+\node[box, below=of e] (f) {\textbf{finish}\quad new microphysics tendencies; halos; $n{+}1\to$ ``a'' arrays; $1/\rho$, $\rho_f$};
+\node[box, below=of f] (g) {\textbf{diagnose}\quad surface fluxes \;|\; RRTMG every \nl{dtrad} \;|\; $K_m$, $K_h$, $\tau_{ij}$, TKE source};
+\node[box, below=of g] (h) {\textbf{end\_step}\quad CFL, $K\Delta t/\Delta x^2$ $\to$ next $\Delta t$, $n_\mathrm{sound}$};
+\foreach \x/\y in {a/b,b/c,c/d,d/e,e/f,f/g,g/h} \draw[arr] (\x) -- (\y);
+\end{tikzpicture}
+\caption{The step, \fn{Model::step}. Each box is one call; process hooks run in registration order.}
+\label{fig:step}
+\end{figure}
+
+\subsection{Data structures}
+
+\begin{itemize}
+\item \fn{FArray<N>} (\fn{share/cm1k_farray.hpp}): a Kokkos \fn{View} with Fortran-style lower
+  bounds and layout ($i$ fastest), so that \fn{a(i,j,k)} addresses the same element as in the
+  Fortran. \fn{FArray3} for fields, \fn{FArray4} for the species, \fn{FArray1} for columns.
+  Offsets between species are 64-bit, so a rank can hold more than $2^{31}$ values.
+\item \fn{Grid}, \fn{Forcing}, \fn{State}, \fn{Tendencies} (\fn{share/cm1k_state.hpp}): the
+  columns of the base state and the metrics, the large-scale profiles, the prognostic and
+  diagnostic fields, the slow tendencies.
+\item \fn{FieldRegistry} (\fn{Model::fields()}): named 2-D and 3-D fields that processes publish
+  (\fn{"ust"}, \fn{"kmh"}, \fn{"effc"}, \dots). Processes find each other's fields by name;
+  output and restart use the same names.
+\item \fn{Config} (\fn{share/cm1k_config.hpp}): the namelist, checked. \fn{Config::from_namelist}
+  is where unsupported options are refused.
+\end{itemize}

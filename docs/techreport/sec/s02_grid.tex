@@ -1,0 +1,94 @@
+\section{Grid, metrics and base state}\label{sec:grid}
+
+\subsection{Staggering and array bounds}
+
+The grid is an Arakawa C-grid, uniform in $x$ and $y$ with spacings $\Delta x$, $\Delta y$
+(\nl{dx}, \nl{dy}), and possibly stretched in $z$. The domain is periodic in both horizontal
+directions (\nl{wbc=ebc=sbc=nbc=1}) and has no terrain. The lowest $w$ level is the surface
+$z=0$ and the highest is the model top $z_\mathrm{top}$.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=1.0, font=\footnotesize]
+\draw[navy, thick] (0,0) rectangle (6.5,3);
+\draw[gray, dashed] (-0.3,1.5) -- (6.8,1.5);
+\fill[ochre] (3,1.5) circle (2.2pt);
+\node[anchor=west] at (3.15,1.8) {$\theta,\pi',q,\rho$ at $(i,j,k)$};
+\draw[-{Latex}, navy, thick] (-0.35,1.5) -- (0.35,1.5);
+\node[anchor=south east, text=navy] at (-0.05,1.75) {$u(i,j,k)$};
+\draw[-{Latex}, navy, thick] (3,-0.35) -- (3,0.35);
+\node[anchor=west, text=navy] at (3.1,0.2) {$w(i,j,k)$, $e$, $K$};
+\draw[-{Latex}, navy, thick] (3,2.65) -- (3,3.35);
+\node[anchor=west, text=navy] at (3.1,3.25) {$w(i,j,k{+}1)$};
+\node[anchor=east] at (-0.45,0) {$z_f(k)$};
+\node[anchor=east] at (-0.45,3) {$z_f(k{+}1)$};
+\node[anchor=east] at (-0.45,1.5) {$z_h(k)$};
+\node[anchor=west] at (6.7,0.4) {$x\!-\!z$ section};
+\node[anchor=west, text width=3.4cm] at (6.7,-0.3) {\scriptsize $v(i,j,k)$ sits on the south face as $u$ on the west};
+\end{tikzpicture}
+\caption{Positions of the variables. Scalars at $z_h(k)$, $w$, TKE and the eddy viscosities at $z_f(k)$.}
+\label{fig:grid}
+\end{figure}
+
+On a rank, owned scalar points are $i=1..n_i$, $j=1..n_j$, $k=1..n_k$. Arrays carry three halo
+points in $x$ and $y$ (\fn{Bounds::ngxy=3}, the width of the fifth-order stencils) and one
+ghost level below and above (\fn{ngz=1}). $u$ is stored for $i=1..n_i{+}1$, $v$ for
+$j=1..n_j{+}1$, and $w$, TKE and $K$ for $k=1..n_k{+}1$. A face on a rank boundary ($u$ at
+$i=n_i{+}1$) is computed on both ranks from the same inputs and therefore holds the same bits on
+both; no exchange reconciles them.
+
+\impl{share/cm1k_config.hpp}{Bounds}
+\impl{share/cm1k_state.hpp}{Grid, State, Tendencies}
+
+\subsection{Vertical coordinate and map factors}
+
+Let $z_f(k)$ be the height of $w$ level $k$ ($z_f(1)=0$) and $z_h(k)=\tfrac12[z_f(k)+z_f(k{+}1)]$
+that of scalar level $k$. With the nominal spacing $\Delta z$ (\nl{dz}) the map factors are
+\begin{equation}
+m_h(k) = \frac{\Delta z}{z_f(k{+}1)-z_f(k)},\qquad m_f(k) = \frac{\Delta z}{z_h(k)-z_h(k{-}1)},
+\end{equation}
+so that a vertical derivative is \fn{rdz*mh(k)*(a(k+1)-a(k))} for a quantity on $w$ levels
+evaluated at scalar level $k$, and \fn{rdz*mf(k)*(s(k)-s(k-1))} for a scalar evaluated at $w$
+level $k$. Scalars are interpolated linearly to $w$ levels with
+\begin{equation}
+\bar s(k) = c_1(k)\,s(k{-}1) + c_2(k)\,s(k),\qquad c_2(k)=\frac{z_f(k)-z_h(k{-}1)}{z_h(k)-z_h(k{-}1)},\quad c_1=1-c_2.
+\end{equation}
+At the surface and the top, where one neighbour is missing, values on $w$ levels are extrapolated
+to second order from the three nearest scalar levels with the weights \fn{cgs1..3} (bottom) and
+\fn{cgt1..3} (top), computed by Fornberg's algorithm (\fn{Grid::set_extrapolation_weights}).
+
+\impl{init/cm1k_init.cpp}{init_vertical_grid}
+
+Four vertical grids are accepted (\nl{stretch_z}):
+\begin{description}[font=\normalfont\ttfamily]
+\item[0] uniform, $z_f(k)=(k-1)\Delta z$;
+\item[1] CM1's stretched grid: spacing \nl{dz_bot} up to \nl{str_bot}, \nl{dz_top} from
+  \nl{str_top} to \nl{ztop}, and between them a spacing that grows linearly, $z_f = z_b +
+  (s_1 + s_2 n\delta)\,n\delta$ with $n$ counted from \nl{str_bot} and $s_1$, $s_2$ fixed by the
+  end spacings. The level counts must come out whole; otherwise the run stops with the number
+  of levels needed;
+\item[3] scalar heights read from \nl{input_grid_z}, $z_f(k{+}1) = 2z_h(k) - z_f(k)$;
+\item[4] $w$ heights read from \nl{input_grid_z} ($n_z{+}1$ values).
+\end{description}
+
+\subsection{Base state}\label{sec:base}
+
+The base state is horizontally uniform and hydrostatic. From a sounding of $\theta$ and specific
+humidity (\nl{isnd=19}: BOMEX, Siebesma et al.\ 2003; \nl{isnd=20}: RICO, van Zanten et al.\
+2011; both tabulated in \fn{cm1k_init.cpp}), interpolated linearly to $z_h$, cm1k forms
+$q_{v0}=q/(1-q)$, $\theta_{v0}=\theta_0(1+q_{v0}/\epsilon)/(1+q_{v0})$, and integrates
+\begin{equation}
+\pi_0(k) = \pi_0(k{-}1) - \frac{g\,[z_h(k)-z_h(k{-}1)]}{c_p\,\tfrac12[\theta_{v0}(k)+\theta_{v0}(k{-}1)]},
+\end{equation}
+starting from the surface pressure of the sounding. Then
+$p_0 = p_{00}\pi_0^{c_p/R_d}$, $\rho_0 = p_0/[R_d\theta_0\pi_0(1+q_{v0}/\epsilon)]$,
+and $\rho_0$ at $w$ levels, $\rho_{f0}$ (\fn{rf0}), by the interpolation above. The base winds
+$u_0(z)$, $v_0(z)$ are piecewise linear (\nl{iwnd=9}: BOMEX; \nl{iwnd=11}: RICO) and are stored
+relative to the moving frame, $u_0-U_m$, $v_0-V_m$.
+
+\impl{init/cm1k_init.cpp}{init_base_state}
+
+The base state enters the dynamics in four places: as the reference for perturbations
+($\theta'$, $\pi'$), in the buoyancy (through $\theta_0$, $q_{v0}$), as the density that weights
+the advective fluxes ($\rho_0$, $\rho_{f0}$; \S\ref{sec:adv}), and as the target of the Rayleigh
+damping ($u_0$, $v_0$; \S\ref{sec:forcing}).

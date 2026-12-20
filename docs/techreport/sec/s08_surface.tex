@@ -1,0 +1,87 @@
+\section{Surface layer}\label{sec:surface}
+
+With \nl{bbc=3} the process \fn{Surface} computes, at the end of every step, the friction
+velocity $u_*$, the roughness length $z_0$ and the kinematic fluxes $F_\theta$ (\fn{thflux}, K\,m/s)
+and $F_{q_v}$ (\fn{qvflux}, m/s) over a sea surface of temperature $T_s$ (\fn{tsk}, from
+\nl{tsk0}). The sub-grid scheme turns them into the surface stress and the lowest-level
+scalar fluxes (\S\ref{sec:sgs}).
+
+\impl{surface/cm1k_surface.cpp}{Surface::diagnose}
+
+\paragraph{Lowest-level values.} From the state at the new time,
+\begin{equation}
+u_1 = \tfrac12(u_{i}+u_{i+1}) + U_m,\quad v_1 = \tfrac12(v_j+v_{j+1}) + V_m,\quad s_1=\sqrt{u_1^2+v_1^2},
+\end{equation}
+at height $z_a = z_h(1)$, and the surface pressure $p_s$ is extrapolated from the three lowest
+levels. $\theta_s = T_s(p_{00}/p_s)^{R_d/c_p}$ and $q_s$ is saturation over water at $(p_s,T_s)$.
+
+\impl{surface/cm1k_surface.cpp}{Surface::lowest_level}
+
+\paragraph{Boundary-layer depth.} For the LES cases ($1\le$\,\nl{testcase}$\,\le7$ or $\ge16$),
+$h$ (\fn{hpbl}) is the height of the $w$ level with the largest vertical gradient of
+$\theta(1+(R_v/R_d-1)q_v-q_l-q_i)$, searched from the top down. It enters only the convective
+velocity scale of the bulk scheme's diagnostics.
+
+\impl{surface/cm1k_surface.cpp}{Surface::boundary_layer_height}
+
+\subsection{Bulk scheme, \texorpdfstring{\nl{sfcmodel=1}}{sfcmodel=1}}
+
+This is CM1's neutral bulk scheme (\fn{getcecd}, \fn{sfcflux}, \fn{sfcdiags} of
+\fn{sfcphys.F}). The 10-m wind is $s_{10}=s_1\ln[(10+z_0)/z_0]/\ln[(z_a+z_0)/z_0]$.
+
+\begin{center}\small
+\begin{tabular}{L{3cm}L{11.3cm}}
+\toprule
+Option & Drag coefficient, roughness, $u_*$\\
+\midrule
+\nl{set_znt=1} & $z_0=$\,\nl{cnst_znt}; $C_d=[\kappa/\ln(10/z_0)]^2$; $u_*=\max(\kappa s_1/\ln(z_a/z_0),10^{-6})$\\
+\nl{set_ust=1} & $u_*=$\,\nl{cnst_ust}; $z_0=z_a/(e^{\kappa s_1/u_*}-1)$\\
+\nl{cecd=1} & $C_d=$\,\nl{cnstcd}; $z_0=10/(e^{\kappa/\sqrt{C_d}}-1)$\\
+\nl{cecd=2} & Deacon: $C_d = 1.1\times10^{-3}+4\times10^{-5}s_{10}$, iterated with $z_0$ and $s_{10}$\\
+\nl{cecd=3} & Fairall et al.\ (2003), Donelan et al.\ (2004): $C_d$ linear in $s_{10}$ from $10^{-3}$ at 5\,m/s to $2.4\times10^{-3}$ at 25\,m/s, clipped; iterated\\
+\bottomrule
+\end{tabular}
+\end{center}
+The iteration for \nl{cecd} 2 and 3 starts from the last step's $z_0$ and stops when $s_{10}$ changes
+by less than 0.001\,m/s; more than 20 iterations stop the run. Then
+$u_*=\max(\kappa s_1/\ln[(z_a+z_0)/z_0],10^{-6})$.
+
+With \nl{isfcflx=1} the fluxes are
+\begin{equation}
+F_\theta = C_e\,s_{10}\,(\theta_s-\theta_1),\qquad F_{q_v} = C_e\,s_{10}\,(q_s-q_{v1}),
+\end{equation}
+with $C_e=$\,\nl{cnstce} (\nl{cecd=1}), $1.1\times10^{-3}+4\times10^{-5}s_{10}$ (2) or
+$1.2\times10^{-3}$ (3); with \nl{set_flx=1} they are the constants \nl{cnst_shflx},
+\nl{cnst_lhflx} (BOMEX). RICO (\nl{testcase=7}) overrides them with the case's formulas,
+$F_\theta = 0.001094\,s_1(\theta_s-\theta_1)$ and $F_{q_v}=0.001133\,s_1(q_s-q_{v1})$, and its
+surface stress is set in the sub-grid scheme (\S\ref{sec:sgs}). The diagnostics (2-m $\theta$,
+$T$, $q$, the bulk Richardson number, $H = \rho c_pF_\theta$, $E=\rho F_{q_v}$) follow
+\fn{sfcdiags}.
+
+\impl{surface/cm1k_surface.cpp}{Surface::bulk (kernel "sfc_bulk")}
+
+\subsection{Revised MM5 scheme, \texorpdfstring{\nl{sfcmodel=3}}{sfcmodel=3}}
+
+This is WRF's SFCLAYREV (Jim\'enez et al.\ 2012) as CM1 calls it over water, one column at a
+time:
+\begin{enumerate}
+\item bulk Richardson number $Ri_b = \frac{g}{\theta_1}\,z_a\,(\theta_{v1}-\theta_{vs})/W^2$ with
+  $W^2 = s_1^2 + \max(0,\theta_{vs}-\theta_{v1}) + w_g^2$, $W\ge0.1$\,m/s, where $w_g$ is a gustiness
+  that is zero below 5\,km grid spacing; $Ri_b\le0$ if the previous $\theta_*<0$;
+\item $z/L$ from $Ri_b$ by the secant method (\fn{zolri}, \fn{zolri2}), $|Ri_b|\le250$;
+\item the integrated stability functions $\psi_m$, $\psi_h$ (when unstable, the log-profile form
+  blended with a free-convection form), from tables at intervals of 0.01 in $z/L$ up to 10 and from
+  the formulas beyond; unstable $\psi_m$ is capped at 0.9 of the log term;
+\item thermal roughness $z_{0t} = 5.5\times10^{-5}Re_*^{-0.6}$, $Re_*=u_*z_0/\nu$, clipped to
+  $[2\times10^{-9},10^{-4}]$\,m, also used for moisture;
+\item $u_* \leftarrow \tfrac12 u_* + \tfrac12\kappa W/(\ln[(z_a+z_0)/z_0]-\psi_m)$ (averaged with the
+  old value), $\theta_* = \kappa(\theta_1-\theta_s)/(\ln[(z_a+z_{0t})/z_{0t}]-\psi_h)$;
+\item Charnock roughness unless \nl{set_znt=1}: $z_0 = 0.0185\,u_*^2/g + 0.11\cdot1.5\times10^{-5}/u_*$,
+  at most $2.85\times10^{-3}$\,m;
+\item fluxes $E = \max\!\big(0, \rho\kappa u_*(q_s-q_{v1})/\psi_t\big)$ and
+  $H = -c_{pm}\rho u_*\theta_*$ (zero when $|\theta_1-\theta_s|\le10^{-5}$\,K), with $q_s$ from
+  Bolton's formula at $T_s$; $F_\theta = H/(c_{pm}\rho_f)$, $F_{q_v}=E/\rho_f$.
+\end{enumerate}
+
+\impl{surface/cm1k_sfclayrev.hpp}{sfclayrev::column, Tables::zolri}
+\impl{surface/cm1k_surface.cpp}{Surface::mm5_revised}

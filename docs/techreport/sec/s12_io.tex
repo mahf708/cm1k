@@ -1,0 +1,56 @@
+\section{Output and restart}\label{sec:io}
+
+\subsection{Output files}
+
+All netCDF files are written collectively through PnetCDF in CDF-5 format, with CM1's file names,
+variable names, units and layout, so that analysis scripts written for CM1 read them.
+\begin{center}\small
+\begin{tabular}{L{3.6cm}L{2.3cm}L{8.4cm}}
+\toprule
+File & Interval & Contents\\
+\midrule
+\fn{cm1out_NNNNNN.nc} & \nl{tapfrq} & 2-D and 3-D fields at one time; number 1 is $t=0$. The \nl{output_*} switches choose the variables (\fn{writeout.F}, \fn{writeout_nc.F})\\
+\fn{cm1out_stats.nc} & \nl{statfrq} & domain extremes and integrals (\fn{statpack.F}), chosen by the \nl{stat_*} switches\\
+\fn{cm1out_diag.nc} & \nl{diagfrq} & horizontal means, variances and fluxes, cloud statistics (\fn{domaindiag.F})\\
+\fn{stats.txt} & \nl{statfrq} & a text summary: extremes, Courant number, $\Delta t$, dry mass\\
+\fn{profiles_NNNNNN.txt} & \nl{diagfrq} & means and variances, when built without netCDF\\
+\fn{restart_NNNNNNNN.nc} & \nl{rstfrq} & the restart file (below)\\
+\bottomrule
+\end{tabular}
+\end{center}
+A variable that is switched on but not available (not ported, or its process is not in the run)
+is left out and listed at start-up. \fn{cm1k_run --files N} splits each snapshot into $N$ files by
+bands of rows, and \fn{--stripes N} sets the Lustre striping of new files. On Perlmutter, write
+through the \fn{NcFile} wrapper only: PnetCDF 1.12.3 there writes zeros when it converts
+\fn{float} or \fn{int} to \fn{NC_DOUBLE}.
+
+\impl{io/cm1k_output.cpp}{Output::write_snapshot, Output::write_statistics, Output::write_profiles}
+\impl{io/cm1k_statpack.cpp}{statistics}
+\impl{io/cm1k_domaindiag.cpp}{domain_diagnostics}
+\impl{io/cm1k_ncfile.hpp}{NcFile}
+
+\subsection{Restart}
+
+A restart file holds the owned points of everything one step hands to the next, at working
+precision; halos are exchanged after reading. A run therefore continues with the same bits on
+any number of ranks, and in single precision a file written on a CPU continues on GPUs with the
+CPU run's bits. Each array carries a checksum attribute that depends on every bit and on each
+point's global position but not on the decomposition; it is computed on the device before writing
+and verified after reading. The clock, the reference dry mass $M_1$, the options and the
+processes' scalars share one more checksum. Two restart files are equal if these attributes are
+(\fn{ncmpidump -h}).
+
+Each process declares what it keeps (\fn{Process::restart_fields}):
+\begin{description}
+\item[carried] fields that cannot be recomputed and are stored (for example \fn{rain}, \fn{prate},
+  the effective radii, \fn{lwten}, \fn{swten}, \fn{tsk}, \fn{znt}, \fn{ust});
+\item[derived] fields that follow from the state and are recomputed in \fn{initialize} (for
+  example all eleven 3-D fields of the sub-grid scheme);
+\item[scalars] such as the next radiation time and the adaptive time-step state.
+\end{description}
+A registered field that is in neither list is an error rather than a silent omission, because a
+forgotten field would make restarts inexact without any sign. With \nl{rstfrq}$\,>0$,
+\fn{cm1k_run} checks the declarations before the first step.
+
+\impl{io/cm1k_restart.hpp}{RestartFields}
+\impl{io/cm1k_restart.cpp}{Model::write_restart, Model::load_restart}

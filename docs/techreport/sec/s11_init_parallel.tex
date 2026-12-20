@@ -1,0 +1,80 @@
+\section{Initial state}\label{sec:init}
+
+\fn{initialize_case} builds a run from the namelist in the order of \fn{param.F}, \fn{base.F}
+and \fn{init3d.F}: the vertical grid (\S\ref{sec:grid}), the damping profiles, the base state
+and the forcing profiles, then the 3-D fields.
+
+\impl{init/cm1k_init.cpp}{initialize_case, init_fields}
+
+\paragraph{Fields.} $u=u_0(z)$, $v=v_0(z)$, $w=0$, $\pi'=0$, $\theta'=0$, $q_v=q_{v0}(z)$, all
+other species zero; then optionally
+\begin{itemize}
+\item a warm bubble (\nl{iinit=1}): $\theta' = \cos^2(\pi\beta/2)$\,K for $\beta<1$, with $\beta$ the
+  distance from the domain centre at 1400\,m scaled by radii of 10\,km horizontally and 1400\,m
+  vertically (\nl{iorigin} sets where $x=0$ is);
+\item random perturbations (\nl{irandp=1}) below 1600\,m (BOMEX) or 1000\,m (other cases):
+  $\theta' \mathrel{+}= 0.1\,(2r-1)$\,K, and for BOMEX also $q_v \mathrel{+}= 2.5\times10^{-5}(2r'-1)$.
+\end{itemize}
+Pressure and density follow from the equation of state. With TKE, BOMEX starts from
+$e = \max(0, 1-z/3000\,\mathrm{m})$\,m$^2$s$^{-2}$, other cases from zero.
+
+\paragraph{Random numbers.} The Fortran draws its perturbations with gfortran's
+\fn{random_number} from a fixed seed, over the whole domain on every rank, $i$ fastest, two numbers
+per point for BOMEX. cm1k reproduces that generator (xoshiro256**) and its seeding exactly, so it
+starts from the same perturbations as the Fortran. Each rank jumps directly to its own part of the
+sequence: the generator's state update is linear over GF(2), so a jump of any length is a
+$256\times256$ bit-matrix product (\fn{FortranRandom::skip}), and start-up does not grow with
+the domain. \fn{cm1k_run --member N} changes the seed as the patch \fn{oracle/cm1seed.patch} does
+for the Fortran, so ensemble members of the two models can be paired.
+
+\impl{init/cm1k_random.cpp}{FortranRandom::FortranRandom, FortranRandom::next, FortranRandom::skip}
+
+\paragraph{Starting from other states.} A run can also start from a restart file
+(\fn{--restart-file}, \S\ref{sec:io}) or from a state dumped by the instrumented Fortran
+(\fn{--restart DIR N}, \fn{Model::load_dump}), which is how the stage-by-stage comparisons with
+the Fortran are made.
+
+\section{Parallel decomposition and reproducibility}\label{sec:parallel}
+
+\paragraph{Decomposition.} The horizontal domain is split over \fn{nodex}$\times$\fn{nodey}
+MPI ranks, with the factorization of the rank count whose subdomains are closest to
+$n_i = 2n_j$ (as \fn{cm1.F}); the first $n \bmod$ \fn{nodes} ranks in each direction get one more
+point. Each rank needs at least 4$\times$4 points. Each rank owns full columns; nothing is
+decomposed vertically.
+
+\impl{share/cm1k_comm.cpp}{Decomp::layout, Decomp::make}
+
+\paragraph{Halos.} A \fn{HaloExchange} is a plan built once for a set of fields, each with its
+staggering, halo width, the directions it needs (faces only, or with corners) and its level
+range. \fn{start()} packs and posts the messages; \fn{end()} waits and unpacks. Between the two the
+caller may compute on points that do not touch the halo, which is how the step overlaps
+communication with computation (for example, the $u,v,w$ exchange of stage $r$ completes while
+$\theta$ and $q$ are advanced). A periodic direction with one rank is a local copy. With
+\fn{CM1K_GPU_AWARE_MPI=ON} device buffers go to MPI directly.
+
+\impl{share/cm1k_comm.cpp}{HaloExchange::start, HaloExchange::end}
+
+\paragraph{Exact global sums.} Sums that feed back into the state (the dry mass of
+\S\ref{sec:mass}) must not depend on the order of addition, or a different rank count or GPU
+schedule would change the bits. \fn{ExactSum} splits each term $v\in[0,2^7)$ exactly into a high
+part with 24 fractional bits and a low part with 36 more, each accumulated in a 64-bit integer;
+integer addition is associative, so the result is the same for any order, decomposition or
+device. Resolution is $2^{-60}$; \fn{sum_blocks} splits a sum into blocks of at most $2^{27}$
+terms and carries between them, so domains of any size are summed without overflow.
+
+\impl{share/cm1k_comm.hpp}{ExactSum, sum_blocks}
+\impl{share/cm1k_comm.cpp}{allreduce}
+
+\paragraph{Other ingredients of reproducibility.}
+\begin{itemize}
+\item \fn{share/cm1k_libm.hpp}: \fn{expf}, \fn{logf} and \fn{powf} with glibc's algorithms, so
+  that the device gives the bits of the CPU build; double precision uses the vendor functions.
+\item No fused multiply-add in device code unless \fn{CM1K_DEVICE_FMA=ON}.
+\item Each kernel evaluates its expression in the Fortran's order. Iteration-space tiling
+  (\fn{box3}: 128$\times$2$\times$1 on HIP, 64$\times$4$\times$1 on CUDA) changes only the speed.
+\item \fn{Model::checksum} (\fn{cm1k_run --checksum}): a hash of every prognostic field that
+  depends on each bit and on each point's global index but not on the decomposition, for
+  comparing runs across rank counts and devices.
+\end{itemize}
+
+\impl{driver/cm1k_model.cpp}{Model::checksum}

@@ -1,0 +1,131 @@
+\section{Sub-grid turbulence}\label{sec:sgs}
+
+cm1k has CM1's 1.5-order TKE closure (Deardorff 1980; \nl{sgsmodel=1}) with the UCLA change that
+TKE diffuses with twice the eddy viscosity. The process \fn{Sgs} has two halves: at the end of a
+step (\fn{Sgs::diagnose}) it computes the eddy viscosities, the stresses and the TKE source from
+the new state; at the start of the next step (\fn{Sgs::add_tendencies}) it turns them into
+tendencies of $e$, $u$, $v$, $w$, $\theta$ and every water species.
+
+\subsection{Length scale, eddy viscosities and dissipation}
+
+At each $w$ level $k=2..n_k$, with the grid scale
+\begin{equation}
+\Delta = \Big(\Delta x\,\Delta y\,\frac{\Delta z}{m_f(k)}\Big)^{1/3}\ (\nl{tconfig=1}),\qquad
+\Delta = \frac{\Delta z}{m_f(k)}\ (\nl{tconfig=2}),
+\end{equation}
+and $N^2$ from \S\ref{sec:nm}, the length scale is
+\begin{equation}
+l = \begin{cases}
+0.001\,\Delta & e\le10^{-10}\ (\text{and } e\text{ is then taken as }10^{-10}),\\
+\min\!\big(\Delta,\,\max(0.001\Delta,\ c_l\sqrt{e/N^2})\big) & N^2>10^{-6},\\
+\Delta & \text{otherwise,}
+\end{cases}
+\end{equation}
+and
+\begin{gather}
+K_{mv} = c_m\sqrt e\,l,\qquad K_{hv} = K_{mv}\,\mathrm{Pr}^{-1},\qquad
+\mathrm{Pr}^{-1} = \begin{cases}\min(1+2l/\Delta,\,3) & N^2>10^{-6}\\ 3 & \text{otherwise}\end{cases}\\
+\varepsilon = \Big(c_{e1} + c_{e2}\frac{l}{\Delta}\Big)\frac{e^{3/2}}{l},\qquad
+c_{e1} = c_m c_l^2\Big(\frac{1}{Ri_c}-1\Big),\quad c_{e2} = \max(0,\ c_m\pi^2 - c_{e1}).
+\end{gather}
+With \nl{tconfig=1} the horizontal and vertical coefficients are the same arrays
+($K_{mh}\equiv K_{mv}$). With \nl{tconfig=2}, $K_{mh} = c_m\sqrt e\sqrt{\Delta x\Delta y}$ and
+$K_{hh}=K_{mh}\mathrm{Pr}^{-1}$. With \nl{ramp_sgs=1} the constant $c_m$ grows linearly from
+0.001 to 0.1 over \nl{ramp_time} seconds (and $c_{e1}$, $c_{e2}$ with it).
+
+The part of the TKE source that does not involve the stresses is
+$S_e = -K_{hv}N^2 - \varepsilon$ (array \fn{tkesrc}).
+
+\impl{turbulence/cm1k_sgs.cpp}{Sgs::viscosity (kernel "sgs_viscosity"), tke_constants}
+
+At the surface ($k=1$), with the semi-slip lower boundary (\nl{bbc=3}),
+$K_{mh}(1) = \kappa z_0 u_*$, $K_{hh}(1) = K_{mh}(1)\,K_{hh}(2)/K_{mh}(2)$ and $e(1) = e(2)$; with
+free slip (\nl{bbc=1}) all are zero. At the top they are zero.
+
+\impl{turbulence/cm1k_sgs.cpp}{Sgs::lower_boundary}
+
+\subsection{Moist Brunt--V\"ais\"al\"a frequency}\label{sec:nm}
+
+$N^2$ at $w$ level $k$ is computed from the levels $k-1$ and $k$ (\fn{calcnm}). Let
+$q_t$ be the total water, $q_{vci}=q_v+q_c\,(+q_i)$, and $\bar T$, $\bar p$, $\bar q_t$ the
+values interpolated to the $w$ level. If the layer is subsaturated (the condensate implied by
+$q_{vci}$ in excess of saturation is at most $10^{-10}$),
+\begin{equation}
+N^2 = g\,\frac{m_f}{\Delta z}\,\ln\frac{\thr(k)}{\thr(k-1)}.
+\end{equation}
+If it is saturated with respect to liquid ($\bar T\ge273.15$\,K or no ice species), the
+saturated form of Durran and Klemp (1982) is used:
+\begin{gather}
+N^2 = g\left[\Big(\frac{m_f}{\Delta z}\ln\frac{T_k}{T_{k-1}} + \frac{\Gamma}{\bar T}\Big)\Big(1+\frac{\bar T\,\partial q_s/\partial T}{\epsilon+q_s}\Big)
+ - \frac{m_f}{\Delta z}\ln\frac{1+q_{t,k}}{1+q_{t,k-1}}\right],\\
+\Gamma = g\,(1+\bar q_t)\,\frac{1+L\,q_s/(R_d\bar T)}{c_{pml} + L\,\partial q_s/\partial T},
+\end{gather}
+with $L = L_v(\bar T)$, $q_s$ from \fn{rslf}, and $\partial q_s/\partial T = 17.67\,(273.15-29.65)\,q_s/(\bar T-29.65)^2$.
+Below 233.15\,K the same form is used with ice ($L_s$, \fn{rsif}, the constants 21.8745584 and
+7.66); between 233.15 and 273.15\,K the two are weighted linearly in temperature.
+
+\impl{turbulence/cm1k_sgs.cpp}{BruntVaisala}
+
+\subsection{Stresses and shear production}
+
+The stress tensor is $\tau_{ij} = \rho K_m (\partial_j u_i + \partial_i u_j)$, with the density and
+$K$ averaged to each component's position:
+\begin{gather}
+\tau_{11} = 2\rho\,\bar K_{mh}\,\delta_x u/\Delta x,\quad
+\tau_{22} = 2\rho\,\bar K_{mh}\,\delta_y v/\Delta y,\quad
+\tau_{33} = 2\rho\,\bar K_{mh}\,m_h\,\delta_z w/\Delta z \quad(\text{scalar points}),\\
+\tau_{12} = \bar\rho\,\bar K_{mh}\Big(\frac{\delta_y u}{\Delta y}+\frac{\delta_x v}{\Delta x}\Big)\ (\text{vertical edges}),\quad
+\tau_{13} = \bar\rho_f\,\bar K_{mv}\Big(\frac{\delta_x w}{\Delta x}+\frac{m_f\delta_z u}{\Delta z}\Big),\quad
+\tau_{23}\ \text{likewise} .
+\end{gather}
+The shear production $P_s = \rho_f^{-1}\,\tau_{ij}\,\partial_j u_i$ is formed from the same
+products, interpolated to $w$ levels, and added to \fn{tkesrc}.
+
+\impl{turbulence/cm1k_sgs.cpp}{Sgs::stresses (kernels "sgs_tau_diag", "sgs_tau_shear"), Sgs::shear_production}
+
+\paragraph{Surface and top stress.} With \nl{bbc=3},
+\begin{equation}
+\tau_{13}(1) = \bar\rho_f\,\overline{u_*^2\,\frac{u_1}{\max(s_1,0.01)}},\qquad
+\tau_{13}(1)^\mathrm{RICO} = \bar\rho_f\cdot0.001229\,\bar s_1\,(u+U_m),
+\end{equation}
+with $u_1$, $s_1$ the ground-relative wind and speed at the lowest level (\S\ref{sec:surface})
+and the overbar an average to the $u$ point; $\tau_{23}$ likewise. With \nl{bbc=1} (free slip),
+$\tau_{13}(1)=\tau_{13}(2)$. At the top (\nl{tbc=1}) $\tau_{13}(n_k{+}1)=\tau_{13}(n_k)$.
+
+\impl{turbulence/cm1k_sgs.cpp}{Sgs::surface_stress}
+
+\subsection{Tendencies, implicit in the vertical}
+
+Horizontal fluxes are explicit. Vertical diffusion is backward Euler (\fn{vialpha=1}): for each
+column a tridiagonal system $(I - \Delta t\,\mathcal L_z)\,s^* = s^n + \Delta t\,b$ is solved, where
+$\mathcal L_z$ is the vertical diffusion operator and $b$ the boundary fluxes, and the tendency
+$\rho(s^*-s^n)/\Delta t$ is added together with the horizontal terms.
+
+\begin{center}\small
+\begin{tabular}{L{1.5cm}L{8.6cm}L{4.6cm}}
+\toprule
+Field & Tendency & Function (kernel)\\
+\midrule
+$u$ & $\bar\rho^{-1}\big[\delta_x\tau_{11}/\Delta x + \delta_y\tau_{12}/\Delta y + m_h\delta_z\tau_{13}/\Delta z\big]$; the $K_{mv}\partial_z u$ part of $\tau_{13}$ implicit, the $\partial_x w$ part and the surface stress explicit & \fn{Sgs::diffuse_u} (\fn{sgs_turbu})\\
+$v$ & likewise with $\tau_{12}$, $\tau_{22}$, $\tau_{23}$ & \fn{Sgs::diffuse_v} (\fn{sgs_turbv})\\
+$w$ & $\rho_f^{-1}\big[\delta_x\tau_{13}/\Delta x + \delta_y\tau_{23}/\Delta y\big]$ + implicit vertical diffusion with $K_{mh}$ & \fn{Sgs::diffuse_w} (\fn{sgs_turbw})\\
+$\theta$, $q_x$ & $\rho^{-1}\big[\delta_x(\bar\rho\bar K_{hh}\delta_x s)/\Delta x^2 + \delta_y(\cdot)/\Delta y^2\big]$ + implicit $\rho^{-1}\partial_z(\rho_f K_{hv}\partial_z s)$; surface flux at $k=1$ & \fn{Sgs::diffuse_scalars} (\fn{sgs_turbs})\\
+$e$ & $S_e + P_s + \rho_f^{-1}\big[\partial_x(2\bar\rho_f\bar K_{mh}\partial_x e) + \partial_y(\cdot) + \partial_z(2\rho\bar K_{mv}\partial_z e)\big]$ & \fn{Sgs::diffuse_tke} (\fn{sgs_turbt})\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Points to note when reading these kernels:
+\begin{itemize}
+\item The vertical diffusion of $w$ uses $K_{mh}$, as in the Fortran; with \nl{tconfig=1} this
+  is the same array as $K_{mv}$.
+\item TKE diffuses with $2K_m$ (UCLA change A1), and with \nl{bbc=3} no TKE flux crosses the
+  surface; with \nl{bbc=1} the flux between levels 1 and 2 is included.
+\item The surface fluxes $F_\theta$ (\fn{thflux}) and $F_{q_v}$ (\fn{qvflux}) of
+  \S\ref{sec:surface} enter $\theta$ and $q_v$ only, as $\Delta t\,\rho_f(1)F\,m_h(1)/(\rho\Delta z)$
+  in the right-hand side of the lowest level, when \nl{bbc=3} and \nl{isfcflx=1}.
+\item All scalars share one factored matrix per column (\fn{sgs_scalar_matrix}); $\theta$ is
+  diffused as $\theta-\theta_r$.
+\end{itemize}
+
+\impl{turbulence/cm1k_sgs.cpp}{Sgs::add_tendencies, VelocityColumn}

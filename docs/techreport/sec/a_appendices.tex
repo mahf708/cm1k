@@ -1,0 +1,86 @@
+\section{Validation against the Fortran}\label{app:validation}
+
+The reference is cm1-ucla \fn{78c10fc} built with GNU Fortran 14.3 and \fn{-ffp-contract=off},
+instrumented to dump the full state between the parts of a step (patches in \fn{oracle/}). The
+comparisons are run by \fn{tests/validation/cm1k_validate} in two modes: \fn{stages}, which
+starts each part of a step from the Fortran's own input and compares its output, and \fn{run},
+which runs freely and compares later steps. ``Identical'' means the same bits at every owned point.
+The full tables are in \fn{docs/reports/}.
+
+\begin{center}\small
+\begin{tabular}{L{4.2cm}L{6.6cm}L{3.4cm}}
+\toprule
+Part & Single precision (production) & Report\\
+\midrule
+Dynamical core (dry) & identical on CPU and A100: every stage, and 100-step runs & 01\\
+Initial state and driver & identical on CPU (1, 16 ranks) and A100; equal checksums on 1--32 A100s & 03\\
+Morrison microphysics & identical on CPU and A100, scheme alone and whole microphysics step; warm rain, ice, hail & 02\\
+Sub-grid turbulence and surface & identical on CPU and A100, one call and free runs; \nl{sfcmodel} 1 and 3 & 04\\
+RRTMG & identical on CPU and A100: 15 reference calls and 390 steps of RICO across sunset & 07\\
+Full BOMEX (6 h) and RICO (24 h) & identical wherever the full state was compared; same 60-s statistics for the whole runs & 08\\
+Restart & same bits as an uninterrupted run, any rank count, CPU to GPU & 05\\
+AMD MI250X (HIP) & the Fortran's bits for BOMEX, RICO and an ice supercell & 09\\
+Output files & every shared snapshot variable within CM1's write rounding; statistics within $10^{-5}$ & 06\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+In double precision cm1k is identical on the CPU within a step. Over many steps the Fortran's
+dry-mass sum, whose order depends on the loop and the decomposition, introduces last-bit
+differences; with the same exact sum patched into the Fortran (\fn{oracle/exact_mass.patch}) the
+double-precision runs are identical as well (report 04). On GPUs, double precision uses the vendor
+\fn{exp}/\fn{pow} and agrees to round-off.
+
+The BOMEX and RICO statistics of cm1k on an A100 equal those of the Fortran with the same random
+numbers (for example BOMEX cloud cover 8.77\% in both over hours 3--6), and both lie in the
+spread of a 48-member Fortran ensemble with other random numbers (report 08).
+
+\section{Performance}\label{app:performance}
+
+Single precision, all physics (Morrison, RRTMG, \nl{sfcmodel=3}, \nl{tconfig=2}, moving grid),
+RICO sounding and forcing; numbers from reports 10 and 11.
+\begin{itemize}
+\item On Perlmutter A100s (80 GB), 64 million points per GPU: about 0.83\,s per step (RRTMG every
+  60\,s), after the kernel work of PR 16; the 200\,km grid at 40\,m (5000$\times$5000$\times$164)
+  takes 0.84\,s per step on 64 A100s.
+\item On Frontier, from 1 to 4096 GCDs ($2.6\times10^{11}$ points) the speed per GCD stays within
+  4\%. One MI250X (two GCDs) is about 1.4 A100s.
+\item Cost of one simulated day on Frontier: about 190 node-hours for grid A (40\,m, 164 levels),
+  1,500 for B (20\,m, 164 levels) and 3,600--3,900 for C (20\,m isotropic, 400 levels). A was
+  measured over 6 simulated hours with clouds and rain; B and C are extrapolated from 60 steps.
+\item Restart: a file of 8.4 billion points (783\,GB) takes 45\,s to write from 32 GPU nodes and
+  88\,s to read (report 05).
+\end{itemize}
+Where the time goes, and which kernels were tuned, is in reports 01, 10 and 11; the tuning
+reported there kept every bit of the result.
+
+\section{Deliberate differences from CM1}\label{app:diffs}
+
+\begin{itemize}
+\item \textbf{Point count in the mass correction} is formed in floating point. The Fortran's
+  default-integer $n_xn_yn_z$ overflows above $2^{31}$ points (\fn{Dyncore::conserve_mass}).
+\item \textbf{Global sums are exact} and independent of the order of addition (\fn{ExactSum}).
+  The Fortran's are not; see Appendix~\ref{app:validation}.
+\item \textbf{\nl{rad_full_sun=1}} restores the sunlight that CM1's shortwave loses under a low
+  model top (\S\ref{sec:radiation}). The default keeps CM1's behaviour.
+\item \textbf{Restart files} are cm1k's own: one CDF-5 file, independent of the decomposition,
+  with per-array checksums. CM1's restart files (\nl{irst=1}) are not read.
+\item \textbf{Warnings} at start-up for two CM1 behaviours that are kept: the low-top sunlight
+  loss and the start minute that does not move the sun.
+\item \textbf{Option checking.} An unported option stops the run; CM1 would run with it.
+\end{itemize}
+All other behaviour, including the Fortran's quirks, is reproduced on purpose, because the
+Fortran is the reference; the places where that looks surprising are commented in the code.
+
+\section{Where to look next}
+
+\begin{itemize}
+\item \fn{docs/DESIGN.md}: why the code is organized as it is (process interface, field layout,
+  PnetCDF, Kokkos and EKAT choices).
+\item \fn{docs/STATE.md}: which arrays hold valid halo points at each moment of the step, and how
+  to restart.
+\item \fn{docs/reports/00}--\fn{11}: the measured validation and performance results summarized
+  above.
+\item \fn{tests/}: unit tests by component, and \fn{tests/validation/cm1k_validate.cpp}, the
+  comparison driver.
+\end{itemize}

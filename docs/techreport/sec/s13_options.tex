@@ -1,0 +1,118 @@
+\section{Namelist options and running the model}\label{sec:options}
+
+cm1k reads CM1's \fn{namelist.input} unchanged (\fn{share/cm1k_namelist.cpp}). Every option
+that changes what the model computes is checked in \fn{Config::from_namelist} or
+\fn{InitConfig::from_namelist}; a value that is not ported stops the run with
+``\fn{cm1k: not ported: <option> = <value>}''. Options that only CM1's other code paths read are
+ignored. Table~\ref{tab:options} is the complete list of what is checked.
+
+\impl{share/cm1k_config.cpp}{Config::from_namelist, read_sgs, read_surface, read_radiation}
+\impl{init/cm1k_init.cpp}{InitConfig::from_namelist}
+
+\begin{longtable}{L{3.4cm}L{3.3cm}L{7.6cm}}
+\caption{Accepted values of the namelist options that cm1k checks.}\label{tab:options}\\
+\toprule
+Option & Accepted & Notes\\
+\midrule\endfirsthead
+\toprule Option & Accepted & Notes\\ \midrule\endhead
+\multicolumn{3}{l}{\emph{Fixed by the scope}}\\
+\nl{psolver} & 3 & split-explicit compressible\\
+\nl{eqtset} & 2 & Bryan--Fritsch\\
+\nl{imoist} & 1 & \\
+\nl{idiff}, \nl{idiss}, \nl{rterm}, \nl{iptra} & 0 & no extra diffusion, dissipative heating, relaxation term, passive tracers\\
+\nl{hrdamp}, \nl{axisymm} & 0 & \\
+\nl{wbc}, \nl{ebc}, \nl{sbc}, \nl{nbc} & 1 & periodic\\
+\nl{stretch_x}, \nl{stretch_y} & 0 & uniform horizontal grid\\
+\nl{hadvordrs}, \nl{vadvordrs}, \nl{hadvordrv}, \nl{vadvordrv}, \nl{weno_order} & 5 & \\
+\nl{terrain_flag} & false & \\
+\nl{betaplane}, \nl{ipbl} & 0 & \\
+\nl{do_ib}, \nl{do_lsnudge}, \nl{do_recycle_*}, \nl{do_adapt_move} & false & \\
+\midrule
+\multicolumn{3}{l}{\emph{Dynamics and time}}\\
+\nl{cm1setup} & 0, 1 & 1: LES with the sub-grid scheme\\
+\nl{adapt_dt} & 0, 1 & 1 needs $n_x,n_y>3$ and is refused with \nl{doazimavg} or \nl{dohifrq}\\
+\nl{advwenos}, \nl{advwenov} & 0, 1, 2 & \S\ref{sec:faces}\\
+\nl{apmasscon} & 0, 1 & \S\ref{sec:mass}\\
+\nl{irdamp} & 0, 1 & \S\ref{sec:forcing}; layer at most half the domain\\
+\nl{icor} & 0, 1 & \\
+\nl{lspgrad} & 0, 2 & 2: geostrophic wind\\
+\nl{imove} & 0, 1 & \nl{umove}, \nl{vmove} read only with 1\\
+\nl{kdiv}, \nl{alph}, \nl{fcor}, \nl{rdalpha}, \nl{zd} & any & \\
+\midrule
+\multicolumn{3}{l}{\emph{Case and initial state}}\\
+\nl{testcase} & 3, 7 (initial state) & 4, 5, 10, 13, 14, 16 refused outright\\
+\nl{isnd} & 19, 20 & BOMEX, RICO soundings\\
+\nl{iwnd} & 9, 11 & BOMEX, RICO winds\\
+\nl{iinit} & 0, 1 & 1: warm bubble\\
+\nl{irandp} & 0, 1 & \\
+\nl{iorigin} & 1, 2 & \\
+\nl{ibalance}, \nl{irst} & 0 & restarts use cm1k's own files (\S\ref{sec:io})\\
+\nl{stretch_z} & 0, 1, 3, 4 & \S\ref{sec:grid}\\
+\midrule
+\multicolumn{3}{l}{\emph{Sub-grid turbulence}}\\
+\nl{sgsmodel} & 0, 1 & 1: TKE\\
+\nl{tconfig} & 1, 2 & \\
+\nl{ramp_sgs} & 0, 1 & 1 needs \nl{ramp_time}$\,>0$\\
+\nl{doimpl}, \nl{bcturbs} & 1 & \\
+\nl{horizturb} & 0 & \\
+\nl{bbc} & 1, 3 & 3 needs \nl{sgsmodel=1}\\
+\nl{tbc} & 1 & \\
+\midrule
+\multicolumn{3}{l}{\emph{Surface} (\nl{bbc=3})}\\
+\nl{sfcmodel} & 1, 3 & \\
+\nl{isfcflx}, \nl{set_znt} & 0, 1 & \\
+\nl{initsfc}, \nl{oceanmodel} & 1 & water of prescribed temperature\\
+\nl{lu0}, \nl{xland0}, \nl{pertflx} & 16, 2, 0 & \\
+\nl{tsk0} & $\ge100$\,K & \\
+\nl{cecd} & 1, 2, 3 & \nl{sfcmodel=1}\\
+\nl{set_flx}, \nl{set_ust} & 0, 1 & \nl{sfcmodel=1}; refused with \nl{testcase} 1, 2, 9, 11, 14\\
+\nl{isftcflx} & 0 & \nl{sfcmodel=3}\\
+\midrule
+\multicolumn{3}{l}{\emph{Microphysics and radiation}}\\
+\nl{ptype} & 0, 1, 5 & 1 has no process and stops at start\\
+\nl{ihail}, \nl{irain} & 0, 1 & \nl{ptype=5}\\
+\nl{ndcnst} & $>0$ & cm$^{-3}$\\
+\nl{efall}, \nl{do_subcloud_homog} & 0, false & \\
+\nl{radopt} & 0, 2 & 2 needs \nl{ptype=5} and \nl{bbc=3}\\
+\nl{dtrad} & $>0$ & \\
+\nl{rad_full_sun} & 0, 1 & cm1k only; \S\ref{sec:radiation}\\
+\bottomrule
+\end{longtable}
+
+\subsection{The \texttt{cm1k\_run} command}
+
+\begin{verbatim}
+cm1k_run <namelist.input> [--out DIR] [--set name=value] [--steps N] [--dump]
+         [--restart DIR N | --restart-file F] [--io-hint K=V] [--checksum]
+         [--member N] [--files N] [--stripes N] [--write-now] [--no-netcdf]
+\end{verbatim}
+\begin{description}[font=\normalfont\ttfamily]
+\item[--set name=value] overrides a namelist value (repeatable), e.g.\ \fn{--set nx=768}.
+\item[--steps N] stops after step $N$ (default: \nl{timax}, or \nl{run_time} if positive).
+\item[--restart-file F] continues from a cm1k restart file; \fn{--restart DIR N} from a state
+  dumped by the instrumented Fortran or by \fn{--dump}.
+\item[--member N] the random seed of ensemble member $N$ (\S\ref{sec:init}).
+\item[--checksum] prints \fn{Model::checksum} with every statistics line.
+\item[--files, --stripes, --io-hint] snapshots split into bands of rows, their Lustre stripe count, and MPI-IO or PnetCDF hints for restart files.
+\item[--write-now] after a restart, writes all output for the starting state too (it is always written at $t=0$).
+\item[--no-netcdf] text output only.
+\end{description}
+The environment variable \fn{CM1K_RRTMG_SCRATCH_GIB} bounds RRTMG's work memory per rank
+(default 4\,GiB).
+
+\impl{../app/cm1k_run.cpp}{main}
+
+\subsection{Building}
+
+cm1k builds with CMake against EKAT and its Kokkos (git submodule \fn{externals/ekat}); the
+Fortran oracle is the submodule \fn{externals/cm1-ucla}.
+\begin{verbatim}
+cmake -S . -B build -DKokkos_ENABLE_SERIAL=ON -DCM1K_DOUBLE_PRECISION=OFF
+cmake --build build -j && (cd build && ctest --output-on-failure)
+\end{verbatim}
+The CMake options are
+\fn{CM1K_DOUBLE_PRECISION} (default ON; production uses OFF), \fn{CM1K_ENABLE_MPI},
+\fn{CM1K_ENABLE_PNETCDF}, \fn{CM1K_GPU_AWARE_MPI} and \fn{CM1K_DEVICE_FMA} (OFF keeps the
+Fortran's bits). GPU builds add the usual Kokkos options (\fn{Kokkos_ENABLE_CUDA},
+\fn{Kokkos_ARCH_AMPERE80}, or HIP for MI250X); the README gives the exact commands for
+Perlmutter and Frontier.

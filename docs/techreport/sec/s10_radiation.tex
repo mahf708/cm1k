@@ -1,0 +1,76 @@
+\section{Radiation}\label{sec:radiation}
+
+\nl{radopt=2} is RRTMG longwave (16 bands, 140 g-points) and shortwave (Iacono et al.\ 2008) as in
+cm1-ucla's \fn{module_ra_rrtmg_lw.F} and \fn{\_sw.F}, called from \fn{radiation_driver.F}. It
+needs \nl{ptype=5} (for the effective radii) and \nl{bbc=3} (for the surface temperature).
+cm1k keeps RRTMG rather than RRTMGP so that it can be compared with the reference; the
+structure, a process that hands blocks of columns to a separate scheme, is that of EAMxx.
+
+\subsection{Schedule and heating}
+
+Radiation is computed at the start of the run and then, in the \fn{diagnose} hook, whenever the
+model time reaches the next radiation time; the interval is $\max(\nl{dtrad},\Delta t)$. Between
+calls the heating rates are held fixed and added every step as a $\theta$ tendency:
+\begin{equation}
+\dot\theta_\mathrm{rad} = \Big(1-\frac{R_d}{c_p}\Big)\frac{Q_\mathrm{sw}+Q_\mathrm{lw}}{\pi_0+\pi'},
+\qquad Q = \frac{c_p}{c_{vm}}\,Q_\mathrm{RRTMG},
+\end{equation}
+where $Q_\mathrm{RRTMG}$ is the heating rate (K/s) at constant pressure that RRTMG returns and
+$c_{vm} = c_v + c_{vv}q_v + c_{pl}(q_c+q_r) + c_{pi}(q_i+q_s+q_g)$; the conversion is applied once,
+after each call. This reproduces \fn{solve1.F} for \nl{eqtset=2}.
+
+\impl{radiation/cm1k_radiation.cpp}{Radiation::diagnose, Radiation::call (kernel "rad_rcvm"), Radiation::add_tendencies}
+
+\subsection{Inputs per column}
+
+\begin{itemize}
+\item Temperature $T=(\theta_0+\theta')(\pi_0+\pi')$, pressure $p$, $q_v$, $q_c$, $q_i$, $q_s$ and the
+  effective radii of the microphysics at each level.
+\item Interface temperatures interpolated with $c_1,c_2$ ($T_s$ at the surface, extrapolated at
+  the top). Interface pressures from the surface pressure downwards by the weight of the moist
+  air, $p_{k+1}=p_k - (1+q_v)\rho g\,\Delta z/m_h$, so that they always decrease with height.
+\item Cloud fraction after Xu and Randall (1996), from the relative humidity with respect to a
+  mixture of liquid and ice saturation weighted by the frozen share of the condensate:
+  \begin{equation}
+  C = \Big(\frac{q_v}{q_s}\Big)^{0.25}\Big[1-\exp\Big(-\frac{100\,q_\mathrm{cld}}{(q_s-q_v)^{0.49}}\Big)\Big],
+  \end{equation}
+  with $C=1$ when saturated, $C=0$ below $q_\mathrm{cld}=10^{-12}$ and for $C<0.01$, and the
+  exponent bounded at $-6.9$ (\fn{cloud_fraction}). Cloud overlap is maximum-random through McICA.
+\item Surface emissivity 0.98, albedo 0.08, water surface.
+\item CO$_2$ $= (280 + 90\,e^{0.02(\mathrm{year}-2000)})\times10^{-6}$; ozone from an annual mean of
+  summer and winter profiles; no aerosol.
+\item Above the model top, the longwave adds layers of about 4\,hPa; the shortwave one layer (see below).
+\end{itemize}
+
+\impl{radiation/cm1k_radiation.cpp}{Radiation::load, cloud_fraction}
+\impl{radiation/cm1k_rrtmg.cpp}{Rrtmg::Rrtmg, Rrtmg::set_background, co2_vmr}
+
+\subsection{The sun}
+
+From the start date (\nl{year}, \nl{month}, \nl{day}, \nl{hour}) and the domain centre
+(\nl{ctrlat}, \nl{ctrlon}): the Julian day, the declination from an obliquity of 23.5$^\circ$, the
+eccentricity factor (so that the solar constant is $1370\times$ that factor), and the cosine of
+the zenith angle at the middle of the radiation interval with the equation of time. As in CM1, the
+start minute and second count for the date but not for the hour angle; cm1k warns about it.
+
+\impl{radiation/cm1k_radiation.cpp}{sun_at}
+
+\paragraph{A shortcoming of CM1 that cm1k can correct.} RRTMG's shortwave puts the sunlight of
+five of its 14 bands into the first layer above 96\,hPa. CM1 adds one layer between the model top
+and space, centred at half the pressure of the top; if the top is below the 191\,hPa level
+(about 12\,km), no layer is above 96\,hPa and those bands stay dark. For RICO the incoming flux at
+the top is 949.7 instead of 1023.5\,W/m$^2$ (7.2\% less). cm1k reproduces this by default, warns at
+start-up (\fn{Radiation::warnings}), and gives those bands their light with \nl{rad_full_sun=1},
+which is not a CM1 option. The 20\,m grid with an 8\,km top is affected
+(\fn{docs/reports/07_rrtmg.md}; cm1-ucla issue 2).
+
+\subsection{Execution}
+
+One column needs about 99\,kB (single) or 190\,kB (double) of work space for RICO, much more than
+its share of the model fields, so RRTMG works through a rank's columns in blocks sized to a
+scratch budget (\fn{CM1K_RRTMG_SCRATCH_GIB}, in GiB). The McICA random numbers are seeded from the
+digits of the four lowest layer pressures, as in the Fortran, so the result does not depend on
+the block size or the decomposition.
+
+\impl{radiation/cm1k_rrtmg.cpp}{Rrtmg::run, Rrtmg::scratch_bytes}
+\impl{radiation/cm1k_rrtmg_common.hpp}{Kiss}

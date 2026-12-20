@@ -1,0 +1,61 @@
+\section{How to read this report}\label{sec:reading}
+
+\paragraph{Code references.} Every equation or algorithm is followed by a shaded line such as
+\impl{dynamics/cm1k_sound.cpp}{Sound::run}
+which names the file (relative to \fn{src/cm1k/} in the cm1k repository) and the function or
+kernel that computes it. Kernels are Kokkos \fn{parallel_for} loops and carry a string label
+(\fn{"sound_up"}, \fn{"sgs_turbw"}, \dots); where a function has several, the label is given
+too, so that it can be found with \fn{grep} and in profiler output. Where it helps, the Fortran
+routine of cm1-ucla that the code reproduces is named as well (\for{sound.F}); the comments at the
+top of most cm1k functions name it too.
+
+\paragraph{Notation.} The model integrates in a frame that may move with the constant velocity
+$(U_m,V_m)$ (\nl{umove}, \nl{vmove}; zero unless \nl{imove=1}). Base-state quantities, functions of
+height only, carry a subscript 0: $\theta_0(z)$, $\pi_0(z)$, $\rho_0(z)$, $q_{v0}(z)$. Perturbations
+are $\theta'=\theta-\theta_0$ (array \fn{tha}/\fn{th3d}) and $\pi'=\pi-\pi_0$ (\fn{ppi}/\fn{pp3d}),
+where $\pi=(p/p_{00})^{R_d/c_p}$ is the Exner function and $p_{00}=10^5$\,Pa. Water species are
+mixing ratios $q_x$ (kg/kg of dry air) and number concentrations $n_x$ (per kg of dry air), stored
+together in the four-dimensional array \fn{q3d(i,j,k,n)}. $\rho$ is the density of dry air. The
+constants are those of CM1's \fn{constants.F} (Table~\ref{tab:constants}).
+
+\paragraph{Index conventions.} Arrays are indexed as in the Fortran, from 1 at the first owned
+point: \fn{a(i,j,k)}, $i=1..n_i$, $j=1..n_j$, $k=1..n_k$ on each MPI rank. Scalars sit at cell
+centres, $u(i,j,k)$ on the west face of cell $(i,j,k)$, $v$ on the south face, $w(i,j,k)$ on the
+bottom face (Fig.~\ref{fig:grid}). Discrete operators are written with the code's array names
+where that is clearer than calculus: \fn{rdx}$=1/\Delta x$, \fn{rdz}$=1/\Delta z$, \fn{mh},
+\fn{mf} are the vertical map factors of \S\ref{sec:grid}.
+
+\paragraph{Two time levels.} The state at the start of the step, time $n$, is held in the ``a''
+arrays (\fn{ua}, \fn{va}, \fn{wa}, \fn{ppi}, \fn{tha}, \fn{qa}, \fn{tkea}); the arrays being
+advanced through the Runge--Kutta stages are the ``3d'' arrays (\fn{u3d}, \dots, \fn{q3d},
+\fn{tke3d}). At the end of the step the 3d arrays are copied into the a arrays
+(\fn{Dyncore::finish}). Slow tendencies computed once per step are \fn{uten1}, \fn{vten1},
+\fn{wten1}, \fn{thten1}, \fn{qten}, \fn{tketen} (struct \fn{Tendencies} in
+\fn{share/cm1k_state.hpp}).
+
+\paragraph{Precision and the bit-for-bit rule.} \fn{Real} is \fn{float} or \fn{double}
+(\fn{-DCM1K_DOUBLE_PRECISION}); production CM1 runs in single precision. Each kernel keeps the
+Fortran's order of operations and the precision of every intermediate, and the device uses
+CM1's own \fn{expf}/\fn{logf}/\fn{powf} algorithms (\fn{share/cm1k_libm.hpp}). In single
+precision cm1k therefore produces the same bits as the Fortran built with
+\fn{-ffp-contract=off}, on CPUs and on GPUs, in the comparisons listed in
+Appendix~\ref{app:validation}. This explains some code that would otherwise look odd: sums
+written in a fixed order, $\theta-300$\,K used in differences, values below $10^{-30}$ set to
+zero (\fn{smeps}), and loops that seem to repeat a Fortran quirk. Such places are commented in the
+code; the deliberate differences from the Fortran are collected in Appendix~\ref{app:diffs}.
+
+\begin{table}[h]
+\centering\small
+\caption{Physical constants (\fn{share/cm1k_constants.hpp}, \fn{Constants::make} and namespace
+\fn{phys}). Values for testcases other than 4 and 5.}\label{tab:constants}
+\begin{tabular}{llll}
+\toprule
+$g$ & 9.81 m s$^{-2}$ & $R_d$, $R_v$ & 287.04, 461.5 J kg$^{-1}$K$^{-1}$\\
+$c_p$, $c_v=c_p-R_d$ & 1005.7, 718.66 J kg$^{-1}$K$^{-1}$ & $c_{pv}$, $c_{vv}=c_{pv}-R_v$ & 1870, 1408.5 J kg$^{-1}$K$^{-1}$\\
+$c_{pl}$, $c_{pi}$ & 4190, 2106 J kg$^{-1}$K$^{-1}$ & $L_v(0\,^\circ\mathrm{C})$, $L_s$ & 2.501$\times10^6$, 2.834$\times10^6$ J kg$^{-1}$\\
+$p_{00}$ & $10^5$ Pa & $\epsilon=R_d/R_v$ & 0.62197\\
+$\kappa$ (von K\'arm\'an) & 0.40 & $\theta_r$ (\fn{th0r}) & 300 K\\
+$c_m$, $c_l$, $Ri_c$ (TKE) & 0.10, 0.8165, 0.25 & \fn{epsilon} (WENO) & $10^{-18}$\\
+\bottomrule
+\end{tabular}
+\end{table}

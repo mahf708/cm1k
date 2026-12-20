@@ -1,0 +1,75 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{booktabs,array,longtable,tabularx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage[colorlinks=true,linkcolor=navy,urlcolor=navy,citecolor=navy]{hyperref}
+
+\definecolor{navy}{RGB}{24,42,84}
+\definecolor{ochre}{RGB}{176,122,30}
+\definecolor{ivory}{RGB}{250,246,236}
+
+\setlist{itemsep=1pt,topsep=3pt}
+\setlength{\emergencystretch}{3em}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+% \impl{file under src/cm1k}{function}: where an equation lives in the code
+\newcommand{\impl}[2]{\par\smallskip\noindent{\small\colorbox{ivory}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\raggedright\strut\textcolor{navy}{\textsf{code}}\ \texttt{\detokenize{#1}}\ \textcolor{ochre}{$\blacktriangleright$}\ \texttt{\detokenize{#2}}\strut}}}\par\smallskip}
+\newcommand{\for}[1]{{\small\textcolor{ochre}{\textsf{Fortran:}}\ \texttt{\detokenize{#1}}}}
+\newcommand{\nl}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\fn}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\ddt}[1]{\frac{\partial #1}{\partial t}}
+\newcommand{\pp}{\pi'}
+\newcommand{\thr}{\theta_\rho}
+
+\title{\textbf{cm1k: technical description of the model}\\[4pt]
+\large Equations, discretization, and where each one lives in the code}
+\author{Naser Mahfouz and Maria J. Chinita\\[2pt]\small(draft for the authors' review)}
+\date{cm1k \texttt{main} as of 20 December 2026; oracle \texttt{mchinita/cm1-ucla} at \texttt{78c10fc}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent cm1k is a C++/Kokkos implementation of the UCLA version of Cloud Model~1 (CM1 r21.0 with
+the UCLA changes), restricted to the configuration used for large-eddy simulation of shallow
+cumulus over the ocean: the Bryan--Fritsch moist compressible equations on a doubly periodic
+C-grid without terrain, a three-stage Runge--Kutta step with split acoustic modes, fifth-order
+upwind or WENO advection, a Deardorff 1.5-order TKE closure, two surface-layer schemes, Morrison
+two-moment microphysics, RRTMG radiation, prescribed large-scale forcing and a translating grid.
+This report states the equations each part solves in the discrete form the code uses, and names
+for every equation the file and function that implement it, so that a reader can go from a
+formula to the loop that computes it. It also lists which namelist options are accepted and which
+are refused, how the run is driven, and how the parallel decomposition, output and restart work.
+Validation and performance are summarized in appendices with pointers to the full reports.
+\end{abstract}
+
+\tableofcontents
+\clearpage
+
+\input{sec/s00_reading}
+\input{sec/s01_overview}
+\input{sec/s02_grid}
+\input{sec/s03_equations}
+\input{sec/s04_time}
+\input{sec/s05_advection}
+\input{sec/s06_forcing}
+\input{sec/s07_sgs}
+\input{sec/s08_surface}
+\input{sec/s09_micro}
+\input{sec/s10_radiation}
+\input{sec/s11_init_parallel}
+\input{sec/s12_io}
+\input{sec/s13_options}
+\appendix
+\input{sec/a_appendices}
+
+\input{sec/refs}
+
+\end{document}
