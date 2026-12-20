@@ -1,8 +1,8 @@
 # A trillion points on Frontier
 
-20 December 2026. Code: branch `claude/tera`. Single precision. **Draft: the runs at 1e12 points and the last tests are queued.**
+20 December 2026. Code: branch `claude/tera`. Single precision. **Draft: the run at 1e12 points is queued.**
 
-**Result so far: 1e12 points should fit on about 1,024 nodes (estimate). What limits a tera-LES is the cost, not the memory.** With the changes below,
+**Result so far: 1e12 points should fit on 1,024 nodes: their share per GCD ran on one node and used 52 of 64 GiB. What limits a tera-LES is the cost, not the memory.** With the changes below,
 the GPU share of a 1e12-point run on 4,096 nodes takes 0.59 s per step in clear sky instead of 0.82 s, with the same bits.
 
 ## The grid
@@ -13,7 +13,7 @@ the GPU share of a 1e12-point run on 4,096 nodes takes 0.59 s per step in clear 
 ## Memory and cost, before the changes
 
 From the one-node runs of report 10's thread (job 6206780): about 400 bytes per point and 6.6 GiB per GCD. So 1e12 points need at least 820 nodes; on 1,024 a GCD
-uses about 52 of its 64 GB.
+uses about 52 of its 64 GiB. Measured later on one node with that share per GCD: 52.1 GiB (job 6207326).
 
 | Grid | Node-hours per simulated day, with clouds (factor 1.27), without radiation and files |
 |---|---|
@@ -52,8 +52,8 @@ All runs of one case have the same checksum.
 - More levels at once: three upwards is 7% slower, three or four downwards 0 to 1%. A first version that looped over an array of levels put it on the stack and took up to 2.6 times as long per step.
 - Other rank layouts: subdomains of 456 x 57 are 1% faster than 228 x 114, 114 x 228 is 15% slower, 57 x 456 22%. Long in i is good for this GPU.
 
-**The bigger share is slower per point.** The share of 1,024 nodes (8 GCDs on one node, 457 x 228 x 1170 each, 20 steps, job 6207212) takes 2.679 s/step, or 3.64e8 point-steps/s
-per node, against 4.14e8 for the share of 4,096 nodes: 12% less. Why is not known. One radiation call takes 10.0 s there and 2.5 s on the smaller share.
+**The bigger share is slower per point.** The share of 1,024 nodes (8 GCDs on one node, 457 x 228 x 1170 each, 20 steps) takes 2.60 to 2.68 s/step (jobs 6207326, 6207212), or 3.64e8 to 3.75e8
+point-steps/s per node, against 4.14e8 for the share of 4,096 nodes: 9 to 12% less. Why is not known. One radiation call takes 10.0 s there and 2.5 s on the smaller share.
 
 ## Cost with these changes
 
@@ -61,8 +61,8 @@ Clouds made a step 1.27 times as long on main. Clear steps became 1.40 times fas
 
 | 200 km, 6.84 m, 1e12 points | 1,024 nodes | 4,096 nodes |
 |---|---|---|
-| Node-hours per simulated day, clear | 192,000 | 169,000 |
-| Same, RICO-like clouds | 285,000 | 250,000 |
+| Node-hours per simulated day, clear | 187,000 to 192,000 | 169,000 |
+| Same, RICO-like clouds | 280,000 to 285,000 | 250,000 |
 | Simulated hours per day of wall time, with clouds | 2.1 | 9.4 |
 
 These are extrapolated from 8 and 64 GCDs, assuming flat weak scaling. The same estimate with main is 300,000 on 4,096 nodes. One simulated hour costs 10,000 to 12,000 node-hours. The 354 km
@@ -80,9 +80,15 @@ The cases differ (deep convection there, shallow here), so only size and through
 
 ## Tests
 
-Single precision, job 6207212: 32 of 32 unit tests in both precisions; every compared state of four Fortran cases is the same to the last bit (99, 354, 352 and 354 stage
-fields, and two free runs of 38 each); RICO restarted from 4 ranks on 3 and on 8 (`nodex` 0, 2 and 8) gives the same files. codex and agy reviewed the code; their
-valid points are fixed. A NaN in the wind no longer spreads to a skipped species, but still to temperature and vapour.
+After the merge with main, job 6207326 (5 nodes, 5 minutes). Everything passed:
+
+- 32 of 32 unit tests in each precision.
+- Against the Fortran, every bit. Single precision: stages of four cases (99, 354, 352, 354 fields) and two free runs (38 each). Double precision, against the Fortran with
+  the exact dry-mass sum: stages of seven cases, initial states and free runs of four, and three restarted runs on 4 GCDs, one with RRTMG.
+- RICO restarted from 4 ranks on 3 and on 8 (`nodex` 0, 2 and 8): the same files.
+
+codex and agy reviewed the code; their valid points are fixed. A NaN in the wind no longer spreads to a skipped species, but still to temperature and vapour.
+Not tested by hand: NVIDIA GPUs and CPUs.
 
 ## Where the runs are
 
