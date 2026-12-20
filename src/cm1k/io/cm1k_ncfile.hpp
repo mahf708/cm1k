@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -47,6 +48,7 @@ public:
   static NcFile open(MPI_Comm comm, const std::string& path, bool write = false, const IoHints& hints = {});
 #endif
   static bool available();   // built with PnetCDF
+  static NcFile none() { return NcFile(-1, ""); }   // no file: for a FieldWriter that collects
 
   NcFile(NcFile&& o) noexcept;
   NcFile& operator=(NcFile&&) = delete;
@@ -147,6 +149,17 @@ public:
     }
   }
   const Real* host_data() const { return m_host.data(); }
+  // plain memory, so that a thread without Kokkos may release it
+  using Host = Kokkos::View<Real*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
+
+  // Instead of writing, keep the data in host memory, for a job in the
+  // background; `var` is then any number. write() puts it into a file, variable
+  // `id[var]`, without using Kokkos.
+  struct Piece { int var; std::vector<std::int64_t> start, count; std::shared_ptr<Real[]> data; };
+  void collect(std::vector<Piece>* into) { m_pieces = into; }
+  static void write(NcFile& f, const std::vector<Piece>& pieces, const std::vector<int>& id) {
+    for (const auto& p : pieces) f.put(id[size_t(p.var)], p.start, p.count, p.data.get());
+  }
   static constexpr size_t buffer_points = 8u << 20;   // device buffer, unless one level is larger
 
 private:
@@ -156,7 +169,9 @@ private:
   Decomp m_d;
   NcBand m_band;
   Kokkos::View<Real*, Device> m_dev;
-  Kokkos::View<Real*, Device>::host_mirror_type m_host;
+  std::shared_ptr<Real[]> m_memory;
+  Host m_host;                                  // all of m_memory
+  std::vector<Piece>* m_pieces = nullptr;
 };
 
 } // namespace cm1k

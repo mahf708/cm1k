@@ -13,7 +13,7 @@ the GPU share of a 1e12-point run on 4,096 nodes takes 0.59 s per step in clear 
 ## Memory and cost, before the changes
 
 From the one-node runs of report 10's thread (job 6206780): about 400 bytes per point and 6.6 GiB per GCD. So 1e12 points need at least 820 nodes; on 1,024 a GCD
-uses about 52 of its 64 GiB. Measured later on one node with that share per GCD: 52.1 GiB (job 6207326).
+uses about 52 of its 64 GiB. Measured later on one node with that share per GCD: 52.1 GiB (jobs 6207326, 6207469).
 
 | Grid | Node-hours per simulated day, with clouds (factor 1.27), without radiation and files |
 |---|---|
@@ -80,9 +80,12 @@ The cases differ (deep convection there, shallow here), so only size and through
 
 ## Tests
 
-After the merge with main, job 6207326 (5 nodes, 5 minutes). Everything passed:
+After the merge with main up to PR 38 (budgets and new output): job 6207469 (5 nodes), with three checks repeated in 6207535 and 6207539 because Lustre was
+slow during the first (statistics took 37 s instead of 0.2 s, one Fortran dump gave a short read, two radiation tests timed out). Everything passed:
 
-- 32 of 32 unit tests in each precision.
+- 36 of 36 unit tests in each precision, among them PR 38's twelve steps with all physics that must give fixed checksums. That test first failed with this branch: it puts cloud
+  into the state between steps, so the levels to skip were out of date and mixing left the new cloud out. Main's own test passes on Frontier (job 6207468). Code that
+  writes water between steps now calls `Dyncore::refresh_levels()` (docs/STATE.md); with it the checksums are the fixed ones.
 - Against the Fortran, every bit. Single precision: stages of four cases (99, 354, 352, 354 fields) and two free runs (38 each). Double precision, against the Fortran with
   the exact dry-mass sum: stages of seven cases, initial states and free runs of four, and three restarted runs on 4 GCDs, one with RRTMG.
 - RICO restarted from 4 ranks on 3 and on 8 (`nodex` 0, 2 and 8): the same files.

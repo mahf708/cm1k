@@ -113,6 +113,10 @@ Kept by default, because the references have them. Reported in
    `second`. A start at 21:38 has the sun of 21:00. cm1k warns; start on the hour, or
    shift `ctrlon` by 15 degrees per hour.
 
+3. **Direct beam at sunrise.** `swddni` is divided by the sine of the sun's height without a limit. It is output only.
+   `fix_swddni = 1` keeps it below the sunlight that arrives.
+4. **Pressure that rises with height near 96 hPa** would read outside the gas tables. cm1k stops with a message instead.
+
 ## Tests
 
 `tests/radiation/rrtmg_tests` (CI; 1 to 4 ranks): 64 columns of the references in each
@@ -132,10 +136,15 @@ the memory fallback, the rank and columns in error messages, the cost of the slo
 - **Not tested:** land. (On thousands of GPUs it ran in [report 10](10_scaling.md).)
 - **Random numbers in single precision.** McICA seeds its random cloud samples from the fraction of the pressure in Pa. Single precision has few
   such fractions: codex counted 9,088 different seeds in 16,384 columns of RICO (all different in double precision). So some cloudy columns share their
-  samples, in CM1 too. The effect on the mean fluxes is not measured.
+  samples, in CM1 too. **This has no effect that we can measure** (20 Dec). One call with 16,384 columns of RICO by day, seeded as in CM1,
+  was compared with 40 calls that give each column its own seed. Error, bias and correlation between neighbouring columns of `olr`
+  and `gsw` all lie within the range of the 40 calls (ranks 9 to 34 of 41 in single, 10 to 40 in double precision, where no seeds are shared). `rad_index_seeds = 1`
+  selects the seeds by column. It is off by default, because the Fortran cannot follow it.
 - If `dtrad` changes at a restart, the next call still comes at the old time.
+- **Coarser or alternating columns: not done.** Averaging 2 x 2 or 4 x 4 columns, or computing a part of them per call, changes the physics: it smooths the
+  cooling at cloud tops, which drives the turbulence there. It would first need a comparison of cloud statistics. A longer `dtrad` saves the same time without new code;
+  it changes the physics too, and is a choice of the namelist. codex and agy both advised against starting with coarser columns.
 - Faster: more spectral points in parallel (report 11 does four at a time). (Clear columns no longer compute the clear-sky shortwave twice, report 11.)
-- A column whose pressure rises with height near 96 hPa would read outside the gas tables, as in the Fortran.
 
 ## Where
 

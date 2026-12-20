@@ -115,9 +115,9 @@ views ([report 03](03_driver.md), "Arrays above 2^31 elements"). The block is no
 
 ## Not ported
 
-`do_subcloud_homog`, `efall = 1` (both stop the run with an error), radar
-reflectivity, fall-speed output (`output_fallvel`) and the budget diagnostics. None
-changes the state in the BOMEX, RICO, SS11 and LBA set-ups. Both rain totals are in the
+`do_subcloud_homog`, `efall = 1` (both stop the run with an error) and the scheme's own budget
+diagnostics (`tcond`, `tevac`, ...). None changes the state in the BOMEX, RICO, SS11 and LBA set-ups.
+Radar reflectivity and the fall speeds are written since 20 Dec ([report 06](06_io.md)). Both rain totals are in the
 restart file.
 
 ## Notes on the Fortran
@@ -128,9 +128,18 @@ restart file.
 - In the melting layer, the limiter of rain divides by `-PRE`. agy warned that it could be zero;
   codex and agy later both found from the code that the branch is not reached then.
 
+- **Reflectivity is too high aloft.** `calc_refl10cm` divides the intercept of the size distributions, which is already per
+  volume, by the air density once more. So dBZ is too high by 10 log10(1/density): nothing near the ground, 4 dB where the
+  density is 0.4 kg/m3. cm1k copies this, so that the output can be compared. Not yet reported to cm1-ucla.
+
+## Ice together with `irain = 1` (20 Dec)
+
+The LBA set-up uses both, and there was no reference for it. New Fortran runs of the supercell with `irain = 1`, graupel and
+hail, single and double precision, 64 ranks: in each of the four, all 352 comparisons of single steps (225, 300, 600 and 900)
+are identical, and so are the runs from cm1k's own initial state to step 900.
+
 ## Open problems and follow-ups
 
-- A reference run with both ice and `irain = 1`, which the LBA set-up uses.
 - The work space of 1.5 GB is held for the whole run. Clear columns are skipped since report 11.
 - Clipping on a stretched grid (above) loses or gains a little water; how much over a long run is not measured.
 

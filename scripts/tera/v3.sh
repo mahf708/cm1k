@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH -A cli115 -p batch -q normal -N 5 -t 00:45:00 -S 0 -J tv3
+#SBATCH -A cli115 -p batch -q normal -N 5 -t 00:30:00 -S 0 -J tv5
 #SBATCH -o /lustre/orion/cli115/proj-shared/mahf708/cm1k/tera/logs/%x.%j.log
 # Tests of the tera branch after the merge with main. Nodes 1, 2: unit tests in single and double precision. Node 3: single precision against the Fortran, every bit; restarts on other rank counts.
 # Node 5: double precision against the Fortran with the exact dry-mass sum, every bit (dumps of scripts/scaling/val18.sh).
@@ -26,7 +26,7 @@ g=${H[4]}; Z=$F/scale/runs/val_6206972; vdp() { local n=$1 l=$2 rc; shift 2; RRT
   vdp 4 dp_c_bomex.run4 $O/c_bomex run 1200 1300 --init --tol 0 & vdp 4 dp_c_rico.run4 $O/c_rico run 2880 2980 --init --tol 0 & wait
   vdp 4 dp_sunset.run4 $O/sunset run 1 361 373 385 --init --tol 0 ) &
 # node 4: the share of 1e12 points per GCD on 1024 nodes (457 x 228 x 1170): speed and peak memory
-( EXE=$T/bin/cm1k_run.m1; VV=$V; source $F/scale/jobs/common.sh; V=$VV; srun --overlap -N 1 -w ${H[3]} -n 1 -c 1 --mem=1G bash $S/jobs/vram.sh $V/mem & p=$!
+( EXE=$T/bin/cm1k_run.m3; VV=$V; source $F/scale/jobs/common.sh; V=$VV; srun --overlap -N 1 -w ${H[3]} -n 1 -c 1 --mem=1G bash $S/jobs/vram.sh $V/mem & p=$!
   run share_1024 1 8 ${H[3]} 914 912 --steps 20 --set dx=6.84 --set dy=6.84 --set dtl=0.342 --set nz=1170 --set dz=3.4 --set statfrq=6.84 --set dtrad=100000.0
   touch $V/mem.stop; wait $p; echo "peak MiB per GCD: $(cat $V/mem.max)" ) &
 wait; date

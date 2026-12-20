@@ -152,6 +152,7 @@ void Surface::bulk(Model& m) {
   const auto o = m.config().surface;
   const Constants c = m.constants();
   const int nqv = m.config().nqv, testcase = m.config().testcase;
+  const bool fix_calm = m.config().fix_calm_znt;
   const Real karman = phys::karman, rp00 = phys::rp00;
   const Real rtime = Real(m.mtime());
   const Real vsgd = coarse_grid_gustiness(m.grid().dx, m.grid().dy);
@@ -177,6 +178,7 @@ void Surface::bulk(Model& m) {
     } else if (o.set_ust == 1) {
       ust = o.cnst_ust;
       znt = za/(libm::exp(Kokkos::fmax(1.0e-10_r, s1)*karman/Kokkos::fmax(1.0e-10_r, ust))-1.0_r);
+      if (fix_calm) znt = Kokkos::fmin(znt, za);      // without wind CM1's znt is infinite
       const Real rznt = 1.0_r/znt;
       const Real x = karman/libm::log((10.0_r+znt)*rznt);
       cd = x*x;

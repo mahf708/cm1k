@@ -46,6 +46,8 @@ public:
 
   // Levels where species n (1..numq) of the "a" arrays is not zero on some rank
   const Levels& species_levels(int n) const { return m_now[n - 1]; }
+  // Call it (on all ranks) after writing to the water species between two steps. initialize() and finish() do.
+  void refresh_levels() { m_now = occupied_levels(0.0_r); }
 
   // Work arrays that a Process may use inside add_tendencies and diagnose
   // (not in adjust). Their contents do not survive the call.

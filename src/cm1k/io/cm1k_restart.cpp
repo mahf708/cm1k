@@ -8,6 +8,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <memory>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -22,7 +24,8 @@ namespace {
   throw std::runtime_error("cm1k: restart files need a build with CM1K_ENABLE_PNETCDF=ON");
 }
 } // namespace
-RestartStats Model::write_restart(const std::string&, const IoHints&) { unavailable(); }
+RestartStats Model::write_restart(const std::string&, const RestartOptions&) { unavailable(); }
+std::string restart_part(const std::string& path, int) { return path; }
 RestartStats Model::load_restart(const std::string&, const IoHints&) { unavailable(); }
 std::map<std::string, std::uint64_t> Model::restart_checksums() { unavailable(); }
 void Model::restore_process(Process&, const std::vector<std::string>&) {}
@@ -45,7 +48,6 @@ struct Item {
   unsigned halo = 0;
   bool flat = false;           // 2-d in the file
   int nk = 0;                  // levels 1..nk are stored
-  int varid = -1;
   std::uint64_t sum = 0;
 };
 
@@ -157,7 +159,8 @@ Numbers options(const Config& c) {
           {"viscosity", c.viscosity}, {"pr_num", c.pr_num}, {"output_rain", c.output_rain},
           {"adapt_dt", c.adapt_dt}, {"tapfrq", c.tapfrq}, {"rstfrq", c.rstfrq}, {"statfrq", c.statfrq}, {"diagfrq", c.diagfrq},
           {"dtrad", r.dtrad}, {"ctrlat", r.ctrlat}, {"ctrlon", r.ctrlon}, {"year", r.year}, {"month", r.month}, {"day", r.day},
-          {"hour", r.hour}, {"minute", r.minute}, {"second", r.second}, {"rad_full_sun", r.full_sun}};
+          {"hour", r.hour}, {"minute", r.minute}, {"second", r.second}, {"rad_full_sun", r.full_sun},
+          {"rad_index_seeds", r.index_seeds}, {"fix_wdiff", c.fix_wdiff}, {"fix_free_slip", c.fix_free_slip}, {"fix_calm_znt", c.fix_calm_znt}};
 }
 
 void put_checksum(NcFile& f, int var, std::uint64_t sum) {
@@ -182,43 +185,123 @@ std::vector<std::int64_t> extents(const Item& x, std::int64_t k, std::int64_t j,
   return x.flat ? std::vector<std::int64_t>{j, i} : std::vector<std::int64_t>{k, j, i};
 }
 
+// The file or files of one restart, as this rank sees them. A part holds whole
+// rows of the domain, and this rank opens those that hold some of its rows,
+// together with the other ranks that need them. The parts are taken in rounds:
+// in each round a rank has at most one part, so all ranks of a part meet there.
+struct RestartPart {
+  NcFile file;
+  int j0 = 0, ny = 0;                          // rows of the domain in this file, from 0
+  MPI_Comm comm = MPI_COMM_NULL;
+};
+
+std::vector<RestartPart> open_parts(const Decomp& d, const std::string& path, const IoHints& hints) {
+  const MPI_Comm comm = comm_of(d);
+  std::vector<RestartPart> out;
+  // how many, and the first row of each (rank 0 looks): nothing if it is one file
+  int n = 0;
+  std::vector<int> first;
+  std::string error, id;
+  if (d.myid == 0 && !std::ifstream(path).good()) {
+    try {
+      NcFile f = NcFile::open(MPI_COMM_SELF, restart_part(path, 0));
+      n = int(f.att_double(NcFile::global, "parts"));
+      id = f.att_text(NcFile::global, "restart_id");
+      f.close();
+      for (int p = 0; p < n; ++p) {
+        NcFile g = NcFile::open(MPI_COMM_SELF, restart_part(path, p));
+        if (int(g.att_double(NcFile::global, "part")) != p || int(g.att_double(NcFile::global, "parts")) != n || g.att_text(NcFile::global, "restart_id") != id)
+          throw std::runtime_error("cm1k restart: " + restart_part(path, p) + " belongs to another restart than part 0");
+        first.push_back(int(g.att_double(NcFile::global, "first_row")) - 1);
+        const int rows = int(g.dim_len("nj")), end = first.back() + rows;
+        if (p == 0) first[0] = 0;
+        if (p == n - 1 && end != d.ny) throw std::runtime_error("cm1k restart: the parts of " + path + " hold " + std::to_string(end) + " rows, and this run has " + std::to_string(d.ny));
+        g.close();
+      }
+    } catch (const std::exception& e) { error = e.what(); n = -1; }
+  }
+  MPI_Bcast(&n, 1, MPI_INT, 0, comm);
+  if (n < 0) throw std::runtime_error(d.myid == 0 ? error : "cm1k restart: rank 0 cannot read " + path);
+  if (n == 0) {
+    out.push_back({NcFile::open(comm, path, false, hints), 0, d.ny, MPI_COMM_NULL});
+    return out;
+  }
+  first.resize(std::size_t(n));
+  MPI_Bcast(first.data(), n, MPI_INT, 0, comm);
+  first.push_back(d.ny);
+  // u is read up to ni + 1 and v up to nj + 1
+  const int low = d.myj1 - 1, high = std::min(d.myj2, d.ny - 1);      // rows this rank needs, from 0
+  auto part_of = [&](int row) { return int(std::upper_bound(first.begin(), first.end() - 1, row) - first.begin()) - 1; };
+  const int p1 = part_of(low), p2 = part_of(high);
+  int rounds = p2 - p1 + 1;
+  MPI_Allreduce(MPI_IN_PLACE, &rounds, 1, MPI_INT, MPI_MAX, comm);
+  for (int r = 0; r < rounds; ++r) {
+    int mine = MPI_UNDEFINED;
+    for (int p = p1; p <= p2; ++p) if (p % rounds == r) mine = p;
+    MPI_Comm c;
+    MPI_Comm_split(comm, mine, d.myid, &c);
+    if (c == MPI_COMM_NULL) continue;
+    out.push_back({NcFile::open(c, restart_part(path, mine), false, hints), first[std::size_t(mine)], first[std::size_t(mine) + 1] - first[std::size_t(mine)], c});
+  }
+  // the opened files are the ones that rank 0 saw
+  int length = int(id.size()), other = 0;
+  MPI_Bcast(&length, 1, MPI_INT, 0, comm);
+  id.resize(std::size_t(length));
+  MPI_Bcast(id.data(), length, MPI_CHAR, 0, comm);
+  for (const auto& p : out) if (p.file.att_text(NcFile::global, "restart_id") != id) other = 1;
+  MPI_Allreduce(MPI_IN_PLACE, &other, 1, MPI_INT, MPI_MAX, comm);
+  if (other) throw std::runtime_error("cm1k restart: " + path + " was replaced while it was opened");
+  return out;
+}
+
 // Collective: reads a column and verifies it.
-void read_column(const NcFile& f, const Decomp& d, const std::string& name, const FArray1& a) {
-  const int id = f.var(name);
-  if (f.type(id) != nctype_of<Real>()) throw std::runtime_error("cm1k restart: column " + name + " has another precision than this build");
-  if (f.shape(id) != std::vector<std::int64_t>{a.extent(0)})
-    throw std::runtime_error("cm1k restart: column " + name + " has another number of levels than in this run");
+void read_column(const std::vector<RestartPart>& parts, const Decomp& d, const std::string& name, const FArray1& a) {
+  int bad = 0;
   auto col = a.to_host();
-  f.get(id, {0}, {a.extent(0)}, col.data());
-  int bad = column_checksum(col) != get_checksum(f, id);
+  for (const auto& p : parts) {
+    const NcFile& f = p.file;
+    const int id = f.var(name);
+    if (f.type(id) != nctype_of<Real>()) throw std::runtime_error("cm1k restart: column " + name + " has another precision than this build");
+    if (f.shape(id) != std::vector<std::int64_t>{a.extent(0)})
+      throw std::runtime_error("cm1k restart: column " + name + " has another number of levels than in this run");
+    f.get(id, {0}, {a.extent(0)}, col.data());
+    bad |= column_checksum(col) != get_checksum(f, id);
+  }
   MPI_Allreduce(MPI_IN_PLACE, &bad, 1, MPI_INT, MPI_MAX, comm_of(d));
   if (bad) damaged(name);
   a.deep_copy_from(col);
 }
 
 // Collective: reads one array into owned points and verifies it.
-void read_item(const NcFile& f, const Decomp& d, Item& x, Buffer& buf, HostBuffer& host, RestartStats& st) {
-  x.varid = f.var(x.name);
-  if (f.type(x.varid) != nctype_of<Real>())
-    throw std::runtime_error("cm1k restart: field " + x.name + " has another precision than this build");
-  const auto shape = extents(x, x.nk, d.ny + (x.stag == Stagger::V), d.nx + (x.stag == Stagger::U));
-  if (f.shape(x.varid) != shape) throw std::runtime_error("cm1k restart: field " + x.name + " has another shape than in this run");
-
+void read_item(const std::vector<RestartPart>& parts, const Decomp& d, Item& x, Buffer& buf, HostBuffer& host, RestartStats& st) {
   const Part p(d, x, true);
   if (host.extent(0) < p.size()) {
     host = HostBuffer();                       // free the old one first
     host = HostBuffer(Kokkos::view_alloc("restart_host", Kokkos::WithoutInitializing), p.size());
   }
-  {
+  std::vector<Real> some;
+  for (const auto& q : parts) {
+    const NcFile& f = q.file;
+    const int id = f.var(x.name);
+    const bool last = q.j0 + q.ny == d.ny;
+    if (f.type(id) != nctype_of<Real>())
+      throw std::runtime_error("cm1k restart: field " + x.name + " has another precision than this build");
+    const int rows = q.ny + (x.stag == Stagger::V && last);
+    if (f.shape(id) != extents(x, x.nk, rows, d.nx + (x.stag == Stagger::U))) throw std::runtime_error("cm1k restart: field " + x.name + " has another shape than in this run");
+    // the rows of this rank that the file holds: from j1 on, counted in the rank
+    const int j1 = std::max(0, q.j0 - (d.myj1 - 1)), j2 = std::min(p.nj, q.j0 + rows - (d.myj1 - 1)), nj = std::max(0, j2 - j1);
     Stopwatch t(st.io_seconds);
-    f.get(x.varid, extents(x, 0, d.myj1 - 1, d.myi1 - 1), extents(x, p.nk, p.nj, p.ni), host.data());
+    const auto start = extents(x, 0, nj > 0 ? d.myj1 - 1 + j1 - q.j0 : 0, d.myi1 - 1), count = extents(x, nj > 0 ? p.nk : 0, nj, p.ni);
+    if (nj == p.nj) { f.get(id, start, count, host.data()); continue; }
+    some.resize(std::size_t(p.ni)*std::size_t(nj)*std::size_t(p.nk) + 1);
+    f.get(id, start, count, some.data());
+    const std::size_t line = std::size_t(p.ni)*std::size_t(nj);
+    for (int k = 0; k < p.nk; ++k) std::copy_n(some.data() + line*std::size_t(k), line, host.data() + p.level()*std::size_t(k) + std::size_t(p.ni)*std::size_t(j1));
   }
   unpack(x.a, p, host, buf);
-  x.sum = get_checksum(f, x.varid);
+  x.sum = get_checksum(parts.front().file, parts.front().file.var(x.name));
   if (checksums(d, {x})[0] != x.sum) damaged(x.name);
-  double n = sizeof(Real);
-  for (const auto len : shape) n *= double(len);
-  st.bytes += n;
+  st.bytes += double(x.nk)*double(d.ny + (x.stag == Stagger::V))*double(d.nx + (x.stag == Stagger::U))*sizeof(Real);
 }
 
 void fill_halos(const Decomp& d, const std::vector<Item>& items) {
@@ -236,6 +319,7 @@ struct Contents {
   std::vector<std::pair<std::string, FArray1>> columns;
   std::vector<Item> items;
   Numbers scalars;
+  std::set<std::string> optional;              // names of fields that a run can do without
 };
 
 // An array must hold the points that the file and the halo exchange touch.
@@ -297,6 +381,7 @@ Contents process_contents(Process& p, const std::vector<std::string>& owned, con
                                "' is carried or derived (Process::restart_fields)");
   Contents out;
   for (const auto& x : r.carried()) {
+    if (r.optional(x.name)) out.optional.insert(x.name);
     if (const auto c = f.f1.find(x.name); c != f.f1.end()) {
       if (!c->second.is_allocated()) throw std::runtime_error("cm1k restart: column '" + x.name + "' is not allocated");
       out.columns.emplace_back(x.name, c->second);
@@ -327,6 +412,7 @@ Contents local_contents(const Config& c, const Decomp& d, const FieldRegistry& f
     out.columns.insert(out.columns.end(), x.columns.begin(), x.columns.end());
     out.items.insert(out.items.end(), x.items.begin(), x.items.end());
     out.scalars.insert(out.scalars.end(), x.scalars.begin(), x.scalars.end());
+    out.optional.insert(x.optional.begin(), x.optional.end());
   }
   for (const auto& [name, v] : out.scalars)
     if (!scalars.insert(name).second) throw std::runtime_error("cm1k restart: two scalars are called '" + name + "'");
@@ -352,25 +438,30 @@ Contents agreed(const Decomp& d, bool writing, const Make& make) {
 } // namespace
 
 struct RestartReader {
-  NcFile file;
+  std::vector<RestartPart> parts;
   RestartStats st;
   Buffer buf;
   HostBuffer host;
   std::set<std::string> used;
   std::map<std::string, double> numbers = {};
+  RestartReader(const Decomp& d, const std::string& path, const IoHints& hints) : parts(open_parts(d, path, hints)) {}
+  void close() {
+    for (auto& p : parts) { p.file.close(); if (p.comm != MPI_COMM_NULL) MPI_Comm_free(&p.comm); }
+  }
+  bool has(const std::string& name) const { return parts.front().file.has_var(name); }
   double number(const std::string& name) const {
     const auto n = numbers.find(name);
     if (n == numbers.end()) throw std::runtime_error("cm1k restart: the file has no " + name);
     return n->second;
   }
   void read(const Decomp& d, Contents& c) {
-    for (const auto& [name, a] : c.columns) { read_column(file, d, name, a); used.insert(name); }
-    for (auto& x : c.items) { read_item(file, d, x, buf, host, st); used.insert(x.name); }
+    for (const auto& [name, a] : c.columns) { read_column(parts, d, name, a); used.insert(name); }
+    for (auto& x : c.items) { read_item(parts, d, x, buf, host, st); used.insert(x.name); }
   }
 };
 
 std::map<std::string, std::uint64_t> Model::restart_checksums() {
-  const auto [columns, items, scalars] = agreed(m_d, true, [&] { return local_contents(m_c, m_d, m_fields, m_core, m_proc, m_owned); });
+  const auto [columns, items, scalars, optional] = agreed(m_d, true, [&] { return local_contents(m_c, m_d, m_fields, m_core, m_proc, m_owned); });
   const auto s = checksums(m_d, items);
   std::map<std::string, std::uint64_t> out;
   for (const auto& [name, a] : columns) out["column " + name] = column_checksum(a.to_host());
@@ -382,7 +473,7 @@ std::map<std::string, std::uint64_t> Model::restart_checksums() {
   return out;
 }
 
-RestartStats Model::write_restart(const std::string& path, const IoHints& hints) {
+RestartStats Model::write_restart(const std::string& path, const RestartOptions& o) {
   if (!m_started) throw std::runtime_error("cm1k: write_restart() before start()");
   Kokkos::fence();
   const MPI_Comm comm = comm_of(m_d);
@@ -390,7 +481,7 @@ RestartStats Model::write_restart(const std::string& path, const IoHints& hints)
   const double t0 = MPI_Wtime();
   RestartStats st;
 
-  auto [columns, items, scalars] = agreed(m_d, true, [&] { return local_contents(m_c, m_d, m_fields, m_core, m_proc, m_owned); });
+  auto [columns, items, scalars, optional] = agreed(m_d, true, [&] { return local_contents(m_c, m_d, m_fields, m_core, m_proc, m_owned); });
   {
     const auto s = checksums(m_d, items);      // attributes come before the data
     for (std::size_t n = 0; n < items.size(); ++n) items[n].sum = s[n];
@@ -398,13 +489,17 @@ RestartStats Model::write_restart(const std::string& path, const IoHints& hints)
   for (const auto& x : items)
     st.bytes += double(x.nk)*double(m_d.ny + (x.stag == Stagger::V))*double(m_d.nx + (x.stag == Stagger::U))*sizeof(Real);
 
-  const std::string tmp = path + ".tmp";       // renamed when it is complete
-  double t1 = MPI_Wtime();
-  NcFile f = NcFile::create(comm, tmp, NcFile::Format::Large, default_stripes(st.bytes, comm), hints);
-  const int g = NcFile::global;
-  f.att(g, "title", "cm1k restart file");
-  f.att(g, "format_version", kFormatVersion);
-  f.att(g, "written_by_ranks", m_d.numprocs);
+  // What the files hold besides the fields, in host memory. From here on
+  // nothing but FieldWriter uses Kokkos, so the rest may run in the background.
+  struct Column { std::string name; std::vector<Real> x; std::uint64_t sum; bool optional; };
+  struct Field { std::string name; Stagger stag; bool flat; std::uint64_t sum; bool optional; };
+  std::vector<Column> col;
+  std::vector<Field> field;
+  for (const auto& [name, a] : columns) {
+    const auto h = a.to_host();
+    col.push_back({name, std::vector<Real>(h.data(), h.data() + a.extent(0)), column_checksum(h), optional.count(name) > 0});
+  }
+  for (const auto& x : items) field.push_back({x.name, x.stag, x.flat, x.sum, optional.count(x.name) > 0});
   Numbers numbers{{"nstep", m_nstep}, {"mtime", m_mtime}, {"mass1", m_dyn->mass1()}};
   for (const auto& x : options(m_c)) numbers.push_back(x);
   {
@@ -412,55 +507,125 @@ RestartStats Model::write_restart(const std::string& path, const IoHints& hints)
     for (std::size_t n = 0; n < t.size(); ++n) numbers.emplace_back("time_control_" + std::to_string(n), t[n]);
   }
   for (const auto& x : scalars) numbers.push_back(x);
-  std::string names;
-  for (const auto& [name, v] : numbers) { f.att(g, name, v); names += (names.empty() ? "" : " ") + name; }
-  f.att(g, "numbers", names);                  // those that the checksum covers
-  put_checksum(f, g, checksum_of(numbers));
+  Hash id;                                     // the same in all parts of one restart
+  id.add(checksum_of(numbers));
+  for (const auto& x : col) { id.add(x.name); id.add(x.sum); }
+  for (const auto& x : field) { id.add(x.name); id.add(x.sum); }
 
-  const int dx = f.def_dim("ni", m_d.nx), dy = f.def_dim("nj", m_d.ny), dz = f.def_dim("nk", m_c.nz);
-  const int dx1 = f.def_dim("nip1", m_d.nx + 1), dy1 = f.def_dim("njp1", m_d.ny + 1), dz1 = f.def_dim("nkp1", m_c.nz + 1);
-  std::map<int, int> dim_of_length;            // columns, with their ghost levels
-  std::vector<int> column_id;
-  for (const auto& [name, a] : columns) {
-    const int n = a.extent(0);
-    if (!dim_of_length.count(n)) dim_of_length[n] = f.def_dim("column" + std::to_string(n), n);
-    column_id.push_back(f.def_var(name, nctype_of<Real>(), {dim_of_length[n]}));
-    put_checksum(f, column_id.back(), column_checksum(a.to_host()));
-  }
-  for (auto& x : items) {
-    std::vector<int> dims{x.stag == Stagger::W ? dz1 : dz, x.stag == Stagger::V ? dy1 : dy, x.stag == Stagger::U ? dx1 : dx};
-    if (x.flat) dims.erase(dims.begin());
-    x.varid = f.def_var(x.name, nctype_of<Real>(), dims);
-    put_checksum(f, x.varid, x.sum);
-  }
-  f.enddef();
+  auto band = std::make_shared<NcBand>(NcBand::make(m_d, o.files));      // part of the domain in this rank's file
+  const bool split = o.files > 1;
+  const auto write = [=, d = m_d, nz = m_c.nz, hints = o.hints, files = o.files, bytes = st.bytes](MPI_Comm all, const std::function<void(NcFile&, const std::vector<int>&)>& fields) {
+    const std::string mine = split ? restart_part(path, band->index) : path, tmp = mine + ".tmp";    // renamed when all are complete
+    const MPI_Comm bc = band->comm;
+    int rank = 0;
+    MPI_Comm_rank(bc, &rank);
+    NcFile f = NcFile::create(bc, tmp, NcFile::Format::Large, default_stripes(bytes/files, bc), hints);
+    const int g = NcFile::global;
+    f.att(g, "title", "cm1k restart file");
+    f.att(g, "format_version", kFormatVersion);
+    f.att(g, "written_by_ranks", d.numprocs);
+    if (split) {
+      f.att(g, "part", band->index);
+      f.att(g, "parts", files);
+      f.att(g, "first_row", band->j0 + 1);
+      char s[17];
+      std::snprintf(s, sizeof s, "%016" PRIx64, id.h);
+      f.att(g, "restart_id", s);
+    }
+    std::string names;
+    for (const auto& [name, v] : numbers) { f.att(g, name, v); names += (names.empty() ? "" : " ") + name; }
+    f.att(g, "numbers", names);                  // those that the checksum covers
+    put_checksum(f, g, checksum_of(numbers));
 
-  std::size_t n1 = 0;
-  for (const auto& [name, a] : columns) {        // rank 0 writes them
-    const auto col = a.to_host();
-    f.put(column_id[n1++], {0}, {m_d.myid == 0 ? a.extent(0) : 0}, col.data());
-  }
-  st.io_seconds += MPI_Wtime() - t1;
-
-  FieldWriter writer(m_d, NcBand{});
-  for (const auto& x : items) {
-    Stopwatch t(st.io_seconds);
-    if (x.flat) writer.put_level(f, x.varid, -1, x.a, 1);
-    else writer.put(f, x.varid, -1, x.a, x.stag, 1, x.nk);
-  }
-  {
-    Stopwatch t(st.io_seconds);
+    const int dx = f.def_dim("ni", d.nx), dy = f.def_dim("nj", band->ny), dz = f.def_dim("nk", nz);
+    const int dx1 = f.def_dim("nip1", d.nx + 1), dy1 = f.def_dim("njp1", band->ny + band->last), dz1 = f.def_dim("nkp1", nz + 1);
+    std::map<int, int> dim_of_length;            // columns, with their ghost levels
+    std::vector<int> column_id, field_id;
+    for (const auto& x : col) {
+      const int n = int(x.x.size());
+      if (!dim_of_length.count(n)) dim_of_length[n] = f.def_dim("column" + std::to_string(n), n);
+      column_id.push_back(f.def_var(x.name, nctype_of<Real>(), {dim_of_length[n]}));
+      put_checksum(f, column_id.back(), x.sum);
+      if (x.optional) f.att(column_id.back(), "optional", 1);
+    }
+    for (const auto& x : field) {
+      std::vector<int> dims{x.stag == Stagger::W ? dz1 : dz, x.stag == Stagger::V ? dy1 : dy, x.stag == Stagger::U ? dx1 : dx};
+      if (x.flat) dims.erase(dims.begin());
+      field_id.push_back(f.def_var(x.name, nctype_of<Real>(), dims));
+      put_checksum(f, field_id.back(), x.sum);
+      if (x.optional) f.att(field_id.back(), "optional", 1);
+    }
+    f.enddef();
+    for (std::size_t n = 0; n < col.size(); ++n)   // the first rank of the file writes them
+      f.put(column_id[n], {0}, {rank == 0 ? std::int64_t(col[n].x.size()) : 0}, col[n].x.data());
+    fields(f, field_id);
     f.sync();
     f.close();
+    MPI_Barrier(all);                            // every rank has closed its file without an error
+    // Parts of an earlier restart at this path must not mix with these: the first
+    // part goes first and comes back last, and reading starts with it.
+    auto on_all = [&](int err, const std::string& what) {
+      MPI_Allreduce(MPI_IN_PLACE, &err, 1, MPI_INT, MPI_MAX, all);
+      if (err) throw std::runtime_error("cm1k restart: cannot " + what + ": " + std::strerror(err));
+    };
+    if (split) {
+      int err = 0;
+      // a restart in one file at this path too, because reading looks for that first
+      for (const std::string& old : {mine, path})
+        if (rank == 0 && band->index == 0 && std::remove(old.c_str()) && errno != ENOENT) err = errno;
+      on_all(err, "replace " + restart_part(path, 0));
+    }
+    for (const bool first : {false, true}) {
+      int err = 0;
+      if (rank == 0 && (band->index == 0) == first && std::rename(tmp.c_str(), mine.c_str())) err = errno ? errno : 1;
+      on_all(err, "rename " + path + ".tmp or one of its parts");
+    }
+  };
+
+  FieldWriter writer(m_d, *band);
+  const auto put_fields = [&](NcFile& f, const std::vector<int>& var) {
+    for (std::size_t n = 0; n < items.size(); ++n) {
+      const auto& x = items[n];
+      if (x.flat) writer.put_level(f, var[n], -1, x.a, 1);
+      else writer.put(f, var[n], -1, x.a, x.stag, 1, x.nk);
+    }
+  };
+  if (o.queue && o.queue->room(st.bytes)) {
+    auto pieces = std::make_shared<std::vector<FieldWriter::Piece>>();
+    writer.collect(pieces.get());
+    NcFile none = NcFile::none();
+    std::vector<int> number;
+    for (std::size_t n = 0; n < items.size(); ++n) number.push_back(int(n));
+    put_fields(none, number);
+    st.background = true;
+    st.seconds = st.io_seconds = MPI_Wtime() - t0;
+    o.queue->submit([=, all = o.queue->comm(), done = o.done] {
+      const double t1 = MPI_Wtime();
+      write(all, [&](NcFile& f, const std::vector<int>& var) { FieldWriter::write(f, *pieces, var); });
+      band->free();
+      auto s = st;
+      s.io_seconds = MPI_Wtime() - t1;
+      MPI_Allreduce(MPI_IN_PLACE, &s.io_seconds, 1, MPI_DOUBLE, MPI_MAX, all);
+      if (done) done(s);
+    });
+    return st;
   }
-  MPI_Barrier(comm);                           // every rank has closed it without an error
-  int err = 0;
-  if (m_d.myid == 0 && std::rename(tmp.c_str(), path.c_str())) err = errno ? errno : 1;
-  MPI_Bcast(&err, 1, MPI_INT, 0, comm);
-  if (err) throw std::runtime_error("cm1k restart: cannot rename " + tmp + ": " + std::strerror(err));
+  if (o.queue) o.queue->wait();
+  const double t1 = MPI_Wtime();
+  write(comm, put_fields);
+  band->free();
   st.seconds = MPI_Wtime() - t0;
+  st.io_seconds = MPI_Wtime() - t1;
   MPI_Allreduce(MPI_IN_PLACE, &st.io_seconds, 1, MPI_DOUBLE, MPI_MAX, comm);
+  if (o.done) o.done(st);
   return st;
+}
+
+std::string restart_part(const std::string& path, int part) {
+  char s[16];
+  std::snprintf(s, sizeof s, "_part%04d", part);
+  const bool nc = path.size() > 3 && path.compare(path.size() - 3, 3, ".nc") == 0;
+  return (nc ? path.substr(0, path.size() - 3) : path) + s + ".nc";
 }
 
 RestartStats Model::load_restart(const std::string& path, const IoHints& hints) {
@@ -469,8 +634,8 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
   const double t0 = MPI_Wtime();
   m_started = false;                           // until everything has been read and verified
   m_restart.reset();
-  auto r = std::make_shared<RestartReader>(RestartReader{NcFile::open(comm, path, false, hints), {}, {}, {}, {}});
-  NcFile& f = r->file;
+  auto r = std::make_shared<RestartReader>(m_d, path, hints);
+  const NcFile& f = r->parts.front().file;     // attributes are the same in all parts
   if (!f.has_att(NcFile::global, "format_version") || int(f.att_double(NcFile::global, "format_version")) != kFormatVersion)
     throw std::runtime_error("cm1k restart: " + path + " is not a restart file of this version");
   Numbers numbers;
@@ -504,13 +669,13 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
 
   // A field that nobody reads means that the options differ.
   for (const auto& name : f.var_names())
-    if (!r->used.count(name))
+    if (!r->used.count(name) && !f.has_att(f.var(name), "optional"))
       throw std::runtime_error("cm1k restart: " + path + " holds '" + name + "', which no component of this run reads");
   for (const auto& [name, v] : r->numbers)
-    if (name.find('.') != std::string::npos && !r->used.count(name))
+    if (name.find('.') != std::string::npos && !r->used.count(name) && name.rfind("budget.", 0) != 0)   // budgets may be switched off
       throw std::runtime_error("cm1k restart: " + path + " holds '" + name + "', which no process of this run reads");
   m_from_restart = m_started = true;
-  f.close();
+  r->close();
   auto st = r->st;
   Kokkos::fence();
   MPI_Barrier(comm);
@@ -522,9 +687,11 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
 void Model::restore_process(Process& p, const std::vector<std::string>& owned) {
   RestartFields r;
   auto c = agreed(m_d, false, [&] { return process_contents(p, owned, m_d, m_fields, m_c.nz, r); });
+  std::erase_if(c.columns, [&](const auto& x) { return c.optional.count(x.first) && !m_reader->has(x.first); });
+  std::erase_if(c.items, [&](const Item& x) { return c.optional.count(x.name) && !m_reader->has(x.name); });
   m_reader->read(m_d, c);
   for (const auto& [name, v] : r.scalars()) {
-    if (r.optional(name) && !m_reader->numbers.count(scalar_name(p, name))) continue;
+    if (r.optional_scalar(name) && !m_reader->numbers.count(scalar_name(p, name))) continue;
     *v = m_reader->number(scalar_name(p, name)); m_reader->used.insert(scalar_name(p, name));
   }
   fill_halos(m_d, c.items);

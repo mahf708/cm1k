@@ -19,8 +19,9 @@ namespace cm1k::morrison {
 // come from the namelist.
 //
 // Not ported: do_subcloud_homog, efall = 1, testcase = 5's droplet fall speed,
-// radar reflectivity and the budget diagnostics (qbudget, tdiag, qdiag). None of
-// them acts in the BOMEX, RICO, SS11 and LBA set-ups except as output.
+// and the budget diagnostics (qbudget, tdiag, qdiag). None of
+// them acts in the BOMEX, RICO, SS11 and LBA set-ups except as output. Radar
+// reflectivity is in cm1k_reflectivity.hpp.
 constexpr int nqv = 1, nqc = 2, nqr = 3, nqi = 4, nqs = 5, nqg = 6;
 constexpr int nnci = 7, nncs = 8, nncr = 9, nncg = 10, numq = 10;
 

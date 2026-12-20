@@ -26,6 +26,13 @@ struct Columns {
   C0 tsk, emiss, albd;     // surface temperature [K], emissivity, albedo
   C0 xland;                // 1 land, 2 water
   C0 coszen;               // cosine of the solar zenith angle
+  // clear-sky heating of layers 1:nk [K/s], set by the schemes if `clear_sky`
+  bool clear_sky = false;
+  C1 swtenc, lwtenc;
+  // Where the random subcolumns start. `by_index`: from the column's number in
+  // the whole domain (nx points wide; this rank starts after i0, j0) and the
+  // time step, instead of the digits of the pressure
+  struct Seeds { bool by_index = false; int i0 = 0, j0 = 0; std::int64_t nx = 0, step = 0; } seeds;
 
   KOKKOS_INLINE_FUNCTION int i(int c) const { return 1 + (first + c)%ni; }
   KOKKOS_INLINE_FUNCTION int j(int c) const { return 1 + (first + c)/ni; }
@@ -33,11 +40,12 @@ struct Columns {
     for (C1* a : {&p8w, &t8w}) pool.add(*a, 1, nk + 1);
     for (C1* a : {&p3d, &t3d, &cldfra, &qv, &qc, &qi, &qs, &effc, &effi, &effs}) pool.add(*a, 1, nk);
     for (C0* a : {&tsk, &emiss, &albd, &xland, &coszen}) pool.add(*a);
+    if (clear_sky) for (C1* a : {&swtenc, &lwtenc}) pool.add(*a, 1, nk);
   }
 };
 
 // Errors for which the Fortran stops
-enum Error { kOk = 0, kPressure, kIceRadius, kSnowRadius, kLiquidRadius, kCloudOptics };
+enum Error { kOk = 0, kPressure, kIceRadius, kSnowRadius, kLiquidRadius, kCloudOptics, kTropopause };
 const char* error_message(int e);
 
 // Reference profiles, in device memory
@@ -179,6 +187,22 @@ struct Kiss {
   KOKKOS_FUNCTION Kiss(Real p1, Real p2, Real p3, Real p4) {
     auto seed = [](Real p) { return uint32_t(int((p - Real(int(p)))*Real(1000000000))); };
     s1 = seed(p1); s2 = seed(p2); s3 = seed(p3); s4 = seed(p4);
+  }
+  // Single precision leaves few different digits of a pressure, so some columns
+  // share their sequence. Here each column and time step has its own (splitmix64).
+  KOKKOS_FUNCTION Kiss(const Columns& x, int c) {
+    std::uint64_t h = std::uint64_t(x.seeds.i0 + x.i(c)) + std::uint64_t(x.seeds.nx + 1)*std::uint64_t(x.seeds.j0 + x.j(c));
+    auto mix = [&]() {
+      h += 0x9E3779B97F4A7C15ull;
+      std::uint64_t z = h;
+      z = (z ^ (z >> 30))*0xBF58476D1CE4E5B9ull;
+      z = (z ^ (z >> 27))*0x94D049BB133111EBull;
+      return z ^ (z >> 31);
+    };
+    h = mix() ^ (std::uint64_t(x.seeds.step)*0xD6E8FEB86659FD93ull);
+    const std::uint64_t a = mix(), b = mix();
+    s1 = uint32_t(a); s2 = uint32_t(a >> 32) | 1u;       // s2, s3 and s4 must not be 0
+    s3 = uint32_t(b) | 1u; s4 = uint32_t(b >> 32) | 1u;
   }
   KOKKOS_FORCEINLINE_FUNCTION Real next() {
     s1 = 69069u*s1 + 1327217885u;

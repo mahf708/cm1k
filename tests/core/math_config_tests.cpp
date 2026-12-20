@@ -102,6 +102,14 @@ TEST_CASE("Options that are not ported throw", "[config]") {
   REQUIRE_THROWS(Namelist::from_string("&param2\n psolvr = 3,\n/\n").check_cm1_names());
   REQUIRE_NOTHROW(Namelist::from_string("&cm1k\n rad_full_sun = 1,\n/\n").check_cm1_names());
   REQUIRE(Namelist::known("rad_full_sun"));
+  {   // cm1k's own options are off unless asked for
+    REQUIRE_FALSE((c.budgets || c.fix_wdiff || c.fix_free_slip || c.fix_calm_znt || c.fallvel || !c.swaths.empty()));
+    Namelist m = nl;
+    for (const char* k : {"budgets", "fix_wdiff", "fix_free_slip", "fix_calm_znt", "output_sws", "output_shs"}) { REQUIRE(Namelist::known(k)); m.set(k, "1"); }
+    const Config on = Config::from_namelist(m);
+    REQUIRE((on.budgets && on.fix_wdiff && on.fix_free_slip && on.fix_calm_znt));
+    REQUIRE(on.swaths == std::vector<std::string>{"sws", "shs"});
+  }
   REQUIRE(Namelist::known("imove"));
   REQUIRE_FALSE(Namelist::known("rad_ful_sun"));
 }

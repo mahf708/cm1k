@@ -73,6 +73,9 @@ Fortran since 20 Dec ([report 12](12_audit.md)).
   agree with the 48 Fortran runs (t-tests, p = 0.13, 0.67, 0.27). The highest total TKE is
   1.2 % higher (0.445 against 0.440 m²/s², p = 0.03); a tenth of that is the other definition of
   resolved TKE, above. Of four quantities tested, one at p = 0.03 may be chance.
+- **It was chance (20 Dec).** With 72 more members in double and 48 more in single precision, all cm1k, the difference in the highest total TKE is
+  +0.2 ± 0.8 % (96 against 60 members, p = 0.6), and the 72 new ones alone differ by -0.01 %. Members cannot be compared in pairs, because the
+  random numbers are drawn in the model's precision. Of eight quantities, cloud cover differs most: +1.5 ± 1.4 % (p = 0.04), which is not unusual for the largest of eight.
 
 - **Double precision, RICO, 16 members:** no difference from the 16 Fortran runs in cloud cover,
   liquid water path, rain water path, rain rate, start of rain, peak cloud fraction and peak TKE
@@ -125,8 +128,6 @@ said that the Courant averages and the diffusion number are one step late; the o
 
 ## Open
 
-- Whether the 1.2 % higher TKE of the double-precision BOMEX members is chance: more members in single precision with their own random
-  numbers would tell.
 - cm1k has fewer profile variables than CM1 (no budgets). The averages over cloud and
   updraft points came after these runs ([report 06](06_io.md)).
 - Both cases have warm clouds only, and their time step is never limited by diffusion.

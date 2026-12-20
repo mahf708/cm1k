@@ -31,9 +31,12 @@ public:
     // no such layer, and the Fortran loses the light of those bands (7.2%).
     // true: they get it. No effect with a higher top.
     bool full_sun = false;
+    bool limit_direct = false;             // swddni and swddnic stay finite when the sun is at the horizon
+    bool clear_sky = false;                // also the clear-sky heating, for `done` of run()
   };
   // Fills x for columns 0 <= c < x.n, the points (x.i(c), x.j(c)), in a device kernel
   using Loader = std::function<void(const Columns& x)>;
+  using Seeds = Columns::Seeds;
 
   // Collective: one rank reads the data files.
   Rrtmg(const Options& o, const Decomp& d);
@@ -44,8 +47,8 @@ public:
   void set_background(const std::vector<Real>& p, const std::vector<Real>& t, const std::vector<Real>& q);
 
   // solcon: solar flux at the top of the atmosphere [W/m2]. Throws where the
-  // Fortran stops.
-  void run(Real solcon, const Loader& load, const LwOutput& lw, const SwOutput& sw) const;
+  // Fortran stops. done(x) is called after each block, with the clear-sky heating.
+  void run(Real solcon, const Loader& load, const LwOutput& lw, const SwOutput& sw, const Loader& done = {}, const Seeds& seeds = {}) const;
 
   int nlayers() const { return m_nlayers; }      // of the longwave
   int block_columns() const { return m_ncol; }   // less if a call found too little memory

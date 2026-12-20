@@ -74,6 +74,9 @@ Config::Radiation read_radiation(const Config& c, const Namelist& nl) {
   r.year = nl.geti("year"); r.month = nl.geti("month"); r.day = nl.geti("day");
   r.hour = nl.geti("hour"); r.minute = nl.geti("minute"); r.second = nl.geti("second");
   r.full_sun = nl.geti("rad_full_sun", 0) != 0;
+  r.fix_swddni = nl.geti("fix_swddni", 0) != 0;
+  r.index_seeds = nl.geti("rad_index_seeds", 0) != 0;
+  r.keep_cldfra = nl.geti("output_radten", 0) >= 1 && nl.geti("output_radten_cldfra", 0) >= 1;
   if (!(r.dtrad > 0.0_r)) throw std::runtime_error("cm1k: dtrad must be positive");
   if (r.month < 1 || r.month > 12) throw std::runtime_error("cm1k: month must be 1 to 12");
   if (const char* e = std::getenv("CM1K_RRTMG_SCRATCH_GIB")) r.scratch_gib = std::atof(e);
@@ -177,6 +180,13 @@ Config Config::from_namelist(const Namelist& nl) {
     default:
       unported("ptype = " + std::to_string(c.ptype));
   }
+  if (c.ptype == 5) c.fallvel = nl.geti("output_fallvel", 0) >= 1;
+  for (const char* n : {"sws", "svs", "sps", "srs", "sgs", "sus", "shs"})
+    if (nl.geti(std::string("output_") + n, 0) >= 1) c.swaths.push_back(n);
+  c.budgets = nl.geti("budgets", 0) != 0;
+  c.fix_wdiff = nl.geti("fix_wdiff", 0) != 0;
+  c.fix_free_slip = nl.geti("fix_free_slip", 0) != 0;
+  c.fix_calm_znt = nl.geti("fix_calm_znt", 0) != 0;
   if (c.radopt != 0) c.radiation = read_radiation(c, nl);
   return c;
 }

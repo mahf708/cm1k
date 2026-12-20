@@ -38,7 +38,12 @@ own random numbers may meet the same thing.
 - **Small changes usually remove it:** eight more runs with the stock numbers and a slightly
   different first time step (`dtl` 2.90 to 3.10 s) end between 0.5 standard deviations
   below and 3.8 above the mean; seven of the eight are within 1.4.
-- **Reading (not proven):** a rare flow state. One of those eight runs is above 3.5 standard
+- **What it looks like** (hours 4 to 6, 20 Dec): the variance of `u` is 0.377, 0.305 and 0.201 m²/s² at 20, 100 and 200 m,
+  against 0.270 ± 0.022, 0.212 ± 0.014 and 0.149 ± 0.009 in the members. About three quarters of the excess at 20 m is in
+  waves longer than 0.4 of the domain (0.162 against 0.081 ± 0.019). The largest part is one wave across the domain in y and
+  none in x (0.031 against 0.010 ± 0.006): streaks along the wind as wide as the box. They are a state of the flow in a small
+  periodic domain, not a fault of the random numbers.
+- **How often (not known):** One of those eight runs is above 3.5 standard
   deviations and none of the 48 members is, too few to tell whether the stock noise
   makes it more likely (Fisher test without the run that started the question, p = 0.14).
 
@@ -101,7 +106,7 @@ it and prints the share of levels outside the 95 % range.
 
 ## Open problems
 
-- What the state with strong `u` variance in BOMEX is, and how often it occurs.
+- How often the streaks that fill the domain occur in BOMEX. A larger domain should not have them (not tested).
 - The comparison with the published intercomparisons is in [report 08](08_bomex_rico.md).
 
 Files: `docs/LOCATIONS.md`, "Seed ensembles".

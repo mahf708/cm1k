@@ -234,18 +234,34 @@ void Dyncore::hold_out_diabatic(Real dt) {
   });
 }
 
+namespace {
+// ExactSum holds terms from 0 to 128 only. Anything else, and a NaN, is counted
+// in s.back() and left out of the sum, whose value would be undefined.
+KOKKOS_INLINE_FUNCTION double summable(double v, std::int64_t& bad) {
+  if (v >= 0.0 && v < 128.0) return v;
+  ++bad;
+  return 0.0;
+}
+void require_summable(const std::vector<ExactSum>& s, const char* what) {
+  const long long bad = (long long)(s.back().top)*(1LL << 32) + (long long)(s.back().hi);   // allreduce() has split it
+  if (bad != 0)
+    throw std::runtime_error("cm1k: " + std::string(what) + " is NaN, negative or too large at " + std::to_string(bad) + " points; the run has failed");
+}
+} // namespace
+
 double Dyncore::dry_mass() const {
   const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
   const auto rho = m_s.rho;
   const auto rmh = m_g.rmh;
-  std::vector<ExactSum> s(1);
+  std::vector<ExactSum> s(2);
   sum_blocks(std::int64_t(ni)*nj, nk, s, [&](int k1, int k2, std::vector<ExactSum>& t) {
     Kokkos::parallel_reduce("dry_mass", box3(1, ni, 1, nj, k1, k2),
-      KOKKOS_LAMBDA(int i, int j, int k, std::int64_t& hi, std::int64_t& lo) {
-        ExactSum::add(double(rho(i, j, k)*rmh(k)), hi, lo);
-      }, t[0].hi, t[0].lo);
+      KOKKOS_LAMBDA(int i, int j, int k, std::int64_t& hi, std::int64_t& lo, std::int64_t& bad) {
+        ExactSum::add(summable(double(rho(i, j, k)*rmh(k)), bad), hi, lo);
+      }, t[0].hi, t[0].lo, t[1].hi);
   });
   allreduce(m_d, s);
+  require_summable(s, "the density");
   return s[0].value();
 }
 
@@ -254,15 +270,16 @@ void Dyncore::conserve_mass() {
   const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
   const auto rho = m_s.rho, pp3d = m_s.pp3d;
   const auto rmh = m_g.rmh, pi0 = m_g.pi0;
-  std::vector<ExactSum> s(2);
+  std::vector<ExactSum> s(3);
   sum_blocks(std::int64_t(ni)*nj, nk, s, [&](int k1, int k2, std::vector<ExactSum>& t) {
     Kokkos::parallel_reduce("apmasscon", box3(1, ni, 1, nj, k1, k2),
-      KOKKOS_LAMBDA(int i, int j, int k, std::int64_t& mh, std::int64_t& ml, std::int64_t& ph, std::int64_t& pl) {
-        ExactSum::add(double(rho(i, j, k)*rmh(k)), mh, ml);
-        ExactSum::add(double(pi0(k)+pp3d(i, j, k)), ph, pl);
-      }, t[0].hi, t[0].lo, t[1].hi, t[1].lo);
+      KOKKOS_LAMBDA(int i, int j, int k, std::int64_t& mh, std::int64_t& ml, std::int64_t& ph, std::int64_t& pl, std::int64_t& bad) {
+        ExactSum::add(summable(double(rho(i, j, k)*rmh(k)), bad), mh, ml);
+        ExactSum::add(summable(double(pi0(k)+pp3d(i, j, k)), bad), ph, pl);
+      }, t[0].hi, t[0].lo, t[1].hi, t[1].lo, t[2].hi);
   });
   allreduce(m_d, s);
+  require_summable(s, "the density or the pressure");
   m_mass2 = s[0].value();
   const double p2 = s[1].value();
   // (the Fortran forms nx*ny*nz in default integers, which overflow for
@@ -348,7 +365,7 @@ void Dyncore::finish(Real dt) {
   const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk, nqv = m_c.nqv, nqc = m_c.nqc, numq = m_c.numq;
   const auto pp3d = m_s.pp3d, th3d = m_s.th3d, ppx = m_s.ppx, u3d = m_s.u3d, v3d = m_s.v3d, w3d = m_s.w3d;
   const auto q3d = m_s.q3d, qa = m_s.qa;
-  m_now = occupied_levels(0.0_r);
+  refresh_levels();
   // where q3d has become zero since the last exchange, the halo must too
   for (size_t n = 0; n < m_now.size(); ++n) m_advanced[n] = m_advanced[n].with(m_now[n]);
   set_scalar_levels(m_advanced);
@@ -397,7 +414,7 @@ void Dyncore::initialize(bool reset_mass) {
   m_s.pp3d.deep_copy_from(m_s.ppi); m_s.th3d.deep_copy_from(m_s.tha);
   Kokkos::deep_copy(m_s.q3d.view(), m_s.qa.view());
   w_boundaries(m_s.w3d);
-  m_now = occupied_levels(0.0_r);
+  refresh_levels();
   m_advanced.assign(m_now.size(), Levels{1, m_g.b.nk});
   set_scalar_levels(m_advanced);
   h_uvw.exchange(); h_pp.exchange(); h_scal.exchange(); h_rho.exchange(); h_ppx.exchange();

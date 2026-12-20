@@ -21,7 +21,8 @@ public:
   SurfaceMover() = default;
   SurfaceMover(const Model& m, std::initializer_list<Real> weps);
   bool active() const { return m_n > 0; }
-  void move(const Model& m, std::initializer_list<FArray2> fields);
+  // lowest: no value below this
+  void move(const Model& m, std::initializer_list<FArray2> fields, Real lowest = 0.0_r);
 
 private:
   int m_n = 0;

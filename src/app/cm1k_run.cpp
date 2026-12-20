@@ -8,7 +8,11 @@
 //     --dump             write the full state every tapfrq seconds and at the
 //                        end (DIR/dump, cm1dump format, one tree per rank)
 //     --restart DIR N    start from step N of such a dump instead of t = 0
-//     --restart-file F   continue from restart file F, on any number of ranks
+//     --restart-file F   continue from restart file F, on any number of ranks (of a
+//                        restart in several files: the name without _partNNNN)
+//     --restart-files N  split every restart into N files (bands of rows)
+//     --background-io    write files while the model runs on, if the nodes have
+//                        the memory for a copy of what is written
 //     --io-hint K=V      MPI-IO or PnetCDF hint for restart files and snapshots (repeatable)
 //     --member N         ensemble member N: other random perturbations (N > 0)
 //     --checksum         print the state checksum with every statistics line
@@ -97,6 +101,8 @@ int run(int argc, char** argv) {
   int last_step = -1, restart_step = 0, member = 0;
   bool dump = false, sums = false, netcdf = NcFile::available(), write_now = false;
   OutputOptions options;
+  RestartOptions ropt;
+  bool background = false;
   for (int n = 1; n < argc; ++n) {
     const std::string a = argv[n];
     auto next = [&]() -> std::string {
@@ -109,6 +115,8 @@ int run(int argc, char** argv) {
     else if (a == "--checksum") sums = true;
     else if (a == "--member") member = std::stoi(next());
     else if (a == "--files") options.files = std::stoi(next());
+    else if (a == "--restart-files") ropt.files = std::stoi(next());
+    else if (a == "--background-io") background = true;
     else if (a == "--stripes") options.stripes = std::stoi(next());
     else if (a == "--write-now") write_now = true;
     else if (a == "--no-netcdf") netcdf = false;
@@ -129,7 +137,7 @@ int run(int argc, char** argv) {
     } else if (a.rfind("--", 0) == 0 || !nml.empty()) throw std::runtime_error("cm1k_run: unknown argument " + a);
     else nml = a;
   }
-  if (nml.empty()) throw std::runtime_error("usage: cm1k_run <namelist.input> [--out DIR] [--set name=value] [--steps N] [--dump] [--restart DIR N | --restart-file F] [--io-hint K=V] [--checksum] [--member N] [--files N] [--stripes N] [--write-now] [--no-netcdf]");
+  if (nml.empty()) throw std::runtime_error("usage: cm1k_run <namelist.input> [--out DIR] [--set name=value] [--steps N] [--dump] [--restart DIR N | --restart-file F] [--io-hint K=V] [--checksum] [--member N] [--files N] [--restart-files N] [--background-io] [--stripes N] [--write-now] [--no-netcdf]");
 
   if (!restart.empty() && !restart_file.empty()) throw std::runtime_error("cm1k_run: --restart and --restart-file exclude each other");
   const bool cold = restart.empty() && restart_file.empty();
@@ -156,6 +164,14 @@ int run(int argc, char** argv) {
 #endif
 
   Kokkos::Timer clock;
+  ropt.hints = hints;
+#ifdef CM1K_HAVE_MPI
+  std::unique_ptr<IoQueue> queue;
+  if (background && !IoQueue::possible()) {
+    if (root) std::printf("cm1k_run: WARNING: --background-io needs an MPI library with MPI_THREAD_MULTIPLE\n");
+  } else if (background) options.queue = ropt.queue = (queue = std::make_unique<IoQueue>(d.comm)).get();
+#endif
+  if (ropt.files < 1 || ropt.files > d.nodey) throw std::runtime_error("cm1k_run: --restart-files must be 1 to " + std::to_string(d.nodey) + ", the rows of ranks");
   Model m(cfg, d);
   // the terms of the sub-grid scheme stay in memory only if the namelist wants them
   m.add_default_processes(netcdf && (nl.geti("output_nm", 0) > 0 || nl.geti("output_def", 0) > 0 || nl.geti("output_dissten", 0) > 0));
@@ -204,11 +220,11 @@ int run(int argc, char** argv) {
     c.seconds += t.seconds();
     ++c.n;
   };
-  auto snapshot = [&](bool scheduled) {
-    std::string f;
-    timed(cost_snap, [&] { f = nc->write_snapshot(scheduled); });
-    if (root) std::printf("wrote %s: %.3f GB in %.2f s (%.2f GB/s)\n", f.c_str(), nc->bytes() / 1e9, nc->seconds(), nc->bytes() / 1e9 / nc->seconds());
+  if (nc && root) nc->on_snapshot = [&nc](const std::string& f, double s, bool in_background) {
+    std::printf("wrote %s: %.3f GB in %.2f s (%.2f GB/s)%s\n", f.c_str(), nc->bytes() / 1e9, s, nc->bytes() / 1e9 / s, in_background ? " in the background" : "");
+    std::fflush(stdout);
   };
+  auto snapshot = [&](bool scheduled) { timed(cost_snap, [&] { nc->write_snapshot(scheduled); }); };
   auto profiles = [&] { timed(cost_prof, [&] { if (nc) nc->write_profiles(); else write_profiles(m, out); }); };
 
   if (root && (cold || !std::filesystem::exists(out + "/stats.txt"))) {
@@ -232,7 +248,14 @@ int run(int argc, char** argv) {
   int steps = 0;
   double total = 0;
   long long total_steps = 0;
+  // A NaN in a water species can stay invisible: the solver's max(0, q) turns it into 0 next door
+  int checked = -1;
+  auto check_finite = [&] {
+    checked = m.nstep();
+    if (const auto bad = m.nonfinite(); !bad.empty()) throw std::runtime_error("cm1k_run: stopped at step " + std::to_string(m.nstep()) + ", NaN or infinite: " + bad);
+  };
   auto statistics = [&] {
+    check_finite();
     const Stats s = domain_stats(m);
     const std::uint64_t sum = sums ? m.checksum() : 0;
     if (root) {
@@ -256,10 +279,18 @@ int run(int argc, char** argv) {
 
   int last_restart = m.nstep();
   auto write_restart = [&] {
+    if (m.nstep() != checked) check_finite();
     char name[64];
     std::snprintf(name, sizeof name, "/restart_%08d.nc", m.nstep());
-    const auto s = m.write_restart(out + name, hints);
-    report("wrote", out + name, s);
+    const std::string path = out + name;
+    ropt.done = [root, path, &report](const RestartStats& s) {
+      if (!s.background) report("wrote", path, s);
+      else if (root) {
+        std::printf("wrote %s: %.3f GB in %.2f s (%.2f GB/s) in the background; the model waited %.2f s\n", path.c_str(), s.bytes*1e-9, s.io_seconds, s.bytes*1e-9/s.io_seconds, s.seconds);
+        std::fflush(stdout);
+      }
+    };
+    m.write_restart(path, ropt);
     last_restart = m.nstep();
   };
   int last_dump = restart.empty() ? -1 : restart_step;
@@ -279,6 +310,9 @@ int run(int argc, char** argv) {
     step_seconds += t.seconds();
     ++steps;
     fresh = false;
+#ifdef CM1K_HAVE_MPI
+    if (queue) queue->check();      // an error in the background stops the run
+#endif
     const auto& t_now = m.time();
     const bool do_tape = t_now.due(TimeControl::Tape), do_dump = dump && do_tape, do_restart = rstfrq > 0 && t_now.due(TimeControl::Restart);
     if (t_now.adaptive()) check_courant(m, t_now.last_cfl());
@@ -297,6 +331,14 @@ int run(int argc, char** argv) {
   }
   if (dump && last_dump != m.nstep()) write_dump();
   if (rstfrq > 0 && last_restart != m.nstep()) write_restart();
+#ifdef CM1K_HAVE_MPI
+  if (queue) {
+    Kokkos::Timer t;
+    queue->wait();
+    MPI_Barrier(d.comm);
+    if (root) std::printf("waited %.2f s at the end for output in the background\n", t.seconds());
+  }
+#endif
   if (root && nc)
     std::printf("netCDF output: statistics %d x %.3f s, profiles %d x %.3f s, snapshots %d x %.3f s\n", cost_stat.n, cost_stat.seconds / std::max(cost_stat.n, 1),
                 cost_prof.n, cost_prof.seconds / std::max(cost_prof.n, 1), cost_snap.n, cost_snap.seconds / std::max(cost_snap.n, 1));
@@ -321,7 +363,11 @@ int run(int argc, char** argv) {
 
 int main(int argc, char** argv) {
 #ifdef CM1K_HAVE_MPI
-  MPI_Init(&argc, &argv);
+  // Several threads only if they are used: the MPI library then locks every call
+  bool threads = false;
+  for (int n = 1; n < argc; ++n) threads = threads || !std::strcmp(argv[n], "--background-io");
+  int provided = 0;
+  MPI_Init_thread(&argc, &argv, threads ? MPI_THREAD_MULTIPLE : MPI_THREAD_SINGLE, &provided);
 #endif
   int rc = 1;
   {
