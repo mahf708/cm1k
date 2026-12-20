@@ -28,8 +28,9 @@ Output files & every shared snapshot variable within CM1's write rounding; stati
 In double precision cm1k is identical on the CPU within a step. Over many steps the Fortran's
 dry-mass sum, whose order depends on the loop and the decomposition, introduces last-bit
 differences; with the same exact sum patched into the Fortran (\fn{oracle/exact_mass.patch}) the
-double-precision runs are identical as well (report 04), since 20 Dec 2026 also on an A100, where
-\fn{libm} gives glibc's bits in double precision too (report 12).
+double-precision runs are identical as well (report 04), since 20 Dec 2026 also on an A100 and an
+MI250X, where \fn{libm} gives glibc's bits in double precision too (reports 12 and 09). Double
+precision has not yet been run at full size.
 
 The BOMEX and RICO statistics of cm1k on an A100 equal those of the Fortran with the same random
 numbers (for example BOMEX cloud cover 8.77\% in both over hours 3--6), and both lie in the
