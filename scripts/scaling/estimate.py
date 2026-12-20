@@ -22,6 +22,7 @@ def day(points, dt, step, rad, gbs):
     return 86400/dt*step*CLOUDY + 86400/DTRAD*rad*RAD_CLOUDY, (24*BYTES["snapshot"] + 4*BYTES["restart"])*points/(gbs*1e9)
 
 def grid(label, nx, ny):
+    if label[0] == "D" and nx == ny == 20000: return "D", 800, 0.5
     if label[0] in "BC" and nx == ny == 10000: return label[0], (400 if label[0] == "C" else 164), 1.0
     return ("A" if nx == ny == 5000 and label.startswith("A") else "weak"), 164, (3.0 if label.endswith("dt3") else 2.0)
 

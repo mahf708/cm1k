@@ -16,7 +16,7 @@ from a CM1 namelist, on CPUs, NVIDIA GPUs and AMD GPUs.
 | Full BOMEX (6 h) and RICO (24 h) | pass, against 48 and 16 Fortran runs | report [08](docs/reports/08_bomex_rico.md) |
 | CM1's netCDF output; restart on any number of ranks with the same bits | done; some output variables are missing | reports [06](docs/reports/06_io.md), [05](docs/reports/05_restart.md) |
 | 200 km x 200 km grids at 40 m and 20 m | run at full size on up to 4096 Frontier GPUs (512 nodes), with RICO-like forcing | report [10](docs/reports/10_scaling.md) |
-| Cost of one simulated day on Frontier | about 190 node-hours at 40 m, 1,500 at 20 m with 164 levels, 3,600 to 3,900 at 20 m with 400 levels (extrapolated) | report [10](docs/reports/10_scaling.md) |
+| Cost of one simulated day on Frontier | about 190 node-hours at 40 m, 1,500 at 20 m with 164 levels, 3,600 to 3,900 at 20 m with 400 levels, 60,000 at 10 m with 800 (extrapolated) | report [10](docs/reports/10_scaling.md) |
 
 **Not there yet:** the MAGPIE case (`testcase = 17`; its inputs are
 [requested](https://github.com/mchinita/cm1-ucla/issues/4)), and budgets, CAPE and radar

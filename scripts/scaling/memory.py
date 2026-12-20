@@ -12,7 +12,7 @@ def gib(ni, nj, nk, multi=True):
     return (a+halo)/2**30, 1.5e9/2**30, 4.0     # fields, Morrison work, RRTMG scratch (set to 4 GiB)
 if __name__ == "__main__":
     print("3-d arrays:", N)
-    for name, nx, ny, nz in (("A", 5000, 5000, 164), ("B", 10000, 10000, 164), ("C", 10000, 10000, 400)):
+    for name, nx, ny, nz in (("A", 5000, 5000, 164), ("B", 10000, 10000, 164), ("C", 10000, 10000, 400), ("D", 20000, 20000, 800)):
         for gpu, cap in (("MI250X GCD 64 GB", 62.0), ("A100 40 GB", 38.5), ("A100 80 GB", 77.5)):
             n = 1
             while True:

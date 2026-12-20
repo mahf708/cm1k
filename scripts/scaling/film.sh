@@ -1,8 +1,9 @@
 #!/bin/bash
-#SBATCH -A cli115 -p batch -q normal -N 8 -t 02:00:00 -J film
+#SBATCH -A cli115 -p batch -q normal -N 8 -t 01:00:00 -J film
 #SBATCH -o /lustre/orion/cli115/proj-shared/mahf708/cm1k/scale/logs/%x.%j.log
 # RICO on 2048 x 2048 x 100 points (205 km) for 36 h with maps every minute, for films. Continues from the newest restart file if there is one.
 F=/lustre/orion/cli115/proj-shared/mahf708/cm1k; S=$F/scale; R=$S/runs/rico205; mkdir -p $R/out; cd $R; date
+[ -e $R/done ] && { echo "already finished"; exit 0; }
 source $S/gallery/scripts/frontier/env.sh >/dev/null 2>&1
 export MPICH_GPU_IPC_ENABLED=1 HSA_ENABLE_IPC_MODE_LEGACY=1
 C=$F/cm1-ucla/cm1r21.0/run/config_files/les_ShallowCuPrecip; cp -n $F/cm1-ucla/cm1r21.0/run/config_files/les_ShallowCu/LANDUSE.TBL .
@@ -20,4 +21,4 @@ P
   [ -e smoke.ok ] || { echo "smoke test failed"; tail -20 smoke.log; exit 1; }; fi
 r=$(ls out/restart_*.nc 2>/dev/null | tail -1); echo "start: ${r:-cold}"
 srun -N 8 -n 64 --ntasks-per-node=8 $G $X $C/namelist.input "${A[@]}" --set nx=2048 --set ny=2048 --set timax=129600.0 --set rstfrq=21600.0 --checksum ${r:+--restart-file $r} --out out > run.$SLURM_JOB_ID.log 2>&1
-echo "rc=$?"; tail -4 run.$SLURM_JOB_ID.log; ls out | wc -l; date
+rc=$?; echo "rc=$rc"; [ $rc = 0 ] && touch $R/done; tail -4 run.$SLURM_JOB_ID.log; ls out | wc -l; date

@@ -20,6 +20,8 @@ A and B fill 4 km; C has the 400 levels of a 20 m isotropic grid to 8 km squeeze
 on the level heights, but the clouds do, and so can the time step and the number of acoustic steps (30 per step here). The sun is that of the stock RICO namelist
 (36.68 N, 98.35 W, 15 May), not of Barbados, and `rad_full_sun` was off.
 
+The same domain at 10 m (grid D, 3.2e11 points) came later and has [its own section](#the-same-domain-at-10-m-grid-d).
+
 ## Memory
 
 Peak on one GCD (64 GB; 65,520 MiB), by subdomain with 164 levels:
@@ -207,14 +209,53 @@ What could move these numbers:
 - **Deeper and more organized clouds** than RICO's. Cloud clusters load some GPUs more than others; 6 h of RICO have few of them.
 - **Radiation** is 1 to 3% of the cost at 300 s, and five times that at 60 s.
 
+## The same domain at 10 m: grid D
+
+20000 x 20000 x 800 = **3.2e11 points**, 10 m horizontally, 4.975 m vertically (again 4 km of RICO), time step 0.5 s with 30 acoustic steps. Single precision, main before
+PR 18, 60 clear steps (30 on 256 nodes), radiation every 30. Jobs 6206780 (one node with the subdomains of each size), 6206794 and 6207297 (full size).
+
+**It runs, with all physics, on 256 to 2048 nodes.** At its best size, 1024 nodes, a simulated day costs about **60,000 node-hours and 59 hours** of wall time, 17 times grid C.
+
+| Nodes | GCDs | Points per GCD | Memory per GCD (MiB of 65,520) | s/step | Radiation call | Day: hours | Day: node-hours |
+|---|---|---|---|---|---|---|---|
+| 256 | 2,048 | 1.56e8 | 65,495 | 4.10 | 26.1 | 256 | 65,500 |
+| 512 | 4,096 | 7.8e7 | 36,337 | 1.98 | 9.4 | 124 | 63,700 |
+| **1024** | 8,192 | 3.9e7 | 21,499 | 0.91 | 5.1 | **59** | **60,300** |
+| 2048 | 16,384 | 2.0e7 | 14,011 | 0.59 | 2.6 | 39 | 80,800 |
+
+- **Smallest size:** 256 nodes work, but without any room: the radiation had to halve its blocks to fit. Take 512 or more.
+- **Files:** one snapshot of all fields is 32 TB and a restart file 36 TB (by point count, not written). Hourly snapshots and four restart files make 920 TB per simulated
+  day, so a real run needs the maps, statistics and profiles, and few 3-d fields. The hours above assume 85 GB/s; files are then 1 to 8% of the time.
+- **Queue:** the limit is 12 h per job at these sizes, so a day is 5 jobs or more on 1024 nodes.
+- **Integers:** every product of global sizes in the code is 64-bit or floating point, and no count per GCD passes 2^31. The exact dry-mass sum holds up to 5.5e11 kg/m3 x points; this grid has
+  3.1e11. A larger one (more than 5e11 points) needs a wider sum.
+- **Cost of clouds** is taken from grid A, as for B and C. The time step was stable for 30 s of simulated time only. With 11 m/s updraughts the vertical Courant number would be 1.1, as for C.
+
+### One run gave a wrong result
+
+The state checksums on 2048, 1024 and 256 nodes are equal. The first run on 512 nodes (job 6206794) had **others at step 30 and 60**, without any error message. 47 of the 111 statistics differed, by
+1e-7 to 1e-5 of their values in most cases. It started from the same state, so the error came in the first 30 steps. What we checked:
+
+| Test | Result |
+|---|---|
+| Two more runs on 512 other nodes, one on 1024, checksum every step (job 6207297) | all 61 checksums equal, and equal to the good runs at step 60 |
+| The same subdomain shapes on 1250 x 1250 columns, 1, 2 (three times) and 4 nodes, checksum every step (job 6207296) | all equal |
+
+So it is not the size, the decomposition or an overflow. It was one event among 4,096 GCDs: a faulty GPU, memory or message, or a rare race in software; we can't tell which. The dry-mass
+correction is global and carries any local error to the whole domain within a step, so the place is not visible. Job 6207344 (queued) tests the same 512 nodes one by one.
+
+The difference is far below what turbulence does by itself, and the next one may not be. **A long run needs a guard**: compute a piece of it twice on other nodes from a restart file and compare
+checksums, or at least watch for jumps in the maxima.
+
 ## Limits found
 
 - A GPU could not hold more than 2^27 (134 million) points: the exact dry-mass sum stopped the run. Fixed in PR 15 (sums over blocks of levels, same bits).
-- No other limit up to 40000 x 40000 x 164 points (2.6e11, 122 times 2^31) and 64 x 64 ranks.
+- No other limit up to 20000 x 20000 x 800 points (3.2e11, 149 times 2^31) and 128 x 128 ranks (2048 nodes).
 - Files: largest tested 1.86 TB and 1024 ranks. Grid C's files (4 to 4.5 TB) and writing from more than 128 nodes were not tested.
 
 ## Open
 
+- The wrong run on 512 nodes (above): which node or message, and how often it happens.
 - The MAGPIE case itself, and its cost with deeper convection.
 - The same with grids B and C.
 - Double precision at this size, and strong scaling on Perlmutter.
@@ -235,5 +276,9 @@ deleted after timing. Scripts in `scripts/scaling` (copies of `S/jobs`; `common.
 | 6205105 (`s4`) | 128 | Grid A for 6 h with dt 2 s and 3 s, 52 minutes (110 node-hours). The table above came from commands that were not kept; `cmp_dt.py`, rewritten on 20 Dec, computes the same quantities and was tested on BOMEX only. The last snapshot (414 GB) is kept: `S/runs/s4.6205105/dt2b/cm1out_000002.nc` |
 | 6205613 (`s5`) | 256 | First version against PR 16, two cloudy hours, memory, 17 minutes (72 node-hours) |
 | 6205857 (`s6`) | 64 | Grid A for 6 h with PR 17, 43 minutes (46 node-hours) |
+| 6206780 (`s7`) | 1 | Memory and speed with the subdomains of grid D |
+| 6206794 (`s8`) | 2048 | Grid D on 2048, 1024, 512 and 256 nodes, 4 minutes (134 node-hours) |
+| 6207296, 6207297 (`s9`, `s10`) | 4, 1024 | Repeats to find the wrong checksum (76 node-hours) |
+| 6207344 (`s11`) | 512 | The 512 nodes of the wrong run, one by one (queued) |
 | 6205612, 6205856 (`val16`) | 3 | Tests of PR 16 and of PR 16 with 17; results in `S/runs/val_<job>` |
 | 6205671, 6205749, 6205818, 6205850 (`morr`, `morr2`) | 1 | Variants of the cloud kernel; the cloudy state is `S/runs/cloudy_state` |
