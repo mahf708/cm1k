@@ -90,11 +90,13 @@ def picture(rgb, size):
     return im if im.size == (size, size) else im.resize((size, size), Image.LANCZOS if size < im.size[0] else Image.BICUBIC)
 
 
-def scale_bar(draw, x, y, length, label, color=IVORY, size=26):
+def scale_bar(draw, x, y, length, label, color=IVORY, size=26, edge=None):
+    if edge:
+        draw.line((x - 3, y, x + length + 3, y), fill=edge, width=9)
     draw.line((x, y, x + length, y), fill=color, width=3)
     for q in (x, x + length):
         draw.line((q, y - 6, q, y + 6), fill=color, width=3)
-    draw.text((x + length / 2, y - 12), label, font=font(size), fill=color, anchor="mb")
+    draw.text((x + length / 2, y - 12), label, font=font(size), fill=color, anchor="mb", stroke_width=3 if edge else 0, stroke_fill=edge)
 
 
 def clock(seconds):
