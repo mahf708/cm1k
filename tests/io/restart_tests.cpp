@@ -177,6 +177,7 @@ TEST_CASE("A restart in several files, and in the background", "[restart]") {
   o.files = rows.nodey + 1;
   REQUIRE_THROWS(m.write_restart(path, o));
   std::unique_ptr<IoQueue> queue;
+  REQUIRE(IoQueue::possible());       // not skipped in silence: the tests ask for MPI_THREAD_MULTIPLE
   if (IoQueue::possible()) queue = std::make_unique<IoQueue>(MPI_COMM_WORLD);
   for (const bool background : {false, true})
     for (int files = 1; files <= rows.nodey; ++files) {

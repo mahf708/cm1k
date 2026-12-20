@@ -238,6 +238,7 @@ TEST_CASE("CM1 output files: contents, parts, continuation after a restart", "[i
     return x;
   };
   // in the background, with the model running on: the same file
+  REQUIRE(IoQueue::possible());       // not skipped in silence: the tests ask for MPI_THREAD_MULTIPLE
   if (IoQueue::possible()) {
     IoQueue queue(d.comm == MPI_COMM_NULL ? MPI_COMM_SELF : d.comm);
     const std::string there = dir + "/background";
