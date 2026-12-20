@@ -39,12 +39,13 @@ struct Decomp {
   int myi1 = 1, myi2 = 0, myj1 = 1, myj2 = 0;    // their global index range
 #ifdef CM1K_HAVE_MPI
   MPI_Comm comm = MPI_COMM_NULL;
-  static Decomp make(MPI_Comm comm, int nx, int ny);
+  static Decomp make(MPI_Comm comm, int nx, int ny, int nodex = 0);
 #endif
   static Decomp serial(int nx, int ny);
 
-  // The layout of rank `myid` of `numprocs` (no communication).
-  static Decomp layout(int numprocs, int myid, int nx, int ny);
+  // The layout of rank `myid` of `numprocs` (no communication). nodex > 0 sets the
+  // number of ranks along x; with 0 it is CM1's choice, subdomains near ni = 2 nj.
+  static Decomp layout(int numprocs, int myid, int nx, int ny, int nodex = 0);
   // Rank at offset (di,dj) from this one, periodic (comm.F: nabor).
   int neighbour(int di, int dj) const;
 };
@@ -76,12 +77,15 @@ public:
   void finish() { if (m_active) end(); }
   void exchange() { start(); end(); }
   bool active() const { return m_active; }
+  // From now on send only levels k1..k2 (within those given to the constructor; none if k2 < k1)
+  // of field number n. All ranks must set the same levels. Not between start() and end().
+  void set_levels(std::size_t n, int k1, int k2);
   // bytes sent to other ranks per exchange
   std::size_t bytes() const;
 
 private:
   struct Box { int i1, i2, j1, j2, k1, k2; int size() const { return (i2-i1+1)*(j2-j1+1)*(k2-k1+1); } };
-  struct Part { FArray3 a; Box send, recv; int offset; };
+  struct Part { FArray3 a; Box send, recv; int offset; std::size_t field; };
   struct Dir {
     int rank = -1; bool self = true; int size = 0;
     std::vector<Part> parts;
@@ -102,11 +106,12 @@ private:
 // 24-bit and a 36-bit fixed-point part and the parts are summed as integers,
 // so the result does not depend on the loop order, the number of ranks or the
 // execution space. Resolution 2^-60. The integers cannot overflow with up to
-// 2^27 terms between two calls of carry() and a global sum below 2^39 (4e10
-// points of density or Exner function are 4e10 < 5e11). sum_blocks() keeps the
-// first limit on ranks with more points.
+// 2^27 terms between two calls of carry() and a sum of one rank below 2^39 (its
+// points times their density or Exner function, about 1). sum_blocks() keeps the
+// first limit on ranks with more points. allreduce() sums the upper and lower halves
+// of `hi` apart, so the global sum has no such limit (`top` holds what hi cannot).
 struct ExactSum {
-  std::int64_t hi = 0, lo = 0;
+  std::int64_t hi = 0, lo = 0, top = 0;   // value = (top*2^32 + hi)*2^-24 + lo*2^-60
   static constexpr double hi_scale = 16777216.0;        // 2^24
   static constexpr double lo_scale = 68719476736.0;     // 2^36
   KOKKOS_INLINE_FUNCTION static void add(double v, std::int64_t& hi, std::int64_t& lo) {
@@ -136,6 +141,7 @@ void sum_blocks(std::int64_t points_per_level, int nk, std::vector<ExactSum>& s,
 void allreduce(const Decomp& d, std::vector<ExactSum>& s);
 // MPI_MAX over ranks
 double allreduce_max(const Decomp& d, double v);
+void allreduce_max(const Decomp& d, std::vector<int>& v);
 
 } // namespace cm1k
 

@@ -14,6 +14,7 @@ namespace cm1k {
 // silently uses a different scheme.
 struct Config {
   int nx = 0, ny = 0, nz = 0;
+  int nodex = 0;                 // ranks along x; 0: CM1's choice (Decomp::layout). Not a variable of CM1
   Real dx = 0, dy = 0, dz = 0, dtl = 0;
   // driver/cm1k_time_control.hpp. Intervals in s; 0 or less: never (CM1: every step, for tapfrq, statfrq and diagfrq). diagfrq is 0 without dodomaindiag.
   int adapt_dt = 0;

@@ -635,6 +635,7 @@ void Sgs::diffuse_scalars(Model& m) {
   const bool fluxes = m.config().bbc == 3 && m.config().surface.isfcflx == 1;
   for (int n = 0; n <= m.config().numq; ++n) {          // 0 is theta
     const bool theta = (n == 0);
+    if (!theta && m.dyn().species_levels(n).empty()) continue;   // zero everywhere: nothing to mix
     const bool flux_in = fluxes && (theta || n == m.config().nqv);
     const FArray3 a = theta ? m.state().tha : species(m.state().qa, n);
     const FArray3 sten = theta ? m.ten().thten1 : species(m.ten().qten, n);

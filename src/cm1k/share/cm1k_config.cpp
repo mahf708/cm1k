@@ -88,6 +88,7 @@ Config::Radiation read_radiation(const Config& c, const Namelist& nl) {
 Config Config::from_namelist(const Namelist& nl) {
   Config c;
   c.nx = nl.geti("nx"); c.ny = nl.geti("ny"); c.nz = nl.geti("nz");
+  c.nodex = nl.geti("nodex", 0);
   c.dx = nl.getr("dx"); c.dy = nl.getr("dy"); c.dz = nl.getr("dz");
   c.dtl = nl.getr("dtl");
   if (!(c.dx > 0 && c.dy > 0 && c.dz > 0 && c.dtl > 0)) throw std::runtime_error("cm1k: dx, dy, dz and dtl must be positive");

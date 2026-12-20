@@ -22,6 +22,8 @@ Dyncore::Dyncore(const Config& c, const Constants& k, const Decomp& d, const Gri
 {
   const auto& b = g.b;
   const int nk = b.nk;
+  m_now.assign(c.numq, Levels{1, nk});
+  m_advanced = m_now;
   m_w.allocate(b);
   auto a = [&](const char* n, int ei = 0, int ej = 0, int ek = 0) {
     return FArray3(n, {b.ib, b.jb, b.kb}, {b.ie + ei, b.je + ej, b.ke + ek});
@@ -44,6 +46,43 @@ Dyncore::Dyncore(const Config& c, const Constants& k, const Decomp& d, const Gri
   if (c.use_tke()) h_tke = HaloExchange("tke3d", d, {HaloField{s.tke3d, Stagger::W, 3, kFaces, 1, nk + 1}});
   h_rho = HaloExchange("rho", d, {HaloField{s.rho, Stagger::C, 1, kAll, 1, nk}});
   h_ppx = HaloExchange("ppx", d, {HaloField{s.ppx, Stagger::C, 1, kFaces, 1, nk}});
+}
+
+//===========================================================================
+// Clouds, rain and ice fill a part of the levels, often none. Transport moves a field by at most three
+// levels in an RK stage, so it skips the others, and so do the halo messages. The result has the same bits:
+// advanced() gives +0 there, the value that is stored already. (Except with a velocity that is not a number:
+// vapour and theta, which are never skipped, then show it.)
+
+std::vector<Levels> Dyncore::occupied_levels(Real dt) const {
+  const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk, numq = m_c.numq, nqv = m_c.nqv;
+  const auto q3d = m_s.q3d, qten = m_t.qten;
+  const Kokkos::View<int**, Kokkos::LayoutLeft, Device> occ("occupied_levels", nk, numq);
+  Kokkos::parallel_for("occupied_levels", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+    for (int n = 1; n <= numq; ++n) {
+      if (n == nqv) continue;
+      const Real q = q3d(i, j, k, n);
+      bool some = q != 0.0_r || Kokkos::signbit(q);   // advection makes +0 of a -0
+      // advanced() turns a result below smeps into zero (and a NaN must not be lost)
+      if (dt > 0.0_r) some = some || !(Kokkos::fabs(dt*qten(i, j, k, n)) < 0.5_r*smeps);
+      if (some && Kokkos::atomic_load(&occ(k - 1, n - 1)) == 0) Kokkos::atomic_store(&occ(k - 1, n - 1), 1);
+    }
+  });
+  const auto h = Kokkos::create_mirror_view_and_copy(HostSpace(), occ);
+  std::vector<int> v(2*size_t(numq), -nk - 1);      // highest level, minus the lowest one
+  for (int n = 0; n < numq; ++n)
+    for (int k = 1; k <= nk; ++k)
+      if (h(k - 1, n)) { v[2*n] = k; v[2*n + 1] = std::max(v[2*n + 1], -k); }
+  allreduce_max(m_d, v);
+  std::vector<Levels> l(numq);
+  for (int n = 0; n < numq; ++n)
+    if (n + 1 == nqv) l[n] = Levels{1, nk};
+    else if (v[2*n] >= 1) l[n] = Levels{-v[2*n + 1], v[2*n]};
+  return l;
+}
+
+void Dyncore::set_scalar_levels(const std::vector<Levels>& l) {
+  for (size_t n = 0; n < l.size(); ++n) h_scal.set_levels(n + 1, l[n].k1, l[n].k2);   // field 0 is theta
 }
 
 //===========================================================================
@@ -204,8 +243,9 @@ KOKKOS_INLINE_FUNCTION double summable(double v, std::int64_t& bad) {
   return 0.0;
 }
 void require_summable(const std::vector<ExactSum>& s, const char* what) {
-  if (s.back().hi != 0)
-    throw std::runtime_error("cm1k: " + std::string(what) + " is NaN, negative or too large at " + std::to_string((long long)s.back().hi) + " points; the run has failed");
+  const long long bad = (long long)(s.back().top)*(1LL << 32) + (long long)(s.back().hi);   // allreduce() has split it
+  if (bad != 0)
+    throw std::runtime_error("cm1k: " + std::string(what) + " is NaN, negative or too large at " + std::to_string(bad) + " points; the run has failed");
 }
 } // namespace
 
@@ -257,7 +297,10 @@ void Dyncore::advance(Real dt, int nsound) {
   if (m_c.apmasscon == 1 && !(m_mass1 > 0.0))
     throw std::runtime_error("cm1k dyncore: apmasscon = 1 needs the initial dry mass (initialize)");
 
+  const std::vector<Levels> before = occupied_levels(dt);
   for (int nrk = 1; nrk <= nrkmax; ++nrk) {
+    m_advanced = before;
+    for (auto& l : m_advanced) l = l.wider(3*nrk, nk);
     const Real dttmp = dt/Real(nrkmax + 1 - nrk);
 
     thermo_coefficients();
@@ -283,11 +326,12 @@ void Dyncore::advance(Real dt, int nsound) {
 
     if (nrk >= 2) { h_scal.end(); if (m_c.use_tke()) h_tke.end(); }
     m_adv.theta(nrk, dttmp, m_mean, m_s, m_t, thterm);
-    m_adv.moisture(nrk, dttmp, m_mean, m_s, m_t);
+    m_adv.moisture(nrk, dttmp, m_mean, m_s, m_t, m_advanced);
     if (m_c.use_tke()) { advance_tke(nrk, dttmp); h_tke.start(); }
 
     if (nrk < nrkmax) {
       h_pp.start();
+      set_scalar_levels(m_advanced);
       h_scal.start();
     } else {
       if (m_c.ptype >= 1) hold_out_diabatic(dt);
@@ -321,6 +365,10 @@ void Dyncore::finish(Real dt) {
   const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk, nqv = m_c.nqv, nqc = m_c.nqc, numq = m_c.numq;
   const auto pp3d = m_s.pp3d, th3d = m_s.th3d, ppx = m_s.ppx, u3d = m_s.u3d, v3d = m_s.v3d, w3d = m_s.w3d;
   const auto q3d = m_s.q3d, qa = m_s.qa;
+  refresh_levels();
+  // where q3d has become zero since the last exchange, the halo must too
+  for (size_t n = 0; n < m_now.size(); ++n) m_advanced[n] = m_advanced[n].with(m_now[n]);
+  set_scalar_levels(m_advanced);
   h_pp.start(); h_scal.start(); h_rho.start();
   Kokkos::parallel_for("ppx", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
     ppx(i, j, k) = pp3d(i, j, k)+ppx(i, j, k);
@@ -338,6 +386,7 @@ void Dyncore::finish(Real dt) {
   }
   if (!h_uvw.active()) h_uvw.start();      // (advance() has started it)
   h_uvw.end(); h_pp.end(); h_scal.end(); h_rho.end(); h_ppx.end();
+  m_advanced.assign(m_now.size(), Levels{1, nk});   // if finish() is called without advance()
   const auto ua = m_s.ua, va = m_s.va, wa = m_s.wa, ppi = m_s.ppi, tha = m_s.tha;
   Kokkos::parallel_for("equate_uvw", box3(0, ni + 2, 0, nj + 2, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
     ua(i, j, k) = u3d(i, j, k);
@@ -365,6 +414,9 @@ void Dyncore::initialize(bool reset_mass) {
   m_s.pp3d.deep_copy_from(m_s.ppi); m_s.th3d.deep_copy_from(m_s.tha);
   Kokkos::deep_copy(m_s.q3d.view(), m_s.qa.view());
   w_boundaries(m_s.w3d);
+  refresh_levels();
+  m_advanced.assign(m_now.size(), Levels{1, m_g.b.nk});
+  set_scalar_levels(m_advanced);
   h_uvw.exchange(); h_pp.exchange(); h_scal.exchange(); h_rho.exchange(); h_ppx.exchange();
   m_s.ua.deep_copy_from(m_s.u3d); m_s.va.deep_copy_from(m_s.v3d); m_s.wa.deep_copy_from(m_s.w3d);
   m_s.ppi.deep_copy_from(m_s.pp3d); m_s.tha.deep_copy_from(m_s.th3d);

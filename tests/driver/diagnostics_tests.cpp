@@ -86,6 +86,7 @@ std::unique_ptr<Model> start(const Namelist& nl, const Decomp& d, bool rain = tr
     if (ig > 5 && k > 6) qa(i, j, k, nqc) = 5.0e-4_r;
     q3d(i, j, k, nqr) = qa(i, j, k, nqr); q3d(i, j, k, nqc) = qa(i, j, k, nqc);
   });
+  m->dyn().refresh_levels();
   return m;
 }
 // domain means per m2 of water and by level of theta
@@ -232,6 +233,7 @@ TEST_CASE("Twelve steps with all physics give the known bits", "[bits]") {
     Kokkos::parallel_for(box3(m->grid().b.ib, m->grid().b.ie, m->grid().b.jb, m->grid().b.je, 14, 20), KOKKOS_LAMBDA(int i, int j, int k) {
       if ((i + i0 + 17) % 18 < 12) q3d(i, j, k, nqc) = qa(i, j, k, nqc) = 3.0e-5_r;
     });
+    m->dyn().refresh_levels();
     for (int n = 0; n < 12; ++n) m->step();
     REQUIRE(m->nonfinite().empty());
     return m->checksum();

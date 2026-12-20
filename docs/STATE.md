@@ -74,6 +74,9 @@ updates `th3d q3d pp3d rho prs` and never touches them.
 Do not write `u3d v3d w3d tke3d` in step 5: their halo messages are in flight.
 They may be read on owned points (Morrison reads `w3d`).
 
+Transport and mixing skip levels where a water species is zero everywhere. Code that writes
+to `qa` and `q3d` between two steps (a test, an initial bubble) must call `Dyncore::refresh_levels()` after it.
+
 ## Which halo points are valid
 
 In steps 2 and 7 ("a" arrays). "Faces" means the halo without its corners.

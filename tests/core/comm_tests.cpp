@@ -1,3 +1,4 @@
+#include <cmath>
 #include <catch2/catch.hpp>
 
 #include "cm1k_testing.hpp"
@@ -27,6 +28,13 @@ TEST_CASE("Rank layout covers the domain once", "[comm]") {
     REQUIRE(n == 64*64);
   }
   REQUIRE_THROWS(Decomp::layout(64, 0, 8, 8));
+  // 4096 Frontier nodes: CM1's choice, and one set by hand
+  REQUIRE(Decomp::layout(32768, 0, 29240, 29240).nodex == 128);
+  const Decomp f = Decomp::layout(12, 7, 64, 64, 2);
+  REQUIRE(f.nodex == 2);
+  REQUIRE(f.nodey == 6);
+  REQUIRE(f.neighbour(0, 1) == 9);
+  REQUIRE_THROWS(Decomp::layout(12, 0, 64, 64, 5));
 }
 
 TEST_CASE("Halo exchange fills exactly the requested points", "[comm]") {
@@ -71,6 +79,49 @@ TEST_CASE("Halo exchange fills exactly the requested points", "[comm]") {
   }
 }
 
+TEST_CASE("Halo exchange of a part of the levels", "[comm]") {
+  const int nx = 17, ny = 14, nk = 6;
+  const Decomp d = testing::decomp(nx, ny);
+  const int ni = d.ni, nj = d.nj, io = d.myi1 - 1, jo = d.myj1 - 1;
+  std::vector<FArray3> a;
+  std::vector<HaloField> fields;
+  for (int f = 0; f < 3; ++f) {
+    const FArray3 x("x", {-2, -2, 0}, {ni + 3, nj + 3, nk + 1});
+    x.fill(-1.0_r);
+    Kokkos::parallel_for(box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) { x(i, j, k) = tag(i + io, j + jo, k, nx, ny, f); });
+    a.push_back(x);
+    fields.push_back(HaloField{x, Stagger::C, 2, kFaces, 1, nk});
+  }
+  HaloExchange h("levels", d, fields);
+  auto wrong = [&](int f, int k1, int k2) {   // halo points that are not filled at k1..k2, or changed elsewhere
+    const auto x = a[f].to_host();
+    long bad = 0;
+    for (int k = 1; k <= nk; ++k)
+      for (int j = -1; j <= nj + 2; ++j)
+        for (int i = -1; i <= ni + 2; ++i) {
+          const bool in_i = i >= 1 && i <= ni, in_j = j >= 1 && j <= nj;
+          if (in_i == in_j) continue;         // owned, or a corner
+          bad += x(i, j, k) != (k >= k1 && k <= k2 ? tag(i + io, j + jo, k, nx, ny, f) : -1.0_r);
+        }
+    return bad;
+  };
+  h.set_levels(0, 2, 4);
+  h.set_levels(1, 1, 0);       // none
+  h.exchange();
+  REQUIRE(wrong(0, 2, 4) == 0);
+  REQUIRE(wrong(1, 1, 0) == 0);
+  REQUIRE(wrong(2, 1, nk) == 0);
+  h.set_levels(0, 1, nk);
+  h.set_levels(1, nk, nk);
+  h.set_levels(2, 1, 0);
+  h.exchange();
+  REQUIRE(wrong(0, 1, nk) == 0);
+  REQUIRE(wrong(1, nk, nk) == 0);
+  h.start();
+  REQUIRE_THROWS(h.set_levels(0, 1, 1));
+  h.end();
+}
+
 TEST_CASE("ExactSum does not depend on order or ranks", "[comm]") {
   const int nx = 40, ny = 30;
   const Decomp d = testing::decomp(nx, ny);
@@ -89,6 +140,32 @@ TEST_CASE("ExactSum does not depend on order or ranks", "[comm]") {
   REQUIRE(s[0].value() == t.value());
   REQUIRE(t.value() == Approx(plain).epsilon(1.0e-14));
   REQUIRE_THROWS(ExactSum::check_terms(std::int64_t(1) << 28));
+}
+
+TEST_CASE("ExactSum holds sums beyond 2^39", "[comm]") {
+  // 1e12 points of about 1: the integers of one rank are far from their limits, those of a plain sum are not
+  const Decomp d = testing::decomp(40, 30);
+  std::vector<ExactSum> s(2);
+  const std::int64_t unit = std::int64_t(1) << 24;
+  s[0].hi = (std::int64_t(1) << 38)*unit + 5; s[0].lo = 7;    // 2^38 per rank, and a few of the last bits
+  allreduce(d, s);
+  const double n = d.numprocs;
+  REQUIRE(s[0].value() == n*std::ldexp(1.0, 38) + n*5.0/double(unit));
+  REQUIRE(s[1].value() == 0.0);
+  // one rank, four times the sum at which 64 bits overflow
+  ExactSum t;
+  t.top = std::int64_t(1) << 33;
+  t.hi = 3*unit;
+  REQUIRE(t.value() == std::ldexp(1.0, 41) + 3.0);
+  // the halves are taken apart without loss, at any size that a rank can reach
+  const Decomp one = Decomp::serial(40, 30);
+  for (const std::int64_t h : {std::int64_t(0), unit - 1, (std::int64_t(1) << 32) - 1, std::int64_t(1) << 32, std::int64_t(1) << 61}) {
+    std::vector<ExactSum> a(1), b(1);
+    a[0].hi = b[0].hi = h; a[0].lo = b[0].lo = (std::int64_t(1) << 37) + 11;
+    allreduce(one, a);
+    REQUIRE(a[0].hi < (std::int64_t(1) << 32));
+    REQUIRE(a[0].value() == b[0].value());
+  }
 }
 
 TEST_CASE("ExactSum in blocks of levels equals the sum at once", "[comm]") {

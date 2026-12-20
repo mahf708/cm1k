@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace cm1k {
 
@@ -11,11 +12,15 @@ namespace cm1k {
 
 Decomp Decomp::serial(int nx, int ny) { return layout(1, 0, nx, ny); }
 
-Decomp Decomp::layout(int numprocs, int myid, int nx, int ny) {
+Decomp Decomp::layout(int numprocs, int myid, int nx, int ny, int nodex) {
   Decomp d;
   d.numprocs = numprocs; d.myid = myid;
   d.nx = nx; d.ny = ny;
-  if (numprocs > 1) {
+  if (nodex < 0 || (nodex > 0 && numprocs % nodex != 0))
+    throw std::runtime_error("cm1k: nodex = " + std::to_string(nodex) + " does not divide " + std::to_string(numprocs) + " ranks");
+  if (nodex > 0) {
+    d.nodex = nodex; d.nodey = numprocs / nodex;
+  } else if (numprocs > 1) {
     // cm1.F: the factorization whose subdomains are closest to ni = 2 nj
     if (nx == 1 && ny == 1) throw std::runtime_error("cm1k: cannot use MPI when nx = ny = 1");
     if (nx <= 3) {
@@ -50,11 +55,11 @@ Decomp Decomp::layout(int numprocs, int myid, int nx, int ny) {
 }
 
 #ifdef CM1K_HAVE_MPI
-Decomp Decomp::make(MPI_Comm comm, int nx, int ny) {
+Decomp Decomp::make(MPI_Comm comm, int nx, int ny, int nodex) {
   int np = 1, id = 0;
   MPI_Comm_size(comm, &np);
   MPI_Comm_rank(comm, &id);
-  Decomp d = layout(np, id, nx, ny);
+  Decomp d = layout(np, id, nx, ny, nodex);
   d.comm = comm;
   return d;
 }
@@ -101,7 +106,8 @@ HaloExchange::HaloExchange(const std::string& name, const Decomp& d, std::vector
   : m_name(name), m_d(d)
 {
   const int ni = d.ni, nj = d.nj;
-  for (const auto& f : fields) {
+  for (std::size_t nf = 0; nf < fields.size(); ++nf) {
+    const auto& f = fields[nf];
     const int g = f.width, k1 = f.k1, k2 = f.k2;
     const int ei = f.stag == Stagger::U ? 1 : 0, ej = f.stag == Stagger::V ? 1 : 0;
     if (g > ni - ei || g > nj - ej)
@@ -121,7 +127,7 @@ HaloExchange::HaloExchange(const std::string& name, const Decomp& d, std::vector
       const unsigned need = n < 2 ? kWE : n < 4 ? kSN : kCorners;
       if (!(f.faces & need)) continue;
       auto& D = m_dir[n];
-      D.parts.push_back(Part{f.a, send[n], recv[n], D.size});
+      D.parts.push_back(Part{f.a, send[n], recv[n], D.size, nf});
       D.size += send[n].size();
     }
   }
@@ -148,12 +154,26 @@ HaloExchange::HaloExchange(const std::string& name, const Decomp& d, std::vector
 #endif
 }
 
+void HaloExchange::set_levels(std::size_t n, int k1, int k2) {
+  if (m_active) throw std::runtime_error("cm1k halo '" + m_name + "': new levels while messages travel");
+  for (auto& D : m_dir) {
+    D.size = 0;
+    for (auto& p : D.parts) {
+      if (p.field == n)
+        for (Box* x : {&p.send, &p.recv}) { x->k1 = k1; x->k2 = std::max(k2, k1 - 1); }
+      p.offset = D.size;
+      D.size += p.send.size();
+    }
+    if (std::size_t(D.size) > D.dsend.extent(0)) throw std::runtime_error("cm1k halo '" + m_name + "': more levels than allocated");
+  }
+}
+
 void HaloExchange::start() {
   if (m_active) throw std::runtime_error("cm1k halo '" + m_name + "': started twice");
   m_active = true;
   for (auto& D : m_dir)
     for (auto& p : D.parts)
-      pack(p.a, p.send.i1, p.send.i2, p.send.j1, p.send.j2, p.send.k1, p.send.k2, D.dsend, p.offset);
+      if (p.send.size() > 0) pack(p.a, p.send.i1, p.send.i2, p.send.j1, p.send.j2, p.send.k1, p.send.k2, D.dsend, p.offset);
 #ifdef CM1K_HAVE_MPI
   m_rreq.clear(); m_sreq.clear();
   bool remote = false;
@@ -167,7 +187,10 @@ void HaloExchange::start() {
   }
   if (!kDeviceMpi)
     for (auto& D : m_dir)
-      if (D.size > 0 && !D.self) Kokkos::deep_copy(ExeSpace(), D.hsend, D.dsend);
+      if (D.size > 0 && !D.self) {
+        const std::pair<int, int> used(0, D.size);
+        Kokkos::deep_copy(ExeSpace(), Kokkos::subview(D.hsend, used), Kokkos::subview(D.dsend, used));
+      }
   Kokkos::fence("halo_start");
   for (int n = 0; n < 8; ++n) {
     auto& D = m_dir[n];
@@ -188,11 +211,14 @@ void HaloExchange::end() {
   for (int n = 0; n < 8; ++n) {
     auto& D = m_dir[n];
     if (D.size == 0) continue;
-    if (!D.self && !kDeviceMpi) Kokkos::deep_copy(ExeSpace(), D.drecv, D.hrecv);
+    if (!D.self && !kDeviceMpi) {
+      const std::pair<int, int> used(0, D.size);
+      Kokkos::deep_copy(ExeSpace(), Kokkos::subview(D.drecv, used), Kokkos::subview(D.hrecv, used));
+    }
     // a self neighbour's data for our halo n is what we packed for the opposite side
     const auto& buf = D.self ? m_dir[kOpposite[n]].dsend : D.drecv;
     for (auto& p : D.parts)
-      unpack(p.a, p.recv.i1, p.recv.i2, p.recv.j1, p.recv.j2, p.recv.k1, p.recv.k2, buf, p.offset);
+      if (p.recv.size() > 0) unpack(p.a, p.recv.i1, p.recv.i2, p.recv.j1, p.recv.j2, p.recv.k1, p.recv.k2, buf, p.offset);
   }
 #ifdef CM1K_HAVE_MPI
   if (!m_sreq.empty()) {
@@ -218,19 +244,24 @@ void ExactSum::check_terms(std::int64_t n) {
 double ExactSum::value() const {
 #ifdef __SIZEOF_INT128__
   __extension__ typedef __int128 i128;
-  return std::ldexp(double((i128(hi) << 36) + i128(lo)), -60);
+  return std::ldexp(double((((i128(top) << 32) + i128(hi)) << 36) + i128(lo)), -60);
 #else
   const std::int64_t carry = lo >> 36;
-  return std::ldexp(double(hi + carry), -24) + std::ldexp(double(lo - (carry << 36)), -60);
+  return std::ldexp(double(top), 8) + std::ldexp(double(hi + carry), -24) + std::ldexp(double(lo - (carry << 36)), -60);
 #endif
 }
 
 void allreduce(const Decomp& d, std::vector<ExactSum>& s) {
-  for (auto& x : s) x.carry();   // so that the sum over ranks cannot overflow
+  // After this no sum over up to 2^27 ranks can overflow: 0 <= lo < 2^36, 0 <= hi < 2^32, |top| < 2^31.
+  for (auto& x : s) {
+    x.carry();
+    const std::int64_t c = x.hi >> 32;
+    x.top += c; x.hi -= c << 32;
+  }
 #ifdef CM1K_HAVE_MPI
   if (d.numprocs > 1) {
-    static_assert(sizeof(ExactSum) == 2 * sizeof(std::int64_t));
-    MPI_Allreduce(MPI_IN_PLACE, s.data(), int(2 * s.size()), MPI_INT64_T, MPI_SUM, d.comm);
+    static_assert(sizeof(ExactSum) == 3 * sizeof(std::int64_t));
+    MPI_Allreduce(MPI_IN_PLACE, s.data(), int(3 * s.size()), MPI_INT64_T, MPI_SUM, d.comm);
   }
 #else
   (void)d;
@@ -244,6 +275,14 @@ double allreduce_max(const Decomp& d, double v) {
   (void)d;
 #endif
   return v;
+}
+
+void allreduce_max(const Decomp& d, std::vector<int>& v) {
+#ifdef CM1K_HAVE_MPI
+  if (d.numprocs > 1 && !v.empty()) MPI_Allreduce(MPI_IN_PLACE, v.data(), int(v.size()), MPI_INT, MPI_MAX, d.comm);
+#else
+  (void)d; (void)v;
+#endif
 }
 
 } // namespace cm1k

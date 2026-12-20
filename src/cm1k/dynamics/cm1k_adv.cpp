@@ -180,6 +180,7 @@ struct Species {
   FArray3 out, mx, my, mz;
   Kokkos::View<int*, Device> list;
   Kokkos::View<int, Device> count;        // of the list
+  Levels lev;                             // the field is zero at all others
 
   KOKKOS_FORCEINLINE_FUNCTION Stencil stencil(int i, int j, int k, int nk) const {
     return Stencil(q3d.at(i, j, k), q3d.stride_j(), q3d.stride_k(), k, 1, nk);
@@ -188,7 +189,7 @@ struct Species {
 
 template <bool W, bool Pdef>
 void species_kernel(const Bounds& b, const ScalarTransport& a, Real dt, const Species& q) {
-  Kokkos::parallel_for(W ? "advance_species_weno" : "advance_species", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+  Kokkos::parallel_for(W ? "advance_species_weno" : "advance_species", box3(1, b.ni, 1, b.nj, q.lev.k1, q.lev.k2), KOKKOS_LAMBDA(int i, int j, int k) {
     const auto m = a.f.faces(i, j, k);
     const Stencil s = q.stencil(i, j, k, a.f.nk);
     const Real sc = s.x[0], s0 = q.qa(i, j, k);
@@ -207,13 +208,14 @@ void species_kernel(const Bounds& b, const ScalarTransport& a, Real dt, const Sp
 // They are few: list them, then compute their fluxes again and correct them.
 template <bool W>
 void limiter_kernels(const Bounds& b, const ScalarTransport& a, Real dt, const Species& q) {
+  const int k1 = q.lev.k1, k2 = q.lev.k2;   // the masses outside are zero and not stored
   const int ni = b.ni, nj = b.nj, nk = b.nk, sj = q.mx.stride_j(), sk = q.mx.stride_k();
   const auto found = q.count;
   Kokkos::deep_copy(ExeSpace(), found, 0);
-  Kokkos::parallel_for("limiter_list", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+  Kokkos::parallel_for("limiter_list", box3(1, ni, 1, nj, k1, k2), KOKKOS_LAMBDA(int i, int j, int k) {
     const Real *const mx = q.mx.at(i, j, k), *const my = q.my.at(i, j, k), *const mz = q.mz.at(i, j, k);
     const Real low = min2(min2(min2(min2(mx[-1], mx[0]), mx[1]), min2(min2(my[-sj], my[0]), my[sj])),
-                          min2(mz[0], min2(k > 1 ? mz[-sk] : 0.0_r, k < nk ? mz[sk] : 0.0_r)));
+                          min2(mz[0], min2(k > k1 ? mz[-sk] : 0.0_r, k < k2 ? mz[sk] : 0.0_r)));
     if (low < 0.0_r) q.list(Kokkos::atomic_fetch_add(&found(), 1)) = i-1+ni*(j-1+nj*(k-1));   // in any order
   });
   int count = 0;
@@ -226,7 +228,7 @@ void limiter_kernels(const Bounds& b, const ScalarTransport& a, Real dt, const S
     Real dx, dy, dz;
     const bool cx = pdef_gather([&](int o) { return mx[o]; }, dx);
     const bool cy = pdef_gather([&](int o) { return my[o*sj]; }, dy);
-    const bool cz = pdef_gather([&](int o) { return (k+o < 1 || k+o > nk) ? 0.0_r : mz[o*sk]; }, dz);
+    const bool cz = pdef_gather([&](int o) { return (k+o < k1 || k+o > k2) ? 0.0_r : mz[o*sk]; }, dz);
     if (!(cx || cy || cz)) return;
     const auto m = a.f.faces(i, j, k);
     const Stencil s = q.stencil(i, j, k, nk);
@@ -358,8 +360,8 @@ void tke_kernel(const Bounds& b, const VelocityTransport& a, Real dt, const FArr
   });
 }
 
-void copy(const Bounds& b, int k1, const FArray3& from, const FArray3& to) {
-  Kokkos::parallel_for("advance_copy", box3(1, b.ni, 1, b.nj, k1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+void copy(const Bounds& b, int k1, int k2, const FArray3& from, const FArray3& to) {
+  Kokkos::parallel_for("advance_copy", box3(1, b.ni, 1, b.nj, k1, k2), KOKKOS_LAMBDA(int i, int j, int k) {
     to(i, j, k) = from(i, j, k);
   });
 }
@@ -381,10 +383,11 @@ void Advection::theta(int nrk, Real dt, const MassFlux& f, const State& s, const
   const auto& b = m_g.b;
   if (use_weno(m_c.advwenos, nrk)) theta_kernel<true>(b, a, dt, weps, m_thoff, s.th3d, s.tha, t.thten1, thterm, m_w.w1);
   else                             theta_kernel<false>(b, a, dt, weps, m_thoff, s.th3d, s.tha, t.thten1, thterm, m_w.w1);
-  copy(b, 1, m_w.w1, s.th3d);
+  copy(b, 1, b.nk, m_w.w1, s.th3d);
 }
 
-void Advection::moisture(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t) {
+void Advection::moisture(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t,
+                         const std::vector<Levels>& levels) {
   const bool weno = use_weno(m_c.advwenos, nrk), pdef = (nrk == phys::nrkmax);
   const auto a = scalar_transport(m_c, m_g, m_wprof, f, pdef);
   const auto& b = m_g.b;
@@ -392,18 +395,22 @@ void Advection::moisture(int nrk, Real dt, const MassFlux& f, const State& s, co
   static_assert(sizeof(Real) >= sizeof(int));
   const Kokkos::View<int*, Device> list(reinterpret_cast<int*>(m_w.w5.data()), size_t(b.ni)*b.nj*b.nk);
   for (int n = 1; n <= m_c.numq; ++n) {
+    const Levels lev = levels[n - 1];
+    if (lev.empty()) continue;
     const Species q{species(s.q3d, n), species(s.qa, n), species(t.qten, n), double(m_c.qmag[n - 1]*phys::epsilon), n != m_c.nqv,
-                    m_w.w1, m_w.w2, m_w.w3, m_w.w4, list, m_count};
+                    m_w.w1, m_w.w2, m_w.w3, m_w.w4, list, m_count, lev};
     if (weno && pdef) species_kernel<true, true>(b, a, dt, q);
     else if (weno)    species_kernel<true, false>(b, a, dt, q);
     else if (pdef)    species_kernel<false, true>(b, a, dt, q);
     else              species_kernel<false, false>(b, a, dt, q);
     if (pdef) {
+      m_pdhalo.set_levels(0, lev.k1, lev.k2);
+      m_pdhalo.set_levels(1, lev.k1, lev.k2);
       m_pdhalo.exchange();
       if (weno) limiter_kernels<true>(b, a, dt, q);
       else      limiter_kernels<false>(b, a, dt, q);
     }
-    copy(b, 1, q.out, q.q3d);
+    copy(b, lev.k1, lev.k2, q.out, q.q3d);
   }
 }
 
@@ -412,7 +419,7 @@ void Advection::tke(int nrk, Real dt, const MassFlux& f, const State& s, const T
   const auto& b = m_g.b;
   if (use_weno(m_c.advwenos, nrk)) tke_kernel<true>(b, a, dt, s.tke3d, s.tkea, t.tketen, m_w.w1);
   else                             tke_kernel<false>(b, a, dt, s.tke3d, s.tkea, t.tketen, m_w.w1);
-  copy(b, 2, m_w.w1, s.tke3d);
+  copy(b, 2, b.nk, m_w.w1, s.tke3d);
 }
 
 } // namespace cm1k
