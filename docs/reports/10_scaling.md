@@ -1,10 +1,11 @@
 # The 200 x 200 km LES at full size on Frontier
 
-20 December 2026. Code: cm1k `d6137ee` plus the fix of PR 15 (now in main, `58d840d`). Single precision.
+20 December 2026. Code: cm1k `d6137ee` plus the fix of PR 15 for the scaling and file tables ("first version"); main at `e0cc786` (with the faster kernels
+of PR 16) plus PR 17 for the costs. Single precision.
 
 **Result: all three target grids run at full size on Frontier, with all physics.** From 1 to 4096 GCDs (512 nodes, 2.6e11 points) the
-speed per GCD stays within 4%. Grid A ran for 6 simulated hours with clouds and rain in 52 minutes on 64 nodes. A simulated day costs
-about 220 node-hours for grid A, 1,750 for B and 4,300 for C; on 256 nodes, B takes 6.8 h and C 17 h. The day of A is
+speed per GCD stays within 4%. Grid A ran for 6 simulated hours with clouds and rain in 43 minutes on 64 nodes. A simulated day costs
+about 190 node-hours for grid A, 1,500 for B and 3,600 to 3,900 for C; on 256 nodes, B takes 5.9 h and C 14 h. The day of A is
 extrapolated from those 6 hours, those of B and C from 60 steps with the cloud cost of A.
 
 | Grid | Points | Spacing | Time step |
@@ -31,7 +32,8 @@ Peak on one GCD (64 GB; 65,520 MiB), by subdomain with 164 levels:
 | 1000 x 1000 | 164 million | runs; peak not recorded |
 | 1015 x 1015 | 169 million | out of memory |
 
-On an 80 GB A100 (speed thread, one rank) 1100 x 1100 (198 million) fits with a peak of 78,047 of 81,920 MiB, and 1150 x 1150 does not.
+On an 80 GB A100 (speed thread, one rank) 1100 x 1100 (198 million) fits with a peak of 78,047 of 81,920 MiB, and 1150 x 1150 does not. On 40 GB,
+750 x 750 (92 million) fits; larger ones slow the radiation down (report [11](11_a100_speed.md)).
 
 Fewest GPUs, **estimated** from a count of the arrays (93 three-dimensional ones, `memory.py`). The count is 4 to 6% below the measured peaks,
 so leave some room. The smallest counts run were A on 32, B on 256 and C on 640 GCDs.
@@ -86,6 +88,41 @@ on 512 nodes it falls to 77%.
 
 **Same bits.** Runs of one grid on different numbers of GCDs end with equal state checksums: A on 32 to 512, B on 256 to 4096, C on 640 to 4096.
 
+## Faster kernels (PR 16 and 17)
+
+PR 16 rewrote the acoustic, advection, radiation and microphysics loops for the A100 (report [11](11_a100_speed.md)). Job 6205613 ran the first version and
+main on the same nodes, 60 clear steps each. Seconds per step without radiation, and per radiation call:
+
+| Grid | GCDs | First version | Main | Radiation, first | Main | Speed-up, step |
+|---|---|---|---|---|---|---|
+| A | 64 | 1.797 | 1.519 | 9.29 | 4.52 | 1.18 |
+| A | 128 | 0.877 | 0.748 | 4.65 | 2.23 | 1.17 |
+| A | 512 | 0.235 | 0.185 | 1.29 | 0.64 | 1.27 |
+| B | 256 | 1.798 | 1.529 | 9.29 | 4.53 | 1.18 |
+| B | 1024 | 0.476 | 0.382 | 2.33 | 1.15 | 1.25 |
+| B | 2048 | 0.235 | 0.185 | 1.29 | 0.64 | 1.27 |
+| C | 1024 | 1.155 | 0.966 | 6.40 | 3.02 | 1.20 |
+| C | 2048 | 0.577 | 0.448 | 3.19 | 1.50 | 1.29 |
+
+With radiation every 30 steps, as timed, the gain is 1.26 to 1.37. All checksums are the same for both versions.
+
+**Clouds.** With PR 16 alone, cloudy steps of grid A gained only 12%, because the cloud kernel (`morrison_driver`) took 1.4 times as long as before. Its lambda held the list of cloudy
+columns before the `Column` struct. ROCm 7.1.1 then compiled `micro()` with 2951 stack accesses instead of 664. PR 17 puts the `Column` first. One GCD, 800 x 400 x 164, cloudy state after 2 h,
+two runs each (jobs 6205818, 6205850): 278 and 282 ms per step with PR 16, 197 and 191 with PR 17, 204 to 212 with the old microphysics file. Thread blocks of 64 to 256 make
+no clear difference; 32 is slower.
+
+Grid A for 6 h with dt = 2 s on 512 GCDs (job 6205857) has the checksums of the first version at all 360 outputs. Mean s/step, radiation every 300 s included:
+
+| Hour | First version | PR 16 | PR 16 and 17 |
+|---|---|---|---|
+| 1 | 0.273 | 0.236 | 0.224 |
+| 2 | 0.282 | 0.251 | 0.235 |
+| 6 | 0.284 | not run | 0.241 |
+
+**Tests** (jobs 6205612 for PR 16, 6205856 for both): all 18 ctest entries three times in each precision; BOMEX, RICO, supercell and dynz stages in single precision 351/351, 351/351, 348/348 and
+99/99 identical to the Fortran, in double within 2e-10; BOMEX on 1 GCD and RICO on 4 from cm1k's own start 36/36 identical each; 12 restarts on other rank counts identical. Memory is unchanged: 1000 x 1000 x 164
+fits on a GCD, 1015 x 1015 does not.
+
 ## Files
 
 | Grid, nodes | File | Size | Layout | Time | Rate |
@@ -105,9 +142,9 @@ had just written it, so the page cache probably helped. Continued runs have the 
 Volume matters more than time: hourly snapshots with all these fields are **9.9 TB per simulated day for A, 40 TB for B and 97 TB for C** (C by
 point count, not written). One restart file is 0.5, 1.9 and 4.5 TB.
 
-## Six hours of grid A with clouds
+## Six hours of grid A with clouds: time steps of 2 and 3 s
 
-Job 6205105, 64 nodes (512 GCDs) per run, radiation every 300 s, profiles every 600 s. One run with dt = 2 s, stopped after 3 h and
+Job 6205105, first version, 64 nodes (512 GCDs) per run, radiation every 300 s, profiles every 600 s. One run with dt = 2 s, stopped after 3 h and
 continued from its restart file; one with dt = 3 s in one piece.
 
 | | dt = 2 s | dt = 3 s |
@@ -130,44 +167,44 @@ wall time. The run with dt = 2 s had a snapshot of 413 GB in 7.8 s and a restart
 Computed by `scripts/scaling/estimate.py` from the runs above. Assumptions:
 
 - time steps as in the first table, for the whole day;
-- cloudy steps cost 16% more than clear ones and a cloudy radiation call 36% more: hour 6 of the run above against the clear run on the same number of
-  GCDs. An earlier run on 8 GCDs (2500 x 1250 x 164, 46 minutes) gave 12% for the steps;
+- cloudy steps cost 27% more than clear ones and a cloudy radiation call 35% more: hour 6 of grid A with PR 17 against the clear run on the same number of
+  GCDs. (It was 16% in the first version, whose clear steps were slower);
 - radiation every 300 s; hourly snapshots and a restart file every 6 h. Files take 1 to 4% of the time.
 
 Frontier:
 
 | Grid | Nodes | Hours | Node-hours | Wall-time limit at this size |
 |---|---|---|---|---|
-| A | 8 | 27.1 | 217 | 2 h |
-| A | 64 | 3.5 | 222 | 2 h |
-| B | 64 | 25.2 | 1,615 | 2 h |
-| B | 128 | 13.5 | 1,733 | 6 h |
-| **B** | **256** | **6.8** | **1,751** | 12 h |
-| B | 512 | 4.3 | 2,213 | 12 h |
-| C | 128 | 33.3 | 4,265 | 6 h |
-| **C** | **256** | **16.8** | **4,295** | 12 h |
-| C | 512 | 10.5 | 5,372 | 12 h |
+| A | 8 | 24.0 | 192 | 2 h |
+| A | 64 | 3.0 | 189 | 2 h |
+| B | 32 | 47.6 | 1,523 | 2 h |
+| B | 128 | 11.9 | 1,526 | 6 h |
+| **B** | **256** | **5.9** | **1,501** | 12 h |
+| C | 128 | 30.1 | 3,857 | 6 h |
+| **C** | **256** | **14.2** | **3,628** | 12 h |
+
+That is 10 to 16% less than with the first version. On 512 nodes the first version kept 77% of its efficiency; the new one was not run there.
 
 The limits are those of the `batch` partition in OLCF's guide (read 20 December): 2 h to 91 nodes, 6 h to 183, 12 h from 184. So 256 nodes suit B
 and C: a day of B fits in one job, a day of C in two.
 
-Perlmutter, 64 million points per GPU, files not counted. Grid A on 64 A100 was measured by the speed thread (60 clear steps: main `dcbb821` 1.4236 s/step,
-`claude/speed` `1578c70` 0.8425; checksums equal Frontier's). The cloud cost is Frontier's. B and C are **projected** from A, assuming flat weak scaling as on Frontier.
+Perlmutter, 64 million points per GPU, files not counted. Grid A on 64 A100 was measured by the speed thread with the code of PR 16 (60 clear steps, 0.843 s/step with radiation every 60 s;
+checksums equal Frontier's). The extra cost of clouds is Frontier's, not measured on A100s at this size. B and C are **projected** from A, assuming flat weak scaling as on Frontier.
 
-| Grid | Nodes | Main `dcbb821`: hours | Node-hours | Speed branch (not merged): hours | Node-hours |
-|---|---|---|---|---|---|
-| A | 16 | 17.7 | 284 | 10.7 | 172 |
-| B | 64 | 34.8 | 2,228 | 21.2 | 1,356 |
-| C | 157 | 34.6 | 5,434 | 21.1 | 3,307 |
+| Grid | Nodes | Hours | Node-hours |
+|---|---|---|---|
+| A | 16 | 11.7 | 187 |
+| B | 64 | 23.1 | 1,478 |
+| C | 157 | 23.0 | 3,605 |
 
-Nodes with 40 GB A100s have slower memory and were not measured; they may be slower.
+Nodes with 40 GB A100s have slower memory and were not timed at this size; they may be slower.
 
 What could move these numbers:
 
 - **The time step.** dt = 3 s on grid A saves 16%. Strong updraughts may force a shorter step, above all with the 10 m levels of C: at 11 m/s and
   1 s the vertical Courant number there is already 1.1.
 - **Deeper and more organized clouds** than RICO's. Cloud clusters load some GPUs more than others; 6 h of RICO have few of them.
-- **Radiation** is 2 to 4% of the cost at 300 s, and five times that at 60 s.
+- **Radiation** is 1 to 3% of the cost at 300 s, and five times that at 60 s.
 
 ## Limits found
 
@@ -179,6 +216,7 @@ What could move these numbers:
 
 - The MAGPIE case itself, and its cost with deeper convection.
 - The same with grids B and C.
+- PR 17 on A100s: its change was made for ROCm's compiler and was not run on NVIDIA GPUs.
 - Double precision at this size, and strong scaling on Perlmutter.
 - Where the time goes at 4 million points per GCD (halo exchange is the likely cause of the 77%; not measured).
 
@@ -193,3 +231,7 @@ deleted after timing. Scripts in `scripts/scaling` (copies of `S/jobs`; `common.
 | 6204987 (`s2`) | 512 | Strong and weak scaling to 4096 GCDs, 11 minutes (92 node-hours) |
 | 6205027 (`s3`) | 128 | Files of B, 3 minutes (6 node-hours) |
 | 6205105 (`s4`) | 128 | Grid A for 6 h with dt 2 s and 3 s, 52 minutes (110 node-hours); `cmp_dt.py` compares them. The last snapshot (414 GB) is kept: `S/runs/s4.6205105/dt2b/cm1out_000002.nc` |
+| 6205613 (`s5`) | 256 | First version against PR 16, two cloudy hours, memory, 17 minutes (72 node-hours) |
+| 6205857 (`s6`) | 64 | Grid A for 6 h with PR 17, 43 minutes (46 node-hours) |
+| 6205612, 6205856 (`val16`) | 3 | Tests of PR 16 and of PR 16 with 17; results in `S/runs/val_<job>` |
+| 6205671, 6205749, 6205818, 6205850 (`morr`, `morr2`) | 1 | Variants of the cloud kernel; the cloudy state is `S/runs/cloudy_state` |

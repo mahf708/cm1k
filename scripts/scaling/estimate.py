@@ -3,11 +3,11 @@
 
 estimate.py LOG... : table of the runs, then wall time and node-hours per simulated day.
 Assumptions, all printed: cloudy steps cost CLOUDY times a clear step and a cloudy radiation
-call RAD_CLOUDY times a clear one (hour 6 of grid A on 512 GCDs, s4.sh, against A_512), radiation every DTRAD s,
+call RAD_CLOUDY times a clear one (hour 6 of grid A on 512 GCDs, s6.sh, against A_512_new of s5.sh), radiation every DTRAD s,
 a snapshot every hour and a restart file every 6 hours at the rates measured on 8 and 128 nodes (rate()).
 """
 import math, re, sys
-CLOUDY, RAD_CLOUDY, DTRAD, PER_NODE = (0.2837 - 1.7505/150)/0.234, 1.7505/1.288, 300.0, 8
+CLOUDY, RAD_CLOUDY, DTRAD, PER_NODE = (0.2406 - 0.8687/150)/0.185, 0.8687/0.6447, 300.0, 8
 BYTES = {"snapshot": 413.4e9/(5000*5000*164), "restart": 465.3e9/(5000*5000*164)}   # per point, measured
 LINE = re.compile(r"^(\w+): (\d+) x (\d+), (\d+) GCDs, rc=0, .*?\| ([\d.]+) s/step, [\d.e+]+ point-steps/s \| radiation: (\d+) calls of ([\d.]+) s, ([\d.]+) s on")
 
@@ -39,7 +39,7 @@ def main(paths):
     for p in paths:
         for line in open(p):
             m = LINE.match(line)
-            if not m or m[1].startswith(("mem", "io", "cloudy", "read", "straight")): continue
+            if not m or m[1].startswith(("mem", "io", "cloudy", "read", "straight")) or m[1].endswith("_old"): continue
             label, nx, ny, n, s, calls, rad = m[1], int(m[2]), int(m[3]), int(m[4]), float(m[5]), int(m[6]), float(m[8])
             g, nz, dt = grid(label, nx, ny)
             step = s - (calls - 1)*rad/steps_of(p, label)     # one call is part of the initial state
@@ -64,7 +64,7 @@ def a100():
     """A100s from grid A on 64 of them (16 Perlmutter nodes, 60 steps with 2 radiation calls in the timing), without files. B and C at the same
     points per GPU, assuming that the weak scaling stays flat as on Frontier."""
     print("\nPerlmutter, from 64 A100 (measured for A, projected for B and C): 64 M points per GPU, no files")
-    for name, total, rad in (("main dcbb821", 1.4236, 5.9756), ("speed 1578c70", 0.8425, 2.8288)):
+    for name, total, rad in (("with PR 16", 0.8425, 2.8288),):
         step = total - 2*rad/60
         for g, pts, dt in (("A", 5000*5000*164, 2.0), ("B", 10000*10000*164, 1.0), ("C", 10000*10000*400, 1.0)):
             gpus = pts/(625*625*164); nodes = math.ceil(gpus/4)
