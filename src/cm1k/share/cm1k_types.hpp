@@ -41,10 +41,23 @@ using Policy3 = Kokkos::MDRangePolicy<ExeSpace, Kokkos::Rank<3, Kokkos::Iterate:
 using Policy2 = Kokkos::MDRangePolicy<ExeSpace, Kokkos::Rank<2, Kokkos::Iterate::Left, Kokkos::Iterate::Left>, Kokkos::IndexType<int>>;
 
 inline Policy3 box3(int i1, int i2, int j1, int j2, int k1, int k2) {
+#ifdef KOKKOS_ENABLE_HIP
+  // long in i: faster on an MI250X than Kokkos' own 32 x 2 x 4 (docs/reports/09_frontier.md)
+  return Policy3({i1, j1, k1}, {i2 + 1, j2 + 1, k2 + 1}, {128, 2, 1});
+#else
+  return Policy3({i1, j1, k1}, {i2 + 1, j2 + 1, k2 + 1});
+#endif
+}
+// The same loop with Kokkos' own tiles, for boxes that are a few points wide, such as halos.
+inline Policy3 slab3(int i1, int i2, int j1, int j2, int k1, int k2) {
   return Policy3({i1, j1, k1}, {i2 + 1, j2 + 1, k2 + 1});
 }
 inline Policy2 box2(int i1, int i2, int j1, int j2) {
+#ifdef KOKKOS_ENABLE_HIP
+  return Policy2({i1, j1}, {i2 + 1, j2 + 1}, {256, 1});   // as above; Kokkos: 64 x 4
+#else
   return Policy2({i1, j1}, {i2 + 1, j2 + 1});
+#endif
 }
 
 } // namespace cm1k

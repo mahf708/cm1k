@@ -100,13 +100,14 @@ the log, all output and the restart files.
 
 ## Frontier (OLCF)
 
-`F = /lustre/orion/cli115/proj-shared/mahf708/cm1k`, project `cli115`, debug queue. Members of cli115 can read it.
+`F = /lustre/orion/cli115/proj-shared/mahf708/cm1k`, project `cli115`, `debug` or `normal` QOS. Members of cli115 can read it.
 
 | Path | What it holds |
 |---|---|
-| `F/cm1k/`, `F/build/{hip,main}_{sp,dp}`, `F/build/oracle_{sp,dp}` | Clone, HIP builds, Fortran builds |
+| `F/cm1k/`, `F/build/{hip,main,tune}_{sp,dp}`, `F/build/oracle_{sp,dp}` | Clone, HIP builds (first, with PR 11 and 12, tuned), Fortran builds |
+| `F/cm1k-exp/`, `F/build/exp_sp`, `F/kt/` | Copy with run-time switches for tiles and solver; kokkos-tools |
 | `F/runs/routine/`, `F/runs/cloudy_ref/` | Fortran cases made on Frontier (196 GB); can be remade with `scripts/frontier/validate_job.sh` |
-| `F/runs/{val,perf}_<job>/`, `F/logs/`, `F/tools/` | Results, logs, job scripts ([report 09](reports/09_frontier.md)) |
+| `F/runs/{val,perf,prof,tri,ipc}_<job>/`, `F/logs/`, `F/tools/` | Results, logs, job scripts ([report 09](reports/09_frontier.md)) |
 
 ## Other places
 

@@ -126,24 +126,32 @@ void Sound::run(const Args& a, const State& s, const MassFlux& avg) {
     //  the vertically implicit solver: new w
     Kokkos::parallel_for("sound_tridiag", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) {
       Real gam = 0.0_r, del = 0.0_r;       // elimination coefficients of level k-1
+      // values of level k-1, kept instead of read again
+      Real pk1m = pk1(i, j, 1), pk2m = pk2(i, j, 1), qkm = qk(i, j, 1), ppm = pp3d(i, j, 1), fpm = fpk(i, j, 1);
       for (int k = 2; k <= nk; ++k) {
-        const Real aa = -asq * (+mm(i, j, k) * (pk1(i, j, k - 1) + qk(i, j, k - 1)));
-        const Real cc = -asq * (-mm(i, j, k) * (pk2(i, j, k) - qk(i, j, k)));
-        const Real bb = 1.0_r - asq * (+mm(i, j, k) * (-(pk1(i, j, k) + qk(i, j, k))
-                                                      + (pk2(i, j, k - 1) - qk(i, j, k - 1))));
-        const Real fwk = dts * wten(i, j, k) + beta * (-mm(i, j, k) * (pp3d(i, j, k) - pp3d(i, j, k - 1)));
+        const Real pk1k = pk1(i, j, k), pk2k = pk2(i, j, k), qkk = qk(i, j, k), ppk = pp3d(i, j, k), fpkk = fpk(i, j, k);
+        const Real mmk = mm(i, j, k);
+        const Real aa = -asq * (+mmk * (pk1m + qkm));
+        const Real cc = -asq * (-mmk * (pk2k - qkk));
+        const Real bb = 1.0_r - asq * (+mmk * (-(pk1k + qkk)
+                                             + (pk2m - qkm)));
+        const Real fwk = dts * wten(i, j, k) + beta * (-mmk * (ppk - ppm));
         const Real dd = w3d(i, j, k) + fwk + alph * (
-                        -mm(i, j, k) * ((pp3d(i, j, k) + fpk(i, j, k))
-                                      - (pp3d(i, j, k - 1) + fpk(i, j, k - 1))));
+                        -mmk * ((ppk + fpkk)
+                              - (ppm + fpm)));
         const Real r1 = (k == 2) ? 1.0_r / bb : 1.0_r / (aa * gam + bb);
         gam = -cc * r1;
         del = (k == 2) ? dd * r1 : (dd - aa * del) * r1;
         dum1(i, j, k) = gam;
         dum2(i, j, k) = del;
+        pk1m = pk1k; pk2m = pk2k; qkm = qkk; ppm = ppk; fpm = fpkk;
       }
-      w3d(i, j, nk) = dum2(i, j, nk);
-      for (int k = nk - 1; k >= 2; --k)
-        w3d(i, j, k) = dum1(i, j, k) * w3d(i, j, k + 1) + dum2(i, j, k);
+      Real wk = del;                       // w of level k+1
+      w3d(i, j, nk) = wk;
+      for (int k = nk - 1; k >= 2; --k) {
+        wk = dum1(i, j, k) * wk + dum2(i, j, k);
+        w3d(i, j, k) = wk;
+      }
     });
 
     //  new pressure, and the pressure with divergence damping for the next step
