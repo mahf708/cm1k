@@ -1567,6 +1567,7 @@ KOKKOS_INLINE_FUNCTION void Column::column(int i, int j, int ic, int& err) const
     }
   }
   out.rain(i, j) = out.rain(i, j) + Real(0.1) * precprt;
+  if (out.rain2.is_allocated()) out.rain2(i, j) = out.rain2(i, j) + Real(0.1) * precprt;
   out.prate(i, j) = precprt * rdt;
 }
 

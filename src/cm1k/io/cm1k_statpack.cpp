@@ -3,6 +3,7 @@
 
 #include "io/cm1k_output.hpp"
 #include "io/cm1k_output_impl.hpp"
+#include "share/cm1k_libm.hpp"
 #include "share/cm1k_saturation.hpp"
 
 namespace cm1k {
@@ -69,7 +70,7 @@ SeriesList statistics(Model& m, const Namelist& nl) {
   if (on("stat_prspert")) {
     const Real cpdrd = K.cpdrd;
     both("ppmax", "ppmin", "pressure perturbation", "Pa", 1, nk,
-         KOKKOS_LAMBDA(int i, int j, int k) { return prs(i, j, k)-phys::p00*Kokkos::pow(pi0(k), cpdrd); });
+         KOKKOS_LAMBDA(int i, int j, int k) { return prs(i, j, k)-phys::p00*libm::pow(pi0(k), cpdrd); });
   }
   if (on("stat_thpert")) {
     both("thpmax", "thpmin", "potential temperature perturbation", "K", 1, nk, tha);
@@ -118,8 +119,8 @@ SeriesList statistics(Model& m, const Namelist& nl) {
       while (top < nk && zh(top + 1) <= 10000.0_r) ++top;
       const auto the = KOKKOS_LAMBDA(int i, int j, int k) {   // Bryan (2008)
         const Real tx = temperature(i, j, k), q = qv(i, j, k);
-        return tx*Kokkos::pow(phys::p00*(1.0_r+q*K.reps)/prs(i, j, k), K.rd/K.cp)*Kokkos::pow(rh(i, j, k), -q*K.rv/K.cp)
-                 *Kokkos::exp(2.555e6_r*q/(K.cp*tx));
+        return tx*libm::pow(phys::p00*(1.0_r+q*K.reps)/prs(i, j, k), K.rd/K.cp)*libm::pow(rh(i, j, k), -q*K.rv/K.cp)
+                 *libm::exp(2.555e6_r*q/(K.cp*tx));
       };
       const Extremes e = extremes_of(d, 1, top, the), s = extremes_of(d, 1, 1, the);
       add("themax", "max theta-e below 10 km", "K", e.max); add("themin", "min theta-e below 10 km", "K", e.min);

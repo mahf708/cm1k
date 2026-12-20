@@ -1,4 +1,4 @@
-"""cmpnc.py A B [-t]: compare every variable of netCDF files (or the cm1out*/cm1rst* files of two directories) bit for bit; also lists differing attributes"""
+"""cmpnc.py A B: compare every variable of netCDF files (or the cm1out*/cm1rst* files of two directories) bit for bit; also lists differing attributes. Exit status 1 if anything but attributes differs"""
 import sys,os,glob,numpy as np,netCDF4 as n
 def cmp(a,b):
     A,B=n.Dataset(a),n.Dataset(b)
@@ -17,4 +17,4 @@ if os.path.isdir(a):
     for f in sorted(fa&fb): t+=cmp(a+'/'+f,b+'/'+f)
     t+=len(fa^fb)
 else: t=cmp(a,b)
-print('IDENTICAL' if t==0 else f'{t} DIFFERENCES')
+print('IDENTICAL' if t==0 else f'{t} DIFFERENCES'); sys.exit(t!=0)

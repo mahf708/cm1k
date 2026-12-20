@@ -39,6 +39,7 @@ struct Surface2 { const char *name, *field, *sw; int level; const char *long_nam
 const Surface2 surface_fields[] = {
     {"rain", "rain", "output_rain", 1, "sfc precip. accumulated since model start, all species (liq. equiv.; grid frame)", "cm", "",
      "liquid-water depth (1 cm = 10 kg m-2); mean surface precipitation rate between two outputs = 10*(rain(t2)-rain(t1))/(t2-t1) in kg m-2 s-1"},
+    {"rain2", "rain2", "output_rain", 1, "translated accum. surface precip, all species", "cm", "", ""},
     {"prate", "prate", "output_rain", 2, "sfc precip. rate, last time step only (ptype=2,4: last fallout species only)", "kg/m^2/s", "", ""},
     {"thflux", "thflux", "output_sfcflx", 1, "surface potential temperature flux", "K m/s", "", ""},
     {"qvflux", "qvflux", "output_sfcflx", 1, "surface water vapor mixing ratio flux", "kg/kg m/s", "", ""},
@@ -67,7 +68,25 @@ const Surface2 surface_fields[] = {
     {"fm", "fm", "output_sfclayer", 1, "fm (from surface layer: ln(z/z0)-psim)", "nondimensional", "", ""},
     {"fh", "fh", "output_sfclayer", 1, "fh (from surface layer: ln(z/z0t)-psih)", "nondimensional", "", ""},
     {"qvsfc", "qsfc", "output_sfcdiags", 2, "surface water vapor mixing ratio (sfcmodel=7: approximate)", "kg/kg", "qsfc", ""},
-    {"wspd", "wspd", "output_sfclayer", 1, "surface-layer wind speed (with gust)", "m/s", "", ""}};
+    {"wspd", "wspd", "output_sfclayer", 1, "surface-layer wind speed (with gust)", "m/s", "", ""},
+    {"lwupt", "lwupt", "output_radten", 1, "longwave flux, upward, top of atmosphere (OLR)", "W/m^2", "", ""},
+    {"lwdnt", "lwdnt", "output_radten", 2, "longwave flux, downward, top of atmosphere", "W/m^2", "", ""},
+    {"lwupb", "lwupb", "output_radten", 2, "longwave flux, upward, surface", "W/m^2", "", ""},
+    {"lwdnb", "lwdnb", "output_radten", 1, "longwave flux, downward, surface", "W/m^2", "", ""},
+    {"swupt", "swupt", "output_radten", 1, "shortwave flux, upward, top of atmosphere", "W/m^2", "", ""},
+    {"swdnt", "swdnt", "output_radten", 2, "shortwave flux, downward, top of atmosphere", "W/m^2", "", ""},
+    {"swupb", "swupb", "output_radten", 2, "shortwave flux, upward, surface", "W/m^2", "", ""},
+    {"swdnb", "swdnb", "output_radten", 1, "shortwave flux, downward, surface", "W/m^2", "", ""},
+    {"lwcf", "lwcf", "output_radten", 1, "longwave cloud forcing at top of atmosphere", "W/m^2", "", ""},
+    {"swcf", "swcf", "output_radten", 2, "shortwave cloud forcing at top of atmosphere", "W/m^2", "", ""},
+    {"lwuptc", "lwuptc", "output_radten", 2, "longwave flux, upward, top of atmosphere, clear sky", "W/m^2", "", ""},
+    {"lwdntc", "lwdntc", "output_radten", 2, "longwave flux, downward, top of atmosphere, clear sky", "W/m^2", "", ""},
+    {"lwupbc", "lwupbc", "output_radten", 2, "longwave flux, upward, surface, clear sky", "W/m^2", "", ""},
+    {"lwdnbc", "lwdnbc", "output_radten", 2, "longwave flux, downward, surface, clear sky", "W/m^2", "", ""},
+    {"swuptc", "swuptc", "output_radten", 2, "shortwave flux, upward, top of atmosphere, clear sky", "W/m^2", "", ""},
+    {"swdntc", "swdntc", "output_radten", 2, "shortwave flux, downward, top of atmosphere, clear sky", "W/m^2", "", ""},
+    {"swupbc", "swupbc", "output_radten", 2, "shortwave flux, upward, surface, clear sky", "W/m^2", "", ""},
+    {"swdnbc", "swdnbc", "output_radten", 2, "shortwave flux, downward, surface, clear sky", "W/m^2", "", ""}};
 
 // 3-d fields at w levels that other components own.
 struct AtW { const char *name, *field, *sw, *long_name, *units, *former; };
@@ -115,9 +134,11 @@ void Output::choose_variables() {
   const int nk = m.config().nz;
   const bool moist = m_nl.geti("imoist", 1) == 1;
 
+  const bool radiation = m.config().radopt == 2;
   for (const auto& s : surface_fields) {
-    if (!on(s.sw, s.level) || (!moist && std::string(s.sw) == "output_rain")) continue;
-    const std::string f = s.field;
+    const std::string f = s.field, sw = s.sw;
+    if (!on(s.sw, s.level) || (!moist && sw == "output_rain") || (!radiation && sw == "output_radten")) continue;
+    if (f == "rain2" && m.config().imove != 1) continue;
     if (f == "stau" && reg.f3.count("t13")) {   // turb.F, sfcstress
       const auto t13 = reg.f3.at("t13").a, t23 = reg.f3.at("t23").a, rf = m.state().rf;
       m_vars.push_back({s.name, s.long_name, s.units, Var::D2, [=, this](NcFile& nc, int v) {
@@ -219,6 +240,11 @@ void Output::choose_variables() {
       else missing("dbz");
     }
   }
+  if (radiation && on("output_radten")) {
+    scalar("swten", "temperature tendency, shortwave radiation", "K/s", reg.f3.at("swten").a);
+    scalar("lwten", "temperature tendency, longwave radiation", "K/s", reg.f3.at("lwten").a);
+    if (on("output_radten_cldfra")) missing("cldfra");
+  }
   if (on("output_uinterp"))
     scalar("u_xh", "u interpolated to scalar points (grid-relative)", "m/s",
            KOKKOS_LAMBDA(int i, int j, int k) { return 0.5_r*(ua(i, j, k)+ua(i + 1, j, k)); }, "uinterp");
@@ -271,7 +297,7 @@ void Output::choose_variables() {
   }
   if (on("output_sfclayer")) missing("psiq");
   for (const char* sw : {"output_coldpool", "output_zs", "output_zh", "output_basestate", "output_buoyancy", "output_upert", "output_vpert", "output_vort",
-                         "output_pv", "output_uh", "output_pblten", "output_fallvel", "output_radten", "output_thbudget",
+                         "output_pv", "output_uh", "output_pblten", "output_fallvel", "output_thbudget",
                          "output_qvbudget", "output_ubudget", "output_vbudget", "output_wbudget", "output_albedo"})
     if (on(sw)) missing(std::string("all of ") + sw);
 }
@@ -289,6 +315,7 @@ void Output::put_config(NcFile& f) const {
   const std::map<std::string, int> ints{{"nx", c.nx}, {"ny", c.ny}, {"nz", c.nz}, {"cm1setup", c.cm1setup}, {"testcase", c.testcase},
       {"sgsmodel", c.sgsmodel}, {"ptype", c.ptype}, {"radopt", c.radopt}, {"bbc", c.bbc}, {"tbc", c.tbc}, {"numq", c.numq}, {"nql1", c.nql1},
       {"nql2", c.nql2}, {"nqs1", c.nqs1}, {"nqs2", c.nqs2}, {"dolsw", int(c.dolsw)}};
+  if (c.radopt == 2) f.att(G, "rad_full_sun", int(c.radiation.full_sun));
   for (const char* n : {"nx", "ny", "nz", "imoist", "sgsmodel", "tconfig", "bcturbs", "ptype", "wbc", "ebc", "sbc", "nbc", "bbc", "tbc", "iorigin",
                         "axisymm", "iptra", "npt", "radopt", "eqtset", "isnd", "year", "month", "day", "hour", "minute", "second", "sfcmodel",
                         "oceanmodel", "ipbl", "iice", "numq", "nql1", "nql2", "nqs1", "nqs2", "testcase", "dolsw", "cm1setup", "stretch_z", "imove",
@@ -323,7 +350,9 @@ std::string Output::write_snapshot(bool scheduled) {
   const double largest = 4.0 * (nx + 1.0) * nyf * (nz + 1.0);
   // the files get their names when all are complete
   const std::string path = m_dir + "/" + file, tmp = path + ".new";
-  NcFile f = NcFile::create(m_band.comm, tmp, largest < 4294967292.0 ? NcFile::Format::Classic : NcFile::Format::Large, m_o.stripes);
+  // about 25 3-d variables; the rule needs the size only roughly
+  const int stripes = m_o.stripes > 0 ? m_o.stripes : default_stripes(25*largest, m_band.comm);
+  NcFile f = NcFile::create(m_band.comm, tmp, largest < 4294967292.0 ? NcFile::Format::Classic : NcFile::Format::Large, stripes, m_o.hints);
   const int time = f.def_dim("time", NcFile::unlimited), one = f.def_dim("one", 1);
   const int xh = f.def_dim("xh", nx), yh = f.def_dim("yh", ny), zh = f.def_dim("zh", nz);
   const int xf = f.def_dim("xf", nx + 1), yf = f.def_dim("yf", nyf), zf = f.def_dim("zf", nz + 1);

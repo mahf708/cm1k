@@ -15,6 +15,7 @@
 #include "io/cm1k_ncfile.hpp"
 #include "share/cm1k_comm.hpp"
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,9 @@ public:
   // The same, if initialize() can also find the value without a restart file:
   // a state dump (Model::write_dump), which holds no scalars, is then allowed
   void scalar_or_found(const std::string& name, double* value) { m_scalars.emplace_back(name, value); }
+  // The same; a file that lacks it (from an older version) leaves `value` alone
+  void optional_scalar(const std::string& name, double* value) { scalar_or_found(name, value); m_optional.insert(name); }
+  bool optional(const std::string& name) const { return m_optional.count(name) > 0; }
   bool dumpable() const { return m_dumpable; }
 
   const std::vector<Carried>& carried() const { return m_carried; }
@@ -49,6 +53,7 @@ private:
   std::vector<Carried> m_carried;
   std::vector<std::string> m_derived;
   std::vector<std::pair<std::string, double*>> m_scalars;
+  std::set<std::string> m_optional;
   bool m_dumpable = true;
 };
 

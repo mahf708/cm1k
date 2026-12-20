@@ -9,11 +9,12 @@
 //                        end (DIR/dump, cm1dump format, one tree per rank)
 //     --restart DIR N    start from step N of such a dump instead of t = 0
 //     --restart-file F   continue from restart file F, on any number of ranks
-//     --io-hint K=V      MPI-IO or PnetCDF hint for restart files (repeatable)
+//     --io-hint K=V      MPI-IO or PnetCDF hint for restart files and snapshots (repeatable)
 //     --member N         ensemble member N: other random perturbations (N > 0)
 //     --checksum         print the state checksum with every statistics line
 //     --files N          split every snapshot into N files (bands of rows)
-//     --stripes N        Lustre stripe count of the snapshot files
+//     --stripes N        Lustre stripe count of the snapshot files (default: one
+//                        per GB, at most 4 per node and 128)
 //     --write-now        write all output for the starting state after a
 //                        restart too (it is always written at t = 0); between
 //                        output times the snapshot is cm1out_step_NNNNNNNN.nc
@@ -118,6 +119,7 @@ int run(int argc, char** argv) {
       const auto eq = kv.find('=');
       if (eq == std::string::npos) throw std::runtime_error("cm1k_run: --io-hint needs name=value");
       hints[kv.substr(0, eq)] = kv.substr(eq + 1);
+      options.hints = hints;
     }
     else if (a == "--set") {
       const std::string kv = next();
@@ -134,7 +136,7 @@ int run(int argc, char** argv) {
 
   Namelist nl = Namelist::from_file(nml);
   for (const auto& [k, v] : sets) {
-    if (!nl.has(k)) throw std::runtime_error("cm1k_run: --set " + k + ": the namelist has no such variable");
+    if (!nl.has(k) && (k.find('(') != std::string::npos || !Namelist::known(k))) throw std::runtime_error("cm1k_run: --set " + k + ": neither CM1 nor cm1k has such a variable");
     nl.set(k, v);
   }
   const Config cfg = Config::from_namelist(nl);
@@ -149,6 +151,9 @@ int run(int argc, char** argv) {
                 double(cfg.dx), double(cfg.dy), double(cfg.dz), double(cfg.dtl), d.nodex, d.nodey, int(sizeof(Real)), ExeSpace::name());
     std::filesystem::create_directories(out);
   }
+#ifdef CM1K_HAVE_MPI
+  MPI_Barrier(MPI_COMM_WORLD);   // all may write to `out` from here on
+#endif
 
   Kokkos::Timer clock;
   Model m(cfg, d);
@@ -285,6 +290,11 @@ int run(int argc, char** argv) {
     if (do_restart) write_restart();
   }
   if (!fresh) statistics();
+  if (sums && restart_files_available()) {   // everything in a restart file, not only the prognostic fields
+    std::uint64_t all = 0;
+    for (const auto& [n, x] : m.restart_checksums()) for (const char ch : n + "=" + std::to_string(x)) all = (all ^ std::uint64_t((unsigned char)ch))*0x100000001B3ull;   // FNV-1a
+    if (root) std::printf("checksum of the whole restart state %016llx\n", (unsigned long long)all);
+  }
   if (dump && last_dump != m.nstep()) write_dump();
   if (rstfrq > 0 && last_restart != m.nstep()) write_restart();
   if (root && nc)
@@ -296,8 +306,11 @@ int run(int argc, char** argv) {
                 total > 0 ? double(cfg.nx) * cfg.ny * cfg.nz * double(total_steps) / total : 0.0, clock.seconds());
   if (const auto* r = radiation(m)) {
     double mine = r->calls() > 0 ? r->seconds() / r->calls() : 0.0, most = 0, all = 0;
+    most = all = mine;
+#ifdef CM1K_HAVE_MPI
     MPI_Reduce(&mine, &most, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
     MPI_Reduce(&mine, &all, 1, MPI_DOUBLE, MPI_SUM, 0, MPI_COMM_WORLD);
+#endif
     if (root) std::printf("radiation: %d calls of %.4f s, %.4f s on the slowest rank (one call is part of the initial state), blocks of %d columns\n",
                           r->calls(), all / d.numprocs, most, r->block_columns());
   }

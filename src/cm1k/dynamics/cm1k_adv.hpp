@@ -76,6 +76,7 @@ private:
   Config m_c;
   Grid m_g;
   FArray1 m_wprof, m_thoff;
+  Kokkos::View<int, Device> m_count;       // points that the limiter must look at
   DynScratch m_w;
   HaloExchange m_pdhalo;      // x halo of w2, y halo of w3 (2 points)
 };

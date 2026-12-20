@@ -1,19 +1,22 @@
 """compare_runs.py CM1K_DIR=FORTRAN_DIR ...: largest relative difference between two runs with the same random numbers, over the whole run.
-For every variable that both files hold, max over time and height of |a-b| / max|b|. Variables whose definition differs on purpose
-(docs/reports/06_io.md) are listed apart. Needs numpy, netCDF4."""
+For every time-dependent variable that both statistics and profile files hold: max over time and height of |a-b| / max|b|.
+A value that only one of the two runs has (the other says missing, -999999.9, or NaN) is counted separately: it has no relative
+difference. Variables whose definition differs on purpose (docs/reports/06_io.md) are listed apart. Needs numpy, netCDF4."""
 import sys, numpy as np, netCDF4 as nc
 OTHER = {"tke_res_zh", "tke_res_zf", "int_tke_res", "int_tke_tot"}   # CM1 averages velocities over the last step here
-def arr(v): return np.ma.filled(np.squeeze(v[:]).astype("f8"), np.nan)
+def arr(v):
+    x = np.squeeze(v[:]).astype("f8"); return np.where(np.isclose(x, -999999.9, rtol=1e-7, atol=0.), np.nan, x)
 for a in sys.argv[1:]:
-    x, y = a.split("="); out = []
+    x, y = a.split("="); print(x.rstrip("/").split("/")[-1])
     for f in ("cm1out_stats.nc", "cm1out_diag.nc"):
-        p, q = nc.Dataset(f"{x}/{f}"), nc.Dataset(f"{y}/{f}"); D = []
+        p, q = nc.Dataset(f"{x}/{f}"), nc.Dataset(f"{y}/{f}"); [d.set_auto_mask(False) for d in (p, q)]; D, one = [], []
         for v in p.variables:
             if v not in q.variables or "time" not in p[v].dimensions or p[v].dtype.kind != "f": continue
             A, B = arr(p[v]), arr(q[v])
             if A.shape != B.shape: D.append((np.inf, v)); continue
-            m = (np.abs(A) < 9e5) & (np.abs(B) < 9e5) | (np.isnan(A) & np.isnan(B)); s = np.nanmax(np.where(np.abs(B) < 9e5, np.abs(B), 0)) or 1
-            D.append((np.nanmax(np.where(m, np.abs(A - B), 0)) / s, v))
-        D.sort(reverse=True); same = sum(d == 0 for d, _ in D); r = [(d, v) for d, v in D if v not in OTHER]
-        out.append(f"{f[7:-3]}: {len(D)} variables, {same} equal bits, largest " + ", ".join(f"{v} {d:.1e}" for d, v in r[:4]) + " | other definition: " + ", ".join(f"{v} {d:.1e}" for d, v in D if v in OTHER))
-    print(x.split("/")[-1], "\n   " + "\n   ".join(out))
+            na, nb = np.isfinite(A), np.isfinite(B); both = na & nb
+            if (na != nb).any(): one.append(f"{v} {int((na != nb).sum())}")
+            D.append((abs(A - B)[both].max() / (abs(B[both]).max() or 1) if both.any() else 0., v))
+        D.sort(reverse=True); r = [(d, v) for d, v in D if v not in OTHER]
+        print(f"   {f[7:-3]}: {len(D)} variables, {sum(d == 0 for d, _ in D)} equal bits, largest " + ", ".join(f"{v} {d:.1e}" for d, v in r[:4])
+              + " | other definition: " + (", ".join(f"{v} {d:.1e}" for d, v in D if v in OTHER) or "none") + " | in one run only: " + (", ".join(one) or "none"))

@@ -1,6 +1,7 @@
 #include "io/cm1k_ncfile.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <exception>
 #include <stdexcept>
@@ -11,6 +12,19 @@
 #endif
 
 namespace cm1k {
+
+#ifdef CM1K_HAVE_MPI
+int default_stripes(double bytes, MPI_Comm comm) {
+  MPI_Comm node;
+  int rank = 0, nodes = 0;
+  MPI_Comm_split_type(comm, MPI_COMM_TYPE_SHARED, 0, MPI_INFO_NULL, &node);
+  MPI_Comm_rank(node, &rank);
+  MPI_Comm_free(&node);
+  const int first = rank == 0;
+  MPI_Allreduce(&first, &nodes, 1, MPI_INT, MPI_SUM, comm);
+  return int(std::clamp(std::ceil(bytes/1.0e9), 1.0, double(std::min(128, 4*nodes))));
+}
+#endif
 
 #ifdef CM1K_HAVE_PNETCDF
 namespace {

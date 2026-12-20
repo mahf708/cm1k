@@ -19,9 +19,8 @@ namespace cm1k::morrison {
 // come from the namelist.
 //
 // Not ported: do_subcloud_homog, efall = 1, testcase = 5's droplet fall speed,
-// radar reflectivity, the budget diagnostics (qbudget, tdiag, qdiag) and the
-// second rain total of a moving grid (imove = 1, rain(:,:,2)). None of them acts
-// in the BOMEX, RICO, SS11 and LBA set-ups except as output.
+// radar reflectivity and the budget diagnostics (qbudget, tdiag, qdiag). None of
+// them acts in the BOMEX, RICO, SS11 and LBA set-ups except as output.
 constexpr int nqv = 1, nqc = 2, nqr = 3, nqi = 4, nqs = 5, nqg = 6;
 constexpr int nnci = 7, nncs = 8, nncr = 9, nncg = 10, numq = 10;
 
@@ -60,6 +59,7 @@ struct Params {
 // (fall speeds, effective radii) or not written.
 struct Output {
   FArray2 rain;                               // accumulated surface rain (cm), updated
+  FArray2 rain2;                              // the same, for the ground under a moving grid: the caller moves it
   FArray2 prate;                              // surface precipitation rate (kg/m2/s)
   FArray3 vtc, vtr, vti, vts, vtg;            // fall speeds (m/s)
   FArray3 effc, effi, effs;                   // effective radii of cloud, ice, snow

@@ -63,6 +63,8 @@ namespace {
 
 int g_rank = 0;
 int g_bad = 0;
+int g_compared = 0;            // comparisons made: none is a failure
+std::vector<std::string> g_skipped;   // fields that the dumps do not hold
 double g_tol = 0;
 
 struct Cmp {
@@ -98,6 +100,7 @@ void compare_box(Model& m, const std::string& field, const FArray3& a, Stagger s
   const double eps = std::numeric_limits<Real>::epsilon();
   const double floor = g_tol == 0 ? 0.0 : exner ? 4 * eps : field == "ppten" ? 4 * eps / m.dt() : 0.0;
   const bool bad = !(rel <= g_tol || c.maxdiff <= floor);
+  ++g_compared;
   g_bad += bad;
   if (g_rank == 0)
     std::printf("  %-10s %-12s max|ref| %10.3e  max|diff| %10.3e  rel %9.2e  points %9.0f%s\n", label, field.c_str(),
@@ -105,7 +108,7 @@ void compare_box(Model& m, const std::string& field, const FArray3& a, Stagger s
 }
 
 void compare(Model& m, const std::string& field, const DumpReader& r, const std::string& ref_name, const char* label) {
-  if (!r.has(ref_name)) return;
+  if (!r.has(ref_name)) { g_skipped.push_back(std::string(label) + ":" + ref_name); return; }
   const auto& e = m.fields().f3.at(field);
   const auto& b = m.grid().b;
   const int i2 = b.ni + (e.stag == Stagger::U), j2 = b.nj + (e.stag == Stagger::V);
@@ -119,6 +122,28 @@ void compare2(Model& m, const std::string& field, const DumpReader& r, const cha
   const auto& b = m.grid().b;
   if (r.has(field) && m.fields().f2.count(field))
     compare_box(m, field, as_level(m.fields().f2.at(field)), Stagger::C, {1, b.ni, 1, b.nj, 1, 1}, r, field, label);
+}
+
+void compare_arrays(Model& m, const std::string& name, const FArray3& a, const FArray3& b, int k1, int k2, const char* label);
+
+// Surface rain totals: the dump holds both of a moving grid as two levels of "rain".
+void rain_totals(Model& m, const DumpReader& r, const char* label) {     // no label: read them
+  if (!r.has("rain")) return;
+  const auto& b = m.grid().b;
+  FArray3 ref("ref", {b.ib, b.jb, 1}, {b.ie, b.je, 2});
+  m.read_field(r, "rain", ref, Stagger::C);
+  const char* names[] = {"rain", "rain2"};
+  for (int n = 1; n <= 2; ++n) {
+    if (!m.fields().f2.count(names[n - 1])) continue;
+    const auto a = m.fields().f2.at(names[n - 1]);
+    if (!label) {
+      Kokkos::parallel_for("rain", box2(1, b.ni, 1, b.nj), KOKKOS_LAMBDA(int i, int j) { a(i, j) = ref(i, j, n); });
+      continue;
+    }
+    FArray3 x("x", {b.ib, b.jb, 1}, {b.ie, b.je, 1}), y("y", {b.ib, b.jb, 1}, {b.ie, b.je, 1});
+    Kokkos::parallel_for("rain", box2(1, b.ni, 1, b.nj), KOKKOS_LAMBDA(int i, int j) { x(i, j, 1) = a(i, j); y(i, j, 1) = ref(i, j, n); });
+    compare_arrays(m, names[n - 1], x, y, 1, 1, label);
+  }
 }
 
 // Set the time-n state from a stage dump.
@@ -167,15 +192,23 @@ void compare_arrays(Model& m, const std::string& name, const FArray3& a, const F
       if (Kokkos::fabs(double(b(i, j, k))) > rm) rm = Kokkos::fabs(double(b(i, j, k)));
       if (ad != 0.0) n += 1.0;
     }, Kokkos::Max<double>(c.maxdiff), Kokkos::Max<double>(c.refmax), Kokkos::Sum<double>(c.ndiff));
+  c.maxdiff = allreduce_max(m.decomp(), c.maxdiff);
+  c.refmax = allreduce_max(m.decomp(), c.refmax);
+#ifdef CM1K_HAVE_MPI
+  MPI_Allreduce(MPI_IN_PLACE, &c.ndiff, 1, MPI_DOUBLE, MPI_SUM, m.decomp().comm);
+#endif
   const double rel = c.refmax > 0 ? c.maxdiff / c.refmax : c.maxdiff;
   const bool bad = !(rel <= g_tol);
+  ++g_compared;
   g_bad += bad;
-  std::printf("  %-10s %-12s max|ref| %10.3e  max|diff| %10.3e  rel %9.2e  points %9.0f%s\n", label, name.c_str(), c.refmax, c.maxdiff, rel,
+  if (g_rank == 0)
+    std::printf("  %-10s %-12s max|ref| %10.3e  max|diff| %10.3e  rel %9.2e  points %9.0f%s\n", label, name.c_str(), c.refmax, c.maxdiff, rel,
               c.ndiff, c.maxdiff == 0 ? "  identical" : bad ? "  <-- FAIL" : "");
 }
 void compare_number(const char* name, double a, double ref) {
   const double rel = std::fabs(a - ref)/std::max(std::fabs(ref), 1.0e-30);
   const bool bad = !(rel <= g_tol);
+  ++g_compared;
   g_bad += bad;
   std::printf("  %-10s %-12s %.17g  ref %.17g  rel %9.2e%s\n", "sun", name, a, ref, rel, a == ref ? "  identical" : bad ? "  <-- FAIL" : "");
 }
@@ -347,6 +380,7 @@ void check_move(Model& m, Physics& ph, const std::string& root, int step) {
 #endif
     const double rel = v[1] > 0 ? v[0]/v[1] : v[0];
     const bool bad = !(rel <= g_tol);
+    ++g_compared;
     g_bad += bad;
     if (g_rank == 0)
       std::printf("  %-10s %-12s max|ref| %10.3e  max|diff| %10.3e  rel %9.2e  points %9.0f%s\n", "movesfc", n, v[1], v[0], rel, nd,
@@ -409,7 +443,11 @@ void check_stages(Model& m, Physics& ph, const std::string& root, int step) {
   if (cfg.ptype == 5) {
     for (const auto& n : new_fields(m, true)) m.read_field(s2, n, f.at(n).a, f.at(n).stag);
     ph.morrison.initialize(m);   // acts once
+    const std::string before = m.dump_dir(root, step - 1);      // the totals then, if dumped
+    FILE* t = std::fopen((before + "/index.txt").c_str(), "r");
+    if (t) { std::fclose(t); rain_totals(m, DumpReader(before), nullptr); }
     ph.morrison.adjust(m);
+    if (t) rain_totals(m, end, "morrison");
     for (const char* n : {"th3d", "pp3d", "rho", "prs"}) compare(m, n, mp, n, "morrison");
     for (const auto& q : cfg.qname) compare(m, "q3d_" + q, mp, "q3d_" + q, "morrison");
   }
@@ -456,6 +494,7 @@ void compare_columns(Model& m, const DumpReader& r) {
     }
     const double rel = c.refmax > 0 ? c.maxdiff / c.refmax : c.maxdiff;
     const bool bad = !(rel <= g_tol);
+    ++g_compared;
     g_bad += bad;
     if (g_rank == 0) {
       std::printf("  %-10s %-12s max|ref| %10.3e  max|diff| %10.3e  rel %9.2e  levels %9.0f", "column", name.c_str(), c.refmax, c.maxdiff, rel, c.ndiff);
@@ -510,12 +549,25 @@ void check_halos(Model& m, const std::string& root, int step) {
     MPI_Allreduce(MPI_IN_PLACE, &nd, 1, MPI_DOUBLE, MPI_SUM, m.decomp().comm);
     MPI_Allreduce(MPI_IN_PLACE, &n, 1, MPI_DOUBLE, MPI_SUM, m.decomp().comm);
 #endif
+    ++g_compared;
     g_bad += nd > 0;
     if (g_rank == 0)
       std::printf("  %-10s %-12s width %d%s  halo points %9.0f  different %9.0f%s\n", "halo", f.name, w, f.corners ? "+corners" : "", n, nd,
                   nd == 0 ? "  identical" : "  <-- FAIL");
   }
 }
+
+// The whole text must be a number
+template <class F> auto number(const char* text, F parse) {
+  std::size_t used = 0;
+  const std::string s = text;
+  try {
+    const auto v = parse(s, &used);
+    if (used == s.size()) return v;
+  } catch (const std::logic_error&) {}
+  throw std::runtime_error("cm1k_validate: unknown argument '" + s + "'");
+}
+int integer(const char* s) { return number(s, [](const std::string& t, std::size_t* n) { return std::stoi(t, n); }); }
 
 int run(int argc, char** argv) {
   if (argc < 3) { std::fprintf(stderr, "usage: cm1k_validate <case dir> stages|turb|rad|run|time|init|halos N... [--tol X] [--tile X Y] [--write D] [--init] [--from N]\n"); return 2; }
@@ -527,13 +579,14 @@ int run(int argc, char** argv) {
   // default: round-off accumulated over one step (stages)
   g_tol = sizeof(Real) == 4 ? 2.0e-4 : 2.0e-10;
   for (int n = 3; n < argc; ++n) {
-    if (!std::strcmp(argv[n], "--tol") && n + 1 < argc) g_tol = std::atof(argv[++n]);
-    else if (!std::strcmp(argv[n], "--tile") && n + 2 < argc) { tx = std::atoi(argv[++n]); ty = std::atoi(argv[++n]); }
-    else if (!std::strcmp(argv[n], "--from") && n + 1 < argc) from = std::atoi(argv[++n]);
+    if (!std::strcmp(argv[n], "--tol") && n + 1 < argc) g_tol = number(argv[++n], [](const std::string& t, std::size_t* u) { return std::stod(t, u); });
+    else if (!std::strcmp(argv[n], "--tile") && n + 2 < argc) { tx = integer(argv[++n]); ty = integer(argv[++n]); }
+    else if (!std::strcmp(argv[n], "--from") && n + 1 < argc) from = integer(argv[++n]);
     else if (!std::strcmp(argv[n], "--write") && n + 1 < argc) write_dir = argv[++n];
     else if (!std::strcmp(argv[n], "--init")) own_init = true;
-    else steps.push_back(std::atoi(argv[n]));
+    else steps.push_back(integer(argv[n]));
   }
+  if (steps.empty() && mode != "init") throw std::runtime_error("cm1k_validate: no step numbers");
   const Namelist nl = Namelist::from_file(dir + "/namelist.input");
   Config cfg = Config::from_namelist(nl);
   cfg.nx *= tx;
@@ -579,6 +632,7 @@ int run(int argc, char** argv) {
   } else if (mode == "run" || mode == "time") {
     m.add_default_processes();
     m.require_complete();
+    if (from > 0) rain_totals(m, DumpReader(m.dump_dir(root, from)), nullptr);
     for (int n : steps) {
       Kokkos::fence();
       Kokkos::Timer t;
@@ -601,6 +655,7 @@ int run(int argc, char** argv) {
         // not the surface fields and eddy viscosities: the Fortran dumps its
         // state before the surface layer and sub-grid scheme update them
         if (cfg.use_tke()) compare(m, "tkea", r, "tkea", "run");
+        rain_totals(m, r, "run");
       }
       if (!write_dir.empty()) m.write_dump(write_dir);
     }
@@ -608,6 +663,12 @@ int run(int argc, char** argv) {
     std::fprintf(stderr, "unknown mode %s\n", mode.c_str());
     return 2;
   }
+  if (g_rank == 0 && !g_skipped.empty()) {
+    std::printf("not in the dumps, so not compared:");
+    for (const auto& s : g_skipped) std::printf(" %s", s.c_str());
+    std::printf("\n");
+  }
+  if (g_compared == 0 && mode != "time") { if (g_rank == 0) std::printf("FAIL: nothing was compared\n"); return 1; }
   if (g_rank == 0) std::printf("%s: %d comparison(s) above tolerance %.1e\n", g_bad ? "FAIL" : "PASS", g_bad, g_tol);
   return g_bad ? 1 : 0;
 }

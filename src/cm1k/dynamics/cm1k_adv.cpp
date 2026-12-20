@@ -40,6 +40,7 @@ Advection::Advection(const Config& c, const Decomp& d, const Grid& g, const Forc
 {
   if (g.b.nk < 5) throw std::runtime_error("cm1k advection: nk must be at least 5");
   m_thoff = theta_offset(g);
+  m_count = Kokkos::View<int, Device>("limiter_count");
 }
 
 namespace {
@@ -178,6 +179,7 @@ struct Species {
   bool pdefweno;                  // vertical WENO flux is zero where the field is zero
   FArray3 out, mx, my, mz;
   Kokkos::View<int*, Device> list;
+  Kokkos::View<int, Device> count;        // of the list
 
   KOKKOS_FORCEINLINE_FUNCTION Stencil stencil(int i, int j, int k, int nk) const {
     return Stencil(q3d.at(i, j, k), q3d.stride_j(), q3d.stride_k(), k, 1, nk);
@@ -206,7 +208,8 @@ void species_kernel(const Bounds& b, const ScalarTransport& a, Real dt, const Sp
 template <bool W>
 void limiter_kernels(const Bounds& b, const ScalarTransport& a, Real dt, const Species& q) {
   const int ni = b.ni, nj = b.nj, nk = b.nk, sj = q.mx.stride_j(), sk = q.mx.stride_k();
-  const Kokkos::View<int, Device> found("limiter_count");
+  const auto found = q.count;
+  Kokkos::deep_copy(ExeSpace(), found, 0);
   Kokkos::parallel_for("limiter_list", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
     const Real *const mx = q.mx.at(i, j, k), *const my = q.my.at(i, j, k), *const mz = q.mz.at(i, j, k);
     const Real low = min2(min2(min2(min2(mx[-1], mx[0]), mx[1]), min2(min2(my[-sj], my[0]), my[sj])),
@@ -390,7 +393,7 @@ void Advection::moisture(int nrk, Real dt, const MassFlux& f, const State& s, co
   const Kokkos::View<int*, Device> list(reinterpret_cast<int*>(m_w.w5.data()), size_t(b.ni)*b.nj*b.nk);
   for (int n = 1; n <= m_c.numq; ++n) {
     const Species q{species(s.q3d, n), species(s.qa, n), species(t.qten, n), double(m_c.qmag[n - 1]*phys::epsilon), n != m_c.nqv,
-                    m_w.w1, m_w.w2, m_w.w3, m_w.w4, list};
+                    m_w.w1, m_w.w2, m_w.w3, m_w.w4, list, m_count};
     if (weno && pdef) species_kernel<true, true>(b, a, dt, q);
     else if (weno)    species_kernel<true, false>(b, a, dt, q);
     else if (pdef)    species_kernel<false, true>(b, a, dt, q);

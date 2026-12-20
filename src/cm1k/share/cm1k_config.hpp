@@ -21,6 +21,7 @@ struct Config {
   Real viscosity = 0, pr_num = 1;
   int cm1setup = 1, testcase = 0, sgsmodel = 1, ptype = 0, radopt = 0;
   int imove = 0;            // 1: the grid moves with (umove, vmove)
+  int output_rain = 0;      // 1 with imove = 1: a second rain total that stays with the ground
   int apmasscon = 1, irdamp = 0, icor = 0, lspgrad = 0, bbc = 1, tbc = 1;
   int advwenos = 2, advwenov = 2;
   Real fcor = 0, kdiv = 0, alph = 0, rdalpha = 0, zd = 0, umove = 0, vmove = 0;

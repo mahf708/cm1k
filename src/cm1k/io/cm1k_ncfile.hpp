@@ -27,6 +27,13 @@ template <> inline NcType nctype_of<std::int64_t>() { return NcType::Int64; }
 // Name and value pairs for MPI-IO and PnetCDF, e.g. {"striping_factor", "64"}.
 using IoHints = std::map<std::string, std::string>;
 
+// Lustre stripes (16 MiB each) of a new file: one per GB, at most 4 per node and
+// 128. Measured on Perlmutter and Frontier (docs/reports/05_restart.md and
+// 10_scaling.md): more stripes than the nodes can feed are slower. Collective.
+#ifdef CM1K_HAVE_MPI
+int default_stripes(double bytes, MPI_Comm comm);
+#endif
+
 class NcFile {
 public:
   enum class Format {

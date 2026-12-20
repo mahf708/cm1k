@@ -40,7 +40,8 @@ SeriesList domain_diagnostics(Model& m);
 
 struct OutputOptions {
   int files = 1;      // files per snapshot: the domain is split into bands of rows
-  int stripes = 0;    // Lustre stripes of a snapshot file; 0 keeps the directory's
+  int stripes = 0;    // Lustre stripes of a snapshot file; 0: default_stripes()
+  IoHints hints;                                // MPI-IO and PnetCDF hints for snapshots
 };
 
 class Output {
