@@ -37,15 +37,16 @@ How to use it: [STATE.md](../STATE.md), "Restart".
   node has too little free memory for the copy, the model waits for the write as before. It needs an MPI with `MPI_THREAD_MULTIPLE`.
 - An error in the thread stops the run at the next output, and at the end at the latest.
 
-One A100 (a quarter node) with the giga-LES case, 625 x 625 x 164 points, single precision, radiation, 120 steps, two runs each:
+One A100 (a quarter node) with the giga-LES case, 625 x 625 x 164 points, single precision, radiation, 120 steps:
 
-| | Model waits for a restart file (7.3 GB) | Snapshot (4.9 GB) | Whole run |
+| | Model waits for a restart file (7.3 GB) | For a snapshot (4.9 GB) | Whole run |
 |---|---|---|---|
-| Written at once | 9.3 to 12.3 s | 6.2 to 7.5 s, the model waits | 143, 146 s |
-| `--background-io` | 3.1 to 5.4 s | 6.8 to 8.7 s, the model waits only for the copy | 131, 127 s |
+| Written at once (3 runs) | 9.3 to 12.3 s | 6.2 to 7.5 s | 143 to 146 s |
+| `--background-io`, first version (2 runs) | 3.1 to 5.4 s | not logged | 131, 127 s |
+| `--background-io`, final version (1 run) | 1.4, 2.0 s | 0.75 s | 122 s |
 
-The steps themselves take as long as without it (99.3 s for 120), and the final state has the same checksum. What remains of the wait for a restart is the checksums and the
-copy. Not measured: many nodes.
+The steps themselves take as long as without it (99.3 s for 120), and the final state has the same checksum. The files took 7 to 9 s in the background. What remains of the wait
+is the checksums and the copy. Not measured: many nodes.
 
 ## Rehearsal: killed while writing (20 Dec)
 
@@ -147,4 +148,4 @@ the main thread.
 `logs/` (builds, unit tests), `review/`. CPU: pool tasks 63 to 68 `-restart-` and debug jobs
 63505866, 63506187, 63506705, 63507000, 63507141, 63508847. GPU pool tasks: `78-cm1k-restart-bw4`,
 `79-cm1k-restart-*`, `80-cm1k-restart-hints`. That pool bills e3sm_g.
-Rehearsal and background writing: `/pscratch/sd/m/mahf708/cm1port/issues/` ([LOCATIONS](../LOCATIONS.md)), `tasks/89-rehearsal.sh` (job 63552200), `gpucheck.sh` (job 63552494).
+Rehearsal and background writing: `/pscratch/sd/m/mahf708/cm1port/issues/` ([LOCATIONS](../LOCATIONS.md)), `tasks/89-rehearsal.sh` (job 63552200), `gpucheck.sh` and `gpucheck2.sh` (jobs 63552494, 63554029).
