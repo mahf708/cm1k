@@ -12,8 +12,8 @@ Fortran bit for bit in single precision, on CPU and on A100
 ([report](docs/reports/02_morrison.md)), the sub-grid turbulence and the surface
 layer over water ([report](docs/reports/04_turbulence_surface.md)). `cm1k_run`
 runs BOMEX from its own initial state with all of this physics
-([driver report](docs/reports/03_driver.md)). Radiation and production I/O are
-not ported yet.
+([driver report](docs/reports/03_driver.md)) and writes CM1's netCDF files in
+parallel ([output report](docs/reports/06_io.md)). Radiation is not ported yet.
 
 ## Where things are
 
@@ -50,7 +50,8 @@ cmake --build build -j
 cd build && ctest --output-on-failure
 ```
 
-EKAT needs MPI at configure time.
+EKAT needs MPI at configure time. netCDF output needs PnetCDF
+(`libpnetcdf-dev`; on Perlmutter `module load cray-parallel-netcdf`).
 
 ## CI
 

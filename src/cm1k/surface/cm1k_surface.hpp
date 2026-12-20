@@ -37,12 +37,15 @@ struct SurfaceFields {
 //   sfcmodel = 1   sfcphys.F: getcecd, sfcflux, sfcdiags (neutral bulk scheme,
 //                  prescribed fluxes or friction velocity, RICO's bulk formulas)
 //   sfcmodel = 3   sfclayrev.F (cm1k_sfclayrev.hpp)
-// Runs in diagnose(), before the sub-grid scheme.
+// Runs in diagnose(), before the sub-grid scheme. If the grid moves (imove = 1,
+// sfcmodel = 3), adjust() first shifts what the scheme carries over, as solve3.F
+// does with movesfc; it does not touch the model state.
 class Surface : public Process {
 public:
   std::string name() const override { return "surface_layer"; }
   std::string role() const override { return "surface"; }
   void initialize(Model& m) override;
+  void adjust(Model& m) override;
   void diagnose(Model& m) override;
   void restart_fields(RestartFields& r) override;
 
@@ -53,11 +56,15 @@ public:
   void bulk(Model& m);                  // sfcmodel = 1
   void mm5_revised(Model& m);           // sfcmodel = 3
   void boundary_layer_height(Model& m);
+  void translate(Model& m);             // movesfc (adv_routines.F)
 
 private:
   SurfaceFields m_f;
   sfclayrev::Tables m_tables;
   HaloExchange m_halo;
+  // translate(): one level for each field that moves
+  FArray3 m_start, m_stage, m_next;
+  HaloExchange m_stage_halo;
 };
 
 } // namespace cm1k

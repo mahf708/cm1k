@@ -83,9 +83,9 @@ Config Config::from_namelist(const Namelist& nl) {
   c.advwenos = nl.geti("advwenos"); c.advwenov = nl.geti("advwenov");
   c.fcor = nl.getr("fcor"); c.kdiv = nl.getr("kdiv"); c.alph = nl.getr("alph");
   c.rdalpha = nl.getr("rdalpha"); c.zd = nl.getr("zd");
-  const int imove = nl.geti("imove");
+  c.imove = nl.geti("imove");
   // base.F: the grid-motion speeds are zero unless imove = 1
-  if (imove == 1) { c.umove = nl.getr("umove"); c.vmove = nl.getr("vmove"); }
+  if (c.imove == 1) { c.umove = nl.getr("umove"); c.vmove = nl.getr("vmove"); }
 
   // options with exactly one ported value
   const std::pair<const char*, int> only[] = {
@@ -97,7 +97,7 @@ Config Config::from_namelist(const Namelist& nl) {
     if (nl.geti(k) != v) unported(std::string(k) + " = " + std::to_string(nl.geti(k)) + " (only " + std::to_string(v) + ")");
   if (nl.getb("terrain_flag")) unported("terrain_flag = .true.");
   if (nl.geti("betaplane", 0) != 0) unported("betaplane = 1");
-  for (const char* k : {"do_ib", "do_lsnudge", "do_recycle_w", "do_recycle_s", "do_recycle_e", "do_recycle_n"})
+  for (const char* k : {"do_ib", "do_lsnudge", "do_recycle_w", "do_recycle_s", "do_recycle_e", "do_recycle_n", "do_adapt_move"})
     if (nl.getb(k, false)) unported(std::string(k) + " = .true.");
   if (nl.geti("ipbl", 0) != 0) unported("ipbl /= 0");
   if (c.cm1setup != 0 && c.cm1setup != 1) unported("cm1setup = " + std::to_string(c.cm1setup));
@@ -118,8 +118,6 @@ Config Config::from_namelist(const Namelist& nl) {
   if (c.testcase == 13) unported("testcase = 13 (roughness that varies in x)");
   if (c.use_tke()) c.sgs = read_sgs(c, nl);
   if (c.bbc == 3) c.surface = read_surface(c, nl);
-  // solve3.F, movesfc: the surface fields then move with the grid
-  if (c.bbc == 3 && imove == 1 && c.surface.sfcmodel == 3) unported("imove = 1 with sfcmodel = 3");
 
   c.dolsw = (c.testcase >= 3 && c.testcase <= 7);
 

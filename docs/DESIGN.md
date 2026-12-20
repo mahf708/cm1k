@@ -63,6 +63,15 @@ Rules:
   PnetCDF 1.12.3.13 writes zeros there, without an error, if it has to convert
   (found by the unit test). Do not call `ncmpi_put_*` directly.
 
+- One file per snapshot by default. `cm1k_run --files N` writes N bands of rows:
+  13.7-14.4 GB/s with one file, 17-19 GB/s with 2 to 8 (same test, other nodes).
+- After an error, files are not closed while the exception unwinds: closing is
+  collective and would hang the other ranks. `cm1k_run` then aborts the job.
+- A device lambda must not be inside a generic lambda or a private member
+  function (nvcc).
+
+Contents and checks of the output files: [report 06](reports/06_io.md).
+
 ## Changes from the earlier cm1k
 
 - The oracle is cm1-ucla (pinned submodule), not stock NCAR CM1.

@@ -336,8 +336,12 @@ SeriesList domain_diagnostics(Model& m) {
       {"epst", "subgrid energy transfer (subgrid stress x strain rate)", "m^2/s^3"}, {"nm", "squared Brunt-Vaisala frequency", "1/s^2"},
       {"kmh", "horizontal eddy viscosity for momentum", "m^2/s"}, {"kmv", "vertical eddy viscosity for momentum", "m^2/s"},
       {"khh", "horizontal eddy diffusivity for scalars", "m^2/s"}, {"khv", "vertical eddy diffusivity for scalars", "m^2/s"}};
-  for (const auto& x : turb)
-    if (f3.count(x.name) && f3.at(x.name).a.ub(2) >= nk + 1) column(x.name, x.long_name, x.units, W, mean3(f3.at(x.name).a, 1, nk + 1));
+  for (const auto& x : turb) {
+    if (!f3.count(x.name) || f3.at(x.name).a.ub(2) < nk + 1) continue;
+    auto v = mean3(f3.at(x.name).a, 1, nk + 1);
+    if (x.name[0] != 'k') v.front() = v.back() = missing_value;   // the terms exist at levels 2..nk only
+    column(x.name, x.long_name, x.units, W, v);
+  }
 
   auto base = [&](const char* n, const char* l, const char* u, const FArray1& x, Series::Kind kind = Series::AtS) {
     const auto h = x.to_host();
