@@ -13,8 +13,15 @@ void MorrisonProcess::initialize(Model& m) {
   const Real dz = g.dz;
   Kokkos::parallel_for("morrison_dzq", Kokkos::RangePolicy<ExeSpace>(1, b.nk + 1),
                        KOKKOS_LAMBDA(int k) { dzq(k) = dz*rmh(k); });
+  // cm1.F; the radiation reads the radii before the first step
+  const Real radius = c.radopt == 2 ? 25.0e-6_r : 25.0_r;
   if (m_scheme) {   // start() again
-    if (m.nstep() == 0) { m_out.rain.fill(0.0_r); m_out.prate.fill(0.0_r); }
+    if (m.nstep() == 0) {
+      m_out.rain.fill(0.0_r);
+      m_out.prate.fill(0.0_r);
+      for (const auto* a : {&m_out.effc, &m_out.effi, &m_out.effs, &m_out.effr, &m_out.effg, &m_out.effis})
+        if (a->is_allocated()) a->fill(radius);
+    }
     return;
   }
   morrison::Options o;
@@ -34,6 +41,7 @@ void MorrisonProcess::initialize(Model& m) {
     for (const auto& [n, a] : eff) {
       if (c.radopt != 1 && (a == &m_out.effr || a == &m_out.effg || a == &m_out.effis)) continue;
       *a = FArray3(n, {b.ib, b.jb, b.kb}, {b.ie, b.je, b.ke});
+      a->fill(radius);
       m.fields().add(n, *a);
     }
   }

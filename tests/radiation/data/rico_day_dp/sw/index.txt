@@ -1,0 +1,21 @@
+#routine rrtmg sw       2880
+#decomp 1 1 1 1 1 4 1 4
+swten 8 3 1 4 1 4 0 101
+swtenc 8 3 1 4 1 4 0 101
+swupt 8 3 1 4 1 4 1 1
+swuptc 8 3 1 4 1 4 1 1
+swdnt 8 3 1 4 1 4 1 1
+swdntc 8 3 1 4 1 4 1 1
+swupb 8 3 1 4 1 4 1 1
+swupbc 8 3 1 4 1 4 1 1
+swdnb 8 3 1 4 1 4 1 1
+swdnbc 8 3 1 4 1 4 1 1
+swcf 8 3 1 4 1 4 1 1
+gsw 8 3 1 4 1 4 1 1
+coszr 8 3 1 4 1 4 1 1
+swddir 8 3 1 4 1 4 1 1
+swddni 8 3 1 4 1 4 1 1
+swddif 8 3 1 4 1 4 1 1
+swdownc 8 3 1 4 1 4 1 1
+swddnic 8 3 1 4 1 4 1 1
+swddirc 8 3 1 4 1 4 1 1

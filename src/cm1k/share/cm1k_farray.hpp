@@ -81,7 +81,7 @@ public:
     for (int d = 0; d < Rank; ++d) n *= size_t(std::max(extent(d), 0));
     return is_allocated() ? n : 0;
   }
-  bool is_allocated() const { return m_view.is_allocated(); }
+  KOKKOS_FUNCTION bool is_allocated() const { return m_view.is_allocated(); }
   std::string label() const { return m_view.label(); }
   Real* data() const { return m_view.data(); }
 

@@ -47,6 +47,15 @@ struct Config {
     Real cnstcd = 0, cnstce = 0, cnst_shflx = 0, cnst_lhflx = 0, cnst_znt = 0, cnst_ust = 0;
     Real tsk0 = 0;            // sea-surface temperature
   } surface;
+  // RRTMG (radiation/cm1k_radiation.hpp); read if radopt = 2
+  struct Radiation {
+    Real dtrad = 300;                       // seconds between calls
+    Real ctrlat = 0, ctrlon = 0;            // of the whole domain [degrees]
+    int year = 2000, month = 1, day = 1, hour = 0, minute = 0, second = 0;   // UTC at t = 0
+    // device memory for its work arrays; not a CM1 option (environment CM1K_RRTMG_SCRATCH_GIB)
+    bool full_sun = false;       // rad_full_sun = 1, not a variable of CM1 (rrtmg::Rrtmg::Options)
+    double scratch_gib = 4.0;
+  } radiation;
 
   static Config from_namelist(const Namelist& nl);
 };

@@ -2,7 +2,7 @@
 # dumps are large and live on Perlmutter, so the ctest entries exist only when
 # CM1K_REF_DIR points to them; the program itself is always built.
 add_executable(cm1k_validate cm1k_validate.cpp)
-target_link_libraries(cm1k_validate PRIVATE cm1k)
+target_link_libraries(cm1k_validate PRIVATE cm1k cm1k_testing)
 
 if (CM1K_REF_DIR)
   set(p sp)

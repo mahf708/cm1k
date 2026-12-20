@@ -1,0 +1,21 @@
+#routine rrtmg sw        900
+#decomp 1 1 1 1 1 4 1 4
+swten 4 3 1 4 1 4 0 41
+swtenc 4 3 1 4 1 4 0 41
+swupt 4 3 1 4 1 4 1 1
+swuptc 4 3 1 4 1 4 1 1
+swdnt 4 3 1 4 1 4 1 1
+swdntc 4 3 1 4 1 4 1 1
+swupb 4 3 1 4 1 4 1 1
+swupbc 4 3 1 4 1 4 1 1
+swdnb 4 3 1 4 1 4 1 1
+swdnbc 4 3 1 4 1 4 1 1
+swcf 4 3 1 4 1 4 1 1
+gsw 4 3 1 4 1 4 1 1
+coszr 4 3 1 4 1 4 1 1
+swddir 4 3 1 4 1 4 1 1
+swddni 4 3 1 4 1 4 1 1
+swddif 4 3 1 4 1 4 1 1
+swdownc 4 3 1 4 1 4 1 1
+swddnic 4 3 1 4 1 4 1 1
+swddirc 4 3 1 4 1 4 1 1

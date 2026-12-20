@@ -2,6 +2,9 @@
 //
 //   cm1k_validate <case dir> stages N...   one step at a time
 //   cm1k_validate <case dir> turb N...     only the last check of `stages`
+//   cm1k_validate <case dir> rad N...      radiation at the end of step N, from
+//                                          the state dump of step N and the
+//                                          radii in rrtmg/step_N (one rank)
 //   cm1k_validate <case dir> run N...      free run from step 0 to each N
 //   cm1k_validate <case dir> time N        N steps from step 0, timing only
 //   cm1k_validate <case dir> init          cm1k's own initial state vs step 0:
@@ -38,8 +41,11 @@
 #include "driver/cm1k_model.hpp"
 #include "init/cm1k_init.hpp"
 #include "microphysics/cm1k_morrison_process.hpp"
+#include "radiation/cm1k_radiation.hpp"
 #include "surface/cm1k_surface.hpp"
 #include "turbulence/cm1k_sgs.hpp"
+
+#include "routine_dump.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -138,8 +144,126 @@ struct Physics {
   MorrisonProcess morrison;
   Surface surface;
   Sgs sgs{true};
-  bool have_turb = false;
+  Radiation radiation;
+  bool have_turb = false, have_rad = false;
 };
+
+// A 3-d or 2-d array of a per-routine dump (owned points of a one-rank run)
+FArray3 routine_array(const testing::RoutineDump& r, const std::string& name) {
+  const auto h = r.read<3>(name);
+  FArray3 a(name, {h.lb(0), h.lb(1), h.lb(2)}, {h.ub(0), h.ub(1), h.ub(2)});
+  a.deep_copy_from(h);
+  return a;
+}
+
+// Owned points of a (levels k1..k2) against b
+void compare_arrays(Model& m, const std::string& name, const FArray3& a, const FArray3& b, int k1, int k2, const char* label) {
+  Cmp c;
+  Kokkos::parallel_reduce("compare", box3(1, m.grid().b.ni, 1, m.grid().b.nj, k1, k2),
+    KOKKOS_LAMBDA(int i, int j, int k, double& d, double& rm, double& n) {
+      double ad = Kokkos::fabs(double(a(i, j, k)) - double(b(i, j, k)));
+      if (ad != ad) ad = 1.0e300;
+      if (ad > d) d = ad;
+      if (Kokkos::fabs(double(b(i, j, k))) > rm) rm = Kokkos::fabs(double(b(i, j, k)));
+      if (ad != 0.0) n += 1.0;
+    }, Kokkos::Max<double>(c.maxdiff), Kokkos::Max<double>(c.refmax), Kokkos::Sum<double>(c.ndiff));
+  const double rel = c.refmax > 0 ? c.maxdiff / c.refmax : c.maxdiff;
+  const bool bad = !(rel <= g_tol);
+  g_bad += bad;
+  std::printf("  %-10s %-12s max|ref| %10.3e  max|diff| %10.3e  rel %9.2e  points %9.0f%s\n", label, name.c_str(), c.refmax, c.maxdiff, rel,
+              c.ndiff, c.maxdiff == 0 ? "  identical" : bad ? "  <-- FAIL" : "");
+}
+void compare_number(const char* name, double a, double ref) {
+  const double rel = std::fabs(a - ref)/std::max(std::fabs(ref), 1.0e-30);
+  const bool bad = !(rel <= g_tol);
+  g_bad += bad;
+  std::printf("  %-10s %-12s %.17g  ref %.17g  rel %9.2e%s\n", "sun", name, a, ref, rel, a == ref ? "  identical" : bad ? "  <-- FAIL" : "");
+}
+
+std::string rrtmg_dir(const std::string& root, int step, const char* part) {
+  char s[40];
+  std::snprintf(s, sizeof s, "/../rrtmg/step_%06d/%s", step, part);
+  return root + s;
+}
+
+void setup_radiation(Model& m, Physics& ph) {
+  if (m.decomp().numprocs > 1) throw std::runtime_error("cm1k_validate: the radiation dumps need one rank");
+  if (!ph.have_rad) {
+    ph.morrison.initialize(m);                  // registers the radii
+    ph.radiation.setup(m);
+    ph.have_rad = true;
+  }
+}
+
+// The heating in use during step N: that of the last dumped call
+void read_heating(Model& m, Physics& ph, const std::string& root, int step) {
+  setup_radiation(m, ph);
+  for (int n = step - 1; n >= 0; --n) {
+    const std::string dir = rrtmg_dir(root, n, "out");
+    FILE* t = std::fopen((dir + "/index.txt").c_str(), "r");
+    if (!t) continue;
+    std::fclose(t);
+    const testing::RoutineDump out(dir);
+    for (const auto& a : {ph.radiation.longwave().lwten, ph.radiation.shortwave().swten}) {
+      const auto ref = routine_array(out, a.label());
+      Kokkos::parallel_for("heating", box3(1, m.grid().b.ni, 1, m.grid().b.nj, 1, m.grid().b.nk),
+                           KOKKOS_LAMBDA(int i, int j, int k) { a(i, j, k) = ref(i, j, k); });
+    }
+    if (g_rank == 0) std::printf("  heating of the radiation call in step %d\n", n);
+    return;
+  }
+  throw std::runtime_error("cm1k_validate: no radiation dump before step " + std::to_string(step));
+}
+
+// radiation_driver: geometry of the sun, inputs of RRTMG, and the heating and fluxes
+void check_radiation(Model& m, Physics& ph, const std::string& root, int step) {
+  std::printf("step %d\n", step);
+  m.load_dump(root, step);
+  const bool first = !ph.have_rad;
+  if (first || step > 0) ph.surface.initialize(m);
+  setup_radiation(m, ph);
+  const testing::RoutineDump in(rrtmg_dir(root, step, "in"));
+  const int ni = m.grid().b.ni, nj = m.grid().b.nj, nk = m.grid().b.nk;
+  auto& f3 = m.fields().f3;
+  for (const char* n : {"effc", "effi", "effs"}) {
+    const auto a = f3.at(n).a, ref = routine_array(in, n);
+    if (step == 0) compare_arrays(m, n, a, ref, 1, nk, "rad_in");
+    Kokkos::parallel_for("radii", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) { a(i, j, k) = ref(i, j, k); });
+  }
+  const Sun sun = sun_at(m.config().radiation, m.config().testcase, m.mtime(), std::max(m.config().radiation.dtrad, m.dt()));
+  compare_number("julian", sun.julian, in.getr("julian"));
+  compare_number("declin", sun.declin, in.getr("declin"));
+  compare_number("solcon", sun.solcon, in.getr("solcon"));
+  compare_number("coszen", sun.coszen, in.read<3>("coszen")(1, 1, 1));
+
+  rrtmg::Columns x;
+  x.n = ni*nj; x.nk = nk; x.ni = ni;
+  rrtmg::ColumnPool count(x.n, nullptr);
+  x.layout(count);
+  Kokkos::View<char*, Device> work("columns", count.bytes());
+  rrtmg::ColumnPool pool(x.n, work.data());
+  x.layout(pool);
+  ph.radiation.load(m, x);
+  auto input = [&](const char* n, const rrtmg::C1& c, int k2) {
+    FArray3 a(n, {1, 1, 1}, {ni, nj, k2});
+    Kokkos::parallel_for("unpack", box3(1, ni, 1, nj, 1, k2), KOKKOS_LAMBDA(int i, int j, int k) { a(i, j, k) = c(i - 1 + ni*(j - 1), k); });
+    compare_arrays(m, n, a, routine_array(in, n), 1, k2, "rad_in");
+  };
+  input("p8w", x.p8w, nk + 1); input("t8w", x.t8w, nk + 1);
+  const std::pair<const char*, rrtmg::C1> layers[] = {{"p3d", x.p3d}, {"t3d", x.t3d}, {"cldfra", x.cldfra}, {"qv", x.qv}, {"qc", x.qc},
+                                                      {"qi", x.qi}, {"qs", x.qs}};
+  for (const auto& [n, c] : layers) input(n, c, nk);
+  const std::pair<const char*, rrtmg::C0> surface[] = {{"tsk", x.tsk}, {"emiss", x.emiss}, {"albd", x.albd}, {"xland", x.xland}};
+  for (const auto& [n, c] : surface) input(n, rrtmg::C1{c.p - c.nc, c.nc, 0}, 1);
+
+  ph.radiation.call(m);
+  const testing::RoutineDump out(rrtmg_dir(root, step, "out")), lw(rrtmg_dir(root, step, "lw")), sw(rrtmg_dir(root, step, "sw"));
+  for (const auto& a : {ph.radiation.longwave().lwten, ph.radiation.shortwave().swten})
+    compare_arrays(m, a.label(), a, routine_array(out, a.label()), 1, nk, "radiation");
+  for (const auto& [n, a] : m.fields().f2)
+    for (const auto* r : {&lw, &sw})
+      if (r->has(n) && n != "tsk") { compare_arrays(m, n, as_level(a), routine_array(*r, n), 1, 1, "radiation"); break; }
+}
 
 // Surface layer and sub-grid scheme: end of step N, from the Fortran's input.
 void check_turb(Model& m, Physics& ph, const std::string& root, int step) {
@@ -257,8 +381,12 @@ void check_stages(Model& m, Physics& ph, const std::string& root, int step) {
     m.dyn().begin_tendencies();
     if (cfg.use_tke()) {
       m.ten().tketen.fill(0.0_r);
-      ph.sgs.add_tendencies(m);
     }
+    if (cfg.radopt == 2) {
+      read_heating(m, ph, root, step);
+      ph.radiation.add_tendencies(m);
+    }
+    if (cfg.use_tke()) ph.sgs.add_tendencies(m);
     LargeScaleForcing lsf;
     if (cfg.testcase >= 1) lsf.add_tendencies(m);
     m.dyn().end_tendencies(m.dt());
@@ -390,7 +518,7 @@ void check_halos(Model& m, const std::string& root, int step) {
 }
 
 int run(int argc, char** argv) {
-  if (argc < 3) { std::fprintf(stderr, "usage: cm1k_validate <case dir> stages|turb|run|time|init|halos N... [--tol X] [--tile X Y] [--write D] [--init] [--from N]\n"); return 2; }
+  if (argc < 3) { std::fprintf(stderr, "usage: cm1k_validate <case dir> stages|turb|rad|run|time|init|halos N... [--tol X] [--tile X Y] [--write D] [--init] [--from N]\n"); return 2; }
   const std::string dir = argv[1], mode = argv[2];
   std::vector<int> steps;
   std::string write_dir;
@@ -439,6 +567,9 @@ int run(int argc, char** argv) {
   } else if (mode == "stages") {
     Physics ph;
     for (int n : steps) check_stages(m, ph, root, n);
+  } else if (mode == "rad") {
+    Physics ph;
+    for (int n : steps) check_radiation(m, ph, root, n);
   } else if (mode == "turb") {
     Physics ph;
     for (int n : steps) {

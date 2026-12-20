@@ -64,10 +64,11 @@ public:
   // Processes run in the order they are added. One added after start() is
   // initialized at once.
   void add(std::unique_ptr<Process> p);
-  // Surface layer (bbc = 3), sub-grid turbulence (sgsmodel = 1), large-scale
-  // forcing (testcase >= 1) and the microphysics: the moisture fix of
-  // ptype = 0, or Morrison (ptype = 5).
+  // The microphysics (the moisture fix of ptype = 0, or Morrison, ptype = 5),
+  // surface layer (bbc = 3), RRTMG (radopt = 2), sub-grid turbulence
+  // (sgsmodel = 1) and large-scale forcing (testcase >= 1).
   void add_default_processes(bool keep_sgs_terms = false);   // keep: four more 3-d arrays, for output
+  const std::vector<std::unique_ptr<Process>>& processes() const { return m_proc; }
   // Throws if the options ask for physics that no process provides; the first
   // step() checks this.
   void require_complete() const;
@@ -88,6 +89,7 @@ public:
   const Tendencies& ten() const { return m_t; }
   Dyncore& dyn() { return *m_dyn; }
   FieldRegistry& fields() { return m_fields; }
+  const FieldRegistry& fields() const { return m_fields; }
 
   int nstep() const { return m_nstep; }
   double mtime() const { return m_mtime; }
