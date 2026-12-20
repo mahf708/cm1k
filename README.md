@@ -70,6 +70,16 @@ EKAT needs MPI at configure time. netCDF output needs PnetCDF
   `gpu` input of a manual run. On any machine with a GPU,
   `scripts/gpu/gpu_check.sh build gpu_out` runs the same check.
 
+### Frontier (AMD GPUs)
+
+```bash
+scripts/frontier/build.sh sp build-hip          # HIP build; dp for double precision
+source scripts/frontier/env.sh                  # modules and MPI settings, before running
+srun -N 1 -n 8 -c 7 --gpus-per-task=1 --gpu-bind=closest build-hip/src/cm1k_run $N --out out
+```
+
+Tests and speed: [docs/reports/09_frontier.md](docs/reports/09_frontier.md).
+
 ### Perlmutter GPU nodes
 
 ```bash

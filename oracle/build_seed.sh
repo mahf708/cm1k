@@ -8,7 +8,7 @@ P=$1; N=$2; SRC=${CM1_SRC:-$HERE/../externals/cm1-ucla}; PIN=78c10fc; B=$W/build
 case $P in sp|dp) ;; *) echo "first argument: sp or dp"; exit 1;; esac
 [ -n "$N" ] || { echo "usage: build_seed.sh <sp|dp> <name>"; exit 1; }
 [ -e "$B" ] && { echo "$B exists"; exit 1; }
-source "$HERE/env_cpu.sh" >/dev/null 2>&1
+source "${CM1_ENV:-$HERE/env_cpu.sh}" >/dev/null 2>&1
 mkdir -p "$B"; git -C "$SRC" archive $PIN cm1r21.0 | tar -x -C "$B" --strip-components=1
 ( cd "$B" && patch -s -p2 < "$HERE/cm1seed.patch" ); grep -q CM1_SEED_MEMBER "$B/src/init3d.F"
 cd "$B/src"; python3 "$HERE/set_makefile.py" $P

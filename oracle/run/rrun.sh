@@ -32,5 +32,5 @@ export CM1_DUMP_DIR=$d/dump CM1_DUMP_STEPS=999999
 [ "${8:--}" != - ] && export CM1_DUMP_STEPS=$8
 [ -n "$9" ] && export CM1_DUMP_STAGES=$9
 ulimit -c 0; s=$SECONDS
-srun --exact -N 1 ${POOL_NODES:+-w $POOL_NODES} -n $4 -c 2 --cpu-bind=cores --mem=${MEM:-100G} $W/build/$3/run/cm1.exe > cm1.log 2>&1
+srun --exact -N 1 ${POOL_NODES:+-w $POOL_NODES} -n $4 -c ${CPT:-2} --cpu-bind=cores --mem=${MEM:-100G} $W/build/$3/run/cm1.exe > cm1.log 2>&1
 rc=$?; e=$(grep -c 'Program terminated normally' cm1.log); echo "$1 rc=$rc normal_ends=$e wall=$((SECONDS-s))s"; [ $rc = 0 ] && [ $e = $4 ]
