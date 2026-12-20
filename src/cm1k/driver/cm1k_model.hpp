@@ -46,13 +46,13 @@ public:
   void write_dump(const std::string& root) const;
   std::string dump_dir(const std::string& root, int nstep, const std::string& stage = "") const;
 
-  // Restart file (io/cm1k_restart.hpp), for production: one file, readable on
-  // any number of ranks, continues with the same bits. Collective. Writing
-  // goes to <path>.tmp first, so a file called <path> is complete. Add all
+  // Restart file (io/cm1k_restart.hpp), for production: one file or several,
+  // readable on any number of ranks, continues with the same bits. Collective.
+  // Writing goes to <path>.tmp first, so a file called <path> is complete. Add all
   // processes before reading. Both throw on any error, and reading throws if
   // the file does not match this run's grid, precision or set of fields.
   // Other options that changed are listed in the result.
-  RestartStats write_restart(const std::string& path, const IoHints& hints = {});
+  RestartStats write_restart(const std::string& path, const RestartOptions& o = {});
   RestartStats load_restart(const std::string& path, const IoHints& hints = {});
   // Checksum of every array that write_restart stores, by name. Collective.
   std::map<std::string, std::uint64_t> restart_checksums();

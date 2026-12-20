@@ -15,8 +15,10 @@
 // the differences from CM1's files.
 
 #include "driver/cm1k_model.hpp"
+#include "io/cm1k_background.hpp"
 #include "io/cm1k_ncfile.hpp"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -42,6 +44,9 @@ struct OutputOptions {
   int files = 1;      // files per snapshot: the domain is split into bands of rows
   int stripes = 0;    // Lustre stripes of a snapshot file; 0: default_stripes()
   IoHints hints;                                // MPI-IO and PnetCDF hints for snapshots
+#ifdef CM1K_HAVE_MPI
+  IoQueue* queue = nullptr;                     // write in the background; must live longer than the Output
+#endif
 };
 
 class Output {
@@ -66,7 +71,11 @@ public:
   int snapshot_number() const;
   // variables that the namelist asks for and the files do not hold
   const std::vector<std::string>& missing() const { return m_missing; }
-  // seconds and bytes of the last snapshot (all ranks)
+  // called for each snapshot when its files are complete, by the thread that
+  // wrote them: name, seconds, and whether that was in the background
+  std::function<void(const std::string&, double, bool)> on_snapshot;
+  // seconds (in the background: until the model could go on) and bytes of the
+  // last snapshot (all ranks)
   double seconds() const { return m_seconds; }
   double bytes() const { return m_bytes; }
 
@@ -75,6 +84,10 @@ public:
 private:
   struct Var;
   void put_config(NcFile& f) const;
+#ifdef CM1K_HAVE_MPI
+  void append_record(const std::string& file, const SeriesList& s, bool first, double now, int nstep, double dt, const Real* zh, const Real* zf) const;
+  MPI_Comm m_band_io = MPI_COMM_NULL;   // of the band, for the jobs in the background
+#endif
   Model& m_m;
   const Namelist m_nl;
   std::string m_dir;

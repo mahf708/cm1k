@@ -92,7 +92,7 @@ struct RrtmgCase {
     return r;
   }
 
-  void run(const rrtmg::Rrtmg& r, const rrtmg::Rrtmg::Loader& done = {}) {
+  void run(const rrtmg::Rrtmg& r, const rrtmg::Rrtmg::Loader& done = {}, const rrtmg::Rrtmg::Seeds& seeds = {}) {
     const auto p8w = get3("p8w"), t8w = get3("t8w"), p3d = get3("p3d"), t3d = get3("t3d"), cldfra = get3("cldfra"),
                qv = get3("qv"), qc = get3("qc"), qi = get3("qi"), qs = get3("qs"), effc = get3("effc"), effi = get3("effi"),
                effs = get3("effs");
@@ -109,7 +109,7 @@ struct RrtmgCase {
         x.tsk(c) = tsk(i, j); x.emiss(c) = emiss(i, j); x.albd(c) = albd(i, j); x.xland(c) = xland(i, j);
         x.coszen(c) = coszen(i, j);
       });
-    }, lw, sw, done);
+    }, lw, sw, done, seeds);
     Kokkos::fence();
   }
 

@@ -1,8 +1,9 @@
 #ifndef CM1K_RESTART_HPP
 #define CM1K_RESTART_HPP
 
-// Restart files: one CDF-5 (netCDF) file per restart, written and read by all
-// ranks together with PnetCDF. See docs/STATE.md, "Restart".
+// Restart files: one CDF-5 (netCDF) file per restart, or several with a band of
+// rows each, written and read by all ranks together with PnetCDF. See
+// docs/STATE.md, "Restart".
 //
 // The file holds the owned points of everything that one step hands to the
 // next, at working precision, so a run continues with the same bits on any
@@ -12,9 +13,11 @@
 // verified on reading. Two restart files are equal if these attributes are:
 // compare the output of `ncmpidump -h`.
 
+#include "io/cm1k_background.hpp"
 #include "io/cm1k_ncfile.hpp"
 #include "share/cm1k_comm.hpp"
 
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
@@ -66,8 +69,21 @@ struct RestartStats {
   double bytes = 0;            // array data, all ranks
   double seconds = 0;          // whole call, including checksums and the close
   double io_seconds = 0;       // copies to the host and PnetCDF (largest over ranks)
+  bool background = false;     // the files are still being written; `seconds` is what the model waited
   std::vector<std::string> changed;   // reading: options that differ from the run that wrote the file
 };
+
+struct RestartOptions {
+  IoHints hints;
+  int files = 1;                                      // more: PATH_part0000.nc ... instead of PATH.nc, at most one per row of ranks
+  std::function<void(const RestartStats&)> done;      // called when the files are complete, by the thread that wrote them
+#ifdef CM1K_HAVE_MPI
+  IoQueue* queue = nullptr;                           // write in the background, if there is memory for it
+#endif
+};
+// File name of one part: restart_00000100.nc becomes restart_00000100_part0000.nc.
+// Model::load_restart takes the name without the part.
+std::string restart_part(const std::string& path, int part);
 
 // true if this build can write and read restart files (CM1K_ENABLE_PNETCDF)
 bool restart_files_available();

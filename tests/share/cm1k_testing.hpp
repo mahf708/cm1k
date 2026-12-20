@@ -6,6 +6,8 @@
 #include "share/cm1k_comm.hpp"
 #include "share/cm1k_namelist.hpp"
 
+#include <algorithm>
+#include <cstdlib>
 #include <string>
 
 namespace cm1k::testing {
@@ -17,6 +19,29 @@ inline Decomp decomp(int nx, int ny) {
   return Decomp::serial(nx, ny);
 #endif
 }
+
+#ifdef CM1K_HAVE_MPI
+// For tests of background output. The tests' main() calls MPI_Init; these
+// variables make MPICH and Open MPI start for several threads all the same.
+struct ThreadedMpi {
+  ThreadedMpi() {
+    setenv("MPIR_CVAR_DEFAULT_THREAD_LEVEL", "MPI_THREAD_MULTIPLE", 1);
+    setenv("OMPI_MPI_THREAD_LEVEL", "3", 1);
+  }
+};
+
+// all ranks in one column of rows
+inline Decomp rows_of(const Decomp& d) {
+  Decomp r = d;
+  r.nodex = 1; r.nodey = d.numprocs; r.myi = 1; r.myj = d.myid + 1;
+  r.ni = d.nx; r.myi1 = 1; r.myi2 = d.nx;
+  const int q = d.ny/d.numprocs, more = d.ny % d.numprocs;
+  r.nj = q + (d.myid < more);
+  r.myj1 = d.myid*q + std::min(d.myid, more) + 1;
+  r.myj2 = r.myj1 + r.nj - 1;
+  return r;
+}
+#endif
 
 // Dynamics only (no sub-grid scheme, surface or microphysics), 100 m x 100 m x
 // 40 m, 3 s, WENO on the last RK stage, no forcing.

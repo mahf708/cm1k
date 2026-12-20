@@ -128,7 +128,14 @@ Output::Output(Model& m, const Namelist& nl, const std::string& dir, const Outpu
   choose_variables();
 }
 
-Output::~Output() { if (std::uncaught_exceptions() == 0) m_band.free(); }   // freeing is collective
+Output::~Output() {
+  if (std::uncaught_exceptions() > 0) return;      // freeing is collective
+#ifdef CM1K_HAVE_MPI
+  if (m_o.queue) m_o.queue->wait();                // its jobs use this object
+  if (m_band_io != MPI_COMM_NULL) MPI_Comm_free(&m_band_io);
+#endif
+  m_band.free();
+}
 
 bool Output::at_output_time() const {
   if (!(m_tapfrq > 0)) return m_m.mtime() == 0;
@@ -393,99 +400,134 @@ std::string Output::write_snapshot(bool scheduled) {
   const double largest = 4.0 * (nx + 1.0) * nyf * (nz + 1.0);
   // the files get their names when all are complete
   const std::string path = m_dir + "/" + file, tmp = path + ".new";
-  // about 25 3-d variables; the rule needs the size only roughly
-  const int stripes = m_o.stripes > 0 ? m_o.stripes : default_stripes(25*largest, m_band.comm);
-  NcFile f = NcFile::create(m_band.comm, tmp, largest < 4294967292.0 ? NcFile::Format::Classic : NcFile::Format::Large, stripes, m_o.hints);
-  const int time = f.def_dim("time", NcFile::unlimited), one = f.def_dim("one", 1);
-  const int xh = f.def_dim("xh", nx), yh = f.def_dim("yh", ny), zh = f.def_dim("zh", nz);
-  const int xf = f.def_dim("xf", nx + 1), yf = f.def_dim("yf", nyf), zf = f.def_dim("zf", nz + 1);
-  auto coord = [&](const char* n, int dim, const char* long_name, const char* units, const char* axis, NcType t = NcType::Float) {
-    const int v = f.def_var(n, t, {dim});
-    f.att(v, "long_name", long_name);
-    f.att(v, "units", units);
-    if (*axis) f.att(v, "axis", axis);
-    return v;
-  };
-  const int v_fcor = coord("f_cor", one, "Coriolis parameter", "1/s", ""), v_ztop = coord("ztop", one, "height at top of model", "km", "");
-  const int v_time = coord("time", time, "time since beginning of simulation", "seconds", "T", NcType::Double);
-  const int v_xh = coord("xh", xh, "west-east location of scalar grid points", "km", "X"), v_xf = coord("xf", xf, "west-east location of staggered u grid points", "km", "X");
-  const int v_yh = coord("yh", yh, "south-north location of scalar grid points", "km", "Y"), v_yf = coord("yf", yf, "south-north location of staggered v grid points", "km", "Y");
-  const int v_zh = coord("zh", zh, "nominal height of scalar grid points", "km", "Z"), v_zf = coord("zf", zf, "nominal height of staggered w grid points", "km", "Z");
-  const std::map<Var::Dims, std::vector<int>> dims{{Var::D2, {time, yh, xh}}, {Var::S, {time, zh, yh, xh}}, {Var::U, {time, zh, yh, xf}},
-                                                   {Var::V, {time, zh, yf, xh}}, {Var::W, {time, zf, yh, xh}}};
-  std::vector<int> id;
   double bytes = 0;
-  for (const auto& v : m_vars) {
-    const int n = f.def_var(v.name, NcType::Float, dims.at(v.dims));
-    f.att(n, "long_name", v.long_name);
-    f.att(n, "units", v.units);
-    if (!v.former_name.empty()) f.att(n, "former_name", v.former_name);
-    if (!v.comment.empty()) f.att(n, "comment", v.comment);
-    id.push_back(n);
-    bytes += 4.0 * nx * c.ny * (v.dims == Var::D2 ? 1 : nz);
-  }
-  put_config(f);
-  f.att(NcFile::global, "nstep", m_m.nstep());
-  if (m_o.files > 1) {
-    f.att(NcFile::global, "part", m_band.index);
-    f.att(NcFile::global, "parts", m_o.files);
-    f.att(NcFile::global, "first_row", m_band.j0 + 1);
-  }
-  f.enddef();
-
-  // coordinates (param.F, xfdp): the first rank of the file writes them
-  int rank = 0;
-  MPI_Comm_rank(m_band.comm, &rank);
-  const bool root = rank == 0;
-  const bool centred = m_nl.geti("iorigin", 2) == 2;
-  auto face = [&](int i, Real h, int n) { return double(h) * i - (centred ? 0.5 * double(h) * n : 0.0); };   // i = 0..n
-  auto line = [&](int var, const std::vector<double>& x) { f.put(var, {0}, {root ? std::int64_t(x.size()) : 0}, x.data()); };
-  std::vector<double> x;
-  auto horizontal = [&](int vh, int vf, Real h, int n, int first, int nh, int nf) {
-    x.clear();
-    for (int i = 0; i < nh; ++i) x.push_back(0.0005 * (face(first + i, h, n) + face(first + i + 1, h, n)));
-    line(vh, x);
-    x.clear();
-    for (int i = 0; i < nf; ++i) x.push_back(0.001 * face(first + i, h, n));
-    line(vf, x);
-  };
-  horizontal(v_xh, v_xf, c.dx, nx, 0, nx, nx + 1);
-  horizontal(v_yh, v_yf, c.dy, c.ny, m_band.j0, ny, nyf);
+  for (const auto& v : m_vars) bytes += 4.0 * nx * c.ny * (v.dims == Var::D2 ? 1 : nz);
   const auto hzh = m_m.grid().zh.to_host(), hzf = m_m.grid().zf.to_host();
-  x.clear();
-  for (int k = 1; k <= nz; ++k) x.push_back(0.001 * hzh(k));
-  line(v_zh, x);
-  x.clear();
-  for (int k = 1; k <= nz + 1; ++k) x.push_back(0.001 * hzf(k));
-  line(v_zf, x);
-  line(v_fcor, {double(c.fcor)});
-  line(v_ztop, {0.001 * hzf(nz + 1)});
-  line(v_time, {m_m.mtime()});
+  const int nstep = m_m.nstep();
+  const double mtime = m_m.mtime();
+  // everything but the fields; `fields` writes those. Uses no Kokkos: it may run in the background.
+  const auto write = [=, this](MPI_Comm all, MPI_Comm band, const std::function<void(NcFile&, const std::vector<int>&)>& fields) {
+    // about 25 3-d variables; the rule needs the size only roughly
+    const int stripes = m_o.stripes > 0 ? m_o.stripes : default_stripes(25*largest, band);
+    NcFile f = NcFile::create(band, tmp, largest < 4294967292.0 ? NcFile::Format::Classic : NcFile::Format::Large, stripes, m_o.hints);
+    const int time = f.def_dim("time", NcFile::unlimited), one = f.def_dim("one", 1);
+    const int xh = f.def_dim("xh", nx), yh = f.def_dim("yh", ny), zh = f.def_dim("zh", nz);
+    const int xf = f.def_dim("xf", nx + 1), yf = f.def_dim("yf", nyf), zf = f.def_dim("zf", nz + 1);
+    auto coord = [&](const char* n, int dim, const char* long_name, const char* units, const char* axis, NcType t = NcType::Float) {
+      const int v = f.def_var(n, t, {dim});
+      f.att(v, "long_name", long_name);
+      f.att(v, "units", units);
+      if (*axis) f.att(v, "axis", axis);
+      return v;
+    };
+    const int v_fcor = coord("f_cor", one, "Coriolis parameter", "1/s", ""), v_ztop = coord("ztop", one, "height at top of model", "km", "");
+    const int v_time = coord("time", time, "time since beginning of simulation", "seconds", "T", NcType::Double);
+    const int v_xh = coord("xh", xh, "west-east location of scalar grid points", "km", "X"), v_xf = coord("xf", xf, "west-east location of staggered u grid points", "km", "X");
+    const int v_yh = coord("yh", yh, "south-north location of scalar grid points", "km", "Y"), v_yf = coord("yf", yf, "south-north location of staggered v grid points", "km", "Y");
+    const int v_zh = coord("zh", zh, "nominal height of scalar grid points", "km", "Z"), v_zf = coord("zf", zf, "nominal height of staggered w grid points", "km", "Z");
+    const std::map<Var::Dims, std::vector<int>> dims{{Var::D2, {time, yh, xh}}, {Var::S, {time, zh, yh, xh}}, {Var::U, {time, zh, yh, xf}},
+                                                     {Var::V, {time, zh, yf, xh}}, {Var::W, {time, zf, yh, xh}}};
+    std::vector<int> id;
+    for (const auto& v : m_vars) {
+      const int n = f.def_var(v.name, NcType::Float, dims.at(v.dims));
+      f.att(n, "long_name", v.long_name);
+      f.att(n, "units", v.units);
+      if (!v.former_name.empty()) f.att(n, "former_name", v.former_name);
+      if (!v.comment.empty()) f.att(n, "comment", v.comment);
+      id.push_back(n);
+    }
+    put_config(f);
+    f.att(NcFile::global, "nstep", nstep);
+    if (m_o.files > 1) {
+      f.att(NcFile::global, "part", m_band.index);
+      f.att(NcFile::global, "parts", m_o.files);
+      f.att(NcFile::global, "first_row", m_band.j0 + 1);
+    }
+    f.enddef();
 
-  for (size_t n = 0; n < m_vars.size(); ++n) m_vars[n].write(f, id[n]);
-  f.close();
-  if (d.numprocs > 1) MPI_Barrier(d.comm);
-  if (root) std::filesystem::rename(tmp, path);
-  if (d.numprocs > 1) MPI_Barrier(d.comm);
-  m_seconds = timer.seconds();
+    // coordinates (param.F, xfdp): the first rank of the file writes them
+    int rank = 0;
+    MPI_Comm_rank(band, &rank);
+    const bool root = rank == 0;
+    const bool centred = m_nl.geti("iorigin", 2) == 2;
+    auto face = [&](int i, Real h, int n) { return double(h) * i - (centred ? 0.5 * double(h) * n : 0.0); };   // i = 0..n
+    auto line = [&](int var, const std::vector<double>& x) { f.put(var, {0}, {root ? std::int64_t(x.size()) : 0}, x.data()); };
+    std::vector<double> x;
+    auto horizontal = [&](int vh, int vf, Real h, int n, int first, int nh, int nf) {
+      x.clear();
+      for (int i = 0; i < nh; ++i) x.push_back(0.0005 * (face(first + i, h, n) + face(first + i + 1, h, n)));
+      line(vh, x);
+      x.clear();
+      for (int i = 0; i < nf; ++i) x.push_back(0.001 * face(first + i, h, n));
+      line(vf, x);
+    };
+    horizontal(v_xh, v_xf, c.dx, nx, 0, nx, nx + 1);
+    horizontal(v_yh, v_yf, c.dy, c.ny, m_band.j0, ny, nyf);
+    x.clear();
+    for (int k = 1; k <= nz; ++k) x.push_back(0.001 * hzh(k));
+    line(v_zh, x);
+    x.clear();
+    for (int k = 1; k <= nz + 1; ++k) x.push_back(0.001 * hzf(k));
+    line(v_zf, x);
+    line(v_fcor, {double(c.fcor)});
+    line(v_ztop, {0.001 * hzf(nz + 1)});
+    line(v_time, {mtime});
+
+    fields(f, id);
+    f.close();
+    MPI_Barrier(all);
+    if (root) std::filesystem::rename(tmp, path);
+    MPI_Barrier(all);
+  };
+
   m_bytes = bytes;
+  if (m_o.queue && m_o.queue->room(bytes)) {
+    if (m_band_io == MPI_COMM_NULL) {        // made here, by all ranks, for the jobs only
+      m_o.queue->wait();
+      MPI_Comm_dup(m_band.comm, &m_band_io);
+    }
+    auto pieces = std::make_shared<std::vector<FieldWriter::Piece>>();
+    m_w.collect(pieces.get());
+    NcFile none = NcFile::none();
+    for (size_t n = 0; n < m_vars.size(); ++n) m_vars[n].write(none, int(n));
+    m_w.collect(nullptr);
+    m_o.queue->submit([=, this, all = m_o.queue->comm(), band = m_band_io, done = on_snapshot] {
+      const double t0 = MPI_Wtime();
+      write(all, band, [&](NcFile& f, const std::vector<int>& id) { FieldWriter::write(f, *pieces, id); });
+      if (done) done(file, MPI_Wtime() - t0, true);
+    });
+    m_seconds = timer.seconds();
+    return file;
+  }
+  if (m_o.queue) m_o.queue->wait();
+  write(d.numprocs > 1 ? d.comm : MPI_COMM_SELF, m_band.comm, [&](NcFile& f, const std::vector<int>& id) {
+    for (size_t n = 0; n < m_vars.size(); ++n) m_vars[n].write(f, id[n]);
+  });
+  m_seconds = timer.seconds();
+  if (on_snapshot) on_snapshot(file, m_seconds, false);
   return file;
 }
 
 // Statistics and profiles are small: the first rank writes them alone. A file
 // of an earlier run in the same directory (a restart) is copied up to the time
-// of the restart and continued.
+// of the restart and continued. PnetCDF is not safe for two threads, so with a
+// queue this goes through it as well.
 void Output::append(const std::string& file, const SeriesList& s) {
   const Decomp& d = m_m.decomp();
   bool first = true;
   for (const auto& n : m_started) first = first && n != file;
   if (first) m_started.push_back(file);
   if (d.myid != 0) return;
+  const auto hzh = m_m.grid().zh.to_host(), hzf = m_m.grid().zf.to_host();
+  const auto job = [=, this, now = m_m.mtime(), nstep = m_m.nstep(), dt = double(m_m.dt())] { append_record(file, s, first, now, nstep, dt, &hzh(1), &hzf(1)); };
+  if (m_o.queue) m_o.queue->submit(job);
+  else job();
+}
 
+void Output::append_record(const std::string& file, const SeriesList& s, bool first, double now, int nstep, double dt, const Real* zh_m, const Real* zf_m) const {
   const std::string path = m_dir + "/" + file;
   const int nk = m_m.config().nz;
   const bool profiles = std::any_of(s.begin(), s.end(), [](const Series& v) { return v.kind != Series::Scalar; });
-  const double now = m_m.mtime();
   auto count = [&](const Series& v) { return v.kind == Series::Scalar ? 1 : v.kind == Series::AtS ? nk : nk + 1; };
   for (const auto& v : s)
     if (int(v.v.size()) != count(v)) throw std::runtime_error("cm1k: output variable " + v.name + " has the wrong length");
@@ -539,17 +581,16 @@ void Output::append(const std::string& file, const SeriesList& s) {
     f.put(f.var("xh"), {0}, {1}, &zero);
     f.put(f.var("yh"), {0}, {1}, &zero);
     if (profiles) {
-      const auto hzh = m_m.grid().zh.to_host(), hzf = m_m.grid().zf.to_host();
-      f.put(f.var("zh"), {0}, {nk}, &hzh(1));
-      f.put(f.var("zf"), {0}, {nk + 1}, &hzf(1));
+      f.put(f.var("zh"), {0}, {nk}, zh_m);
+      f.put(f.var("zf"), {0}, {nk + 1}, zf_m);
     } else f.put(f.var("zh"), {0}, {1}, &zero);
 
     int record = 0;
-    if (m_m.nstep() > 0 && std::filesystem::exists(path)) {
+    if (nstep > 0 && std::filesystem::exists(path)) {
       NcFile old = NcFile::open(MPI_COMM_SELF, path);
       std::vector<double> t(size_t(old.dim_len("time")));
       old.get(old.var("time"), {0}, {std::int64_t(t.size())}, t.data());
-      const double tol = 0.1 * m_m.dt();
+      const double tol = 0.1 * dt;
       while (record < int(t.size()) && t[size_t(record)] <= m_start + tol && t[size_t(record)] < now - tol) ++record;
       f.put(f.var("time"), {0}, {record}, t.data());
       for (const auto& v : s) {
