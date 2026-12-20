@@ -5,9 +5,11 @@
 #include <algorithm>
 #include <cerrno>
 #include <cinttypes>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 
 namespace cm1k {
@@ -23,7 +25,7 @@ namespace {
 RestartStats Model::write_restart(const std::string&, const IoHints&) { unavailable(); }
 RestartStats Model::load_restart(const std::string&, const IoHints&) { unavailable(); }
 std::map<std::string, std::uint64_t> Model::restart_checksums() { unavailable(); }
-void Model::restore_process(Process&) {}
+void Model::restore_process(Process&, const std::vector<std::string>&) {}
 
 #else
 
@@ -61,26 +63,35 @@ Item item3(const std::string& name, const FArray3& a, Stagger s, unsigned halo, 
 // which repeats the first (periodic). Reading, every rank takes its ni+1.
 struct Part {
   int ni, nj, nk;
-  int size() const { return ni*nj*nk; }
   Part(const Decomp& d, const Item& x, bool reading)
     : ni(d.ni + (x.stag == Stagger::U && (reading || d.myi2 == d.nx))),
       nj(d.nj + (x.stag == Stagger::V && (reading || d.myj2 == d.ny))), nk(x.nk) {}
+  std::size_t level() const { return std::size_t(ni)*std::size_t(nj); }
+  std::size_t size() const { return level()*std::size_t(nk); }
 };
 
 using Buffer = Kokkos::View<Real*, Device>;
 using HostBuffer = Buffer::host_mirror_type;
 
-void pack(const FArray3& a, const Part& p, const Buffer& buf) {
+// host data (i fastest) to a(1:ni, 1:nj, 1:nk), a few levels at a time so that
+// it needs little GPU memory
+void unpack(const FArray3& a, const Part& p, const HostBuffer& host, Buffer& buf) {
+  const int per = int(std::min(std::size_t(p.nk), std::max(std::size_t(1), FieldWriter::buffer_points/p.level())));
+  if (buf.extent(0) < p.level()*per) {
+    buf = Buffer();                            // free the old one first
+    buf = Buffer(Kokkos::view_alloc("restart_buffer", Kokkos::WithoutInitializing), p.level()*per);
+  }
   const int ni = p.ni, nj = p.nj;
-  Kokkos::parallel_for("restart_pack", box3(1, p.ni, 1, p.nj, 1, p.nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    buf((i - 1) + ni*((j - 1) + nj*(k - 1))) = a(i, j, k);
-  });
-}
-void unpack(const FArray3& a, const Part& p, const Buffer& buf) {
-  const int ni = p.ni, nj = p.nj;
-  Kokkos::parallel_for("restart_unpack", box3(1, p.ni, 1, p.nj, 1, p.nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    a(i, j, k) = buf((i - 1) + ni*((j - 1) + nj*(k - 1)));
-  });
+  const auto b = buf;
+  for (int ka = 1; ka <= p.nk; ka += per) {
+    const int kb = std::min(p.nk, ka + per - 1);
+    const std::size_t first = p.level()*(ka - 1), n = p.level()*(kb - ka + 1);
+    Kokkos::deep_copy(Kokkos::subview(b, Kokkos::make_pair(std::size_t(0), n)), Kokkos::subview(host, Kokkos::make_pair(first, first + n)));
+    Kokkos::parallel_for("restart_unpack", box3(1, ni, 1, nj, ka, kb), KOKKOS_LAMBDA(int i, int j, int k) {
+      a(i, j, k) = b((i - 1) + ni*((j - 1) + nj*(k - ka)));
+    });
+    Kokkos::fence();
+  }
 }
 
 // This rank's part of the checksum: each point that is written, once.
@@ -107,15 +118,47 @@ std::vector<std::uint64_t> checksums(const Decomp& d, const std::vector<Item>& i
   return s;
 }
 
-// Lustre stripes of a new file of this size; measured on Perlmutter (docs/reports/05).
-int default_stripes(double) { return 0; }
+// Lustre stripes of a new file of this size, 16 MiB each; measured on
+// Perlmutter (docs/reports/05_restart.md). Large files need many.
+int default_stripes(double bytes) { return int(std::clamp(std::ceil(bytes/1.0e9), 1.0, 64.0)); }
 
-// Checksum of a column, the same on all ranks.
+// FNV-1a, for what is the same on all ranks
+struct Hash {
+  std::uint64_t h = 0xCBF29CE484222325ull;
+  void add(std::uint64_t x) { h = (h ^ x)*0x100000001B3ull; }
+  void add(double x) { add(Kokkos::bit_cast<std::uint64_t>(x)); }
+  void add(const std::string& s) { for (const char c : s) add(std::uint64_t(static_cast<unsigned char>(c))); add(std::uint64_t(256)); }
+};
 std::uint64_t column_checksum(const FArray<1, HostSpace>& c) {
-  std::uint64_t h = 0xCBF29CE484222325ull;     // FNV-1a over the values
-  for (int k = c.lb(0); k <= c.ub(0); ++k) h = (h ^ Kokkos::bit_cast<std::uint64_t>(double(c(k))))*0x100000001B3ull;
-  return h;
+  Hash h;
+  for (int k = c.lb(0); k <= c.ub(0); ++k) h.add(double(c(k)));
+  return h.h;
 }
+
+using Numbers = std::vector<std::pair<std::string, double>>;
+std::uint64_t checksum_of(const Numbers& numbers) {
+  Hash h;
+  for (const auto& [name, v] : numbers) { h.add(name); h.add(v); }
+  return h.h;
+}
+
+// The options that change the solution. The first kRequired must be the same
+// after a restart; a change of the others is reported (RestartStats::changed).
+constexpr std::size_t kRequired = 6;
+Numbers options(const Config& c) {
+  const auto& t = c.sgs;
+  const auto& f = c.surface;
+  return {{"dx", c.dx}, {"dy", c.dy}, {"dz", c.dz}, {"ptype", c.ptype}, {"testcase", c.testcase}, {"cm1setup", c.cm1setup},
+          {"dtl", c.dtl}, {"sgsmodel", c.sgsmodel}, {"radopt", c.radopt}, {"apmasscon", c.apmasscon}, {"irdamp", c.irdamp},
+          {"icor", c.icor}, {"lspgrad", c.lspgrad}, {"bbc", c.bbc}, {"tbc", c.tbc}, {"advwenos", c.advwenos},
+          {"advwenov", c.advwenov}, {"fcor", c.fcor}, {"kdiv", c.kdiv}, {"alph", c.alph}, {"rdalpha", c.rdalpha}, {"zd", c.zd},
+          {"umove", c.umove}, {"vmove", c.vmove}, {"ihail", c.ihail}, {"irain", c.irain}, {"ndcnst", c.ndcnst},
+          {"tconfig", t.tconfig}, {"ramp_sgs", t.ramp_sgs}, {"ramp_time", t.ramp_time}, {"sfcmodel", f.sfcmodel},
+          {"isfcflx", f.isfcflx}, {"cecd", f.cecd}, {"set_flx", f.set_flx}, {"set_znt", f.set_znt}, {"set_ust", f.set_ust},
+          {"cnstcd", f.cnstcd}, {"cnstce", f.cnstce}, {"cnst_shflx", f.cnst_shflx}, {"cnst_lhflx", f.cnst_lhflx},
+          {"cnst_znt", f.cnst_znt}, {"cnst_ust", f.cnst_ust}, {"tsk0", f.tsk0}};
+}
+
 void put_checksum(NcFile& f, int var, std::uint64_t sum) {
   char s[17];
   std::snprintf(s, sizeof s, "%016" PRIx64, sum);
@@ -138,6 +181,18 @@ std::vector<std::int64_t> extents(const Item& x, std::int64_t k, std::int64_t j,
   return x.flat ? std::vector<std::int64_t>{j, i} : std::vector<std::int64_t>{k, j, i};
 }
 
+// Collective: reads a column and verifies it.
+void read_column(const NcFile& f, const std::string& name, const FArray1& a) {
+  const int id = f.var(name);
+  if (f.type(id) != nctype_of<Real>()) throw std::runtime_error("cm1k restart: column " + name + " has another precision than this build");
+  if (f.shape(id) != std::vector<std::int64_t>{a.extent(0)})
+    throw std::runtime_error("cm1k restart: column " + name + " has another number of levels than in this run");
+  auto col = a.to_host();
+  f.get(id, {0}, {a.extent(0)}, col.data());
+  if (column_checksum(col) != get_checksum(f, id)) damaged(name);
+  a.deep_copy_from(col);
+}
+
 // Collective: reads one array into owned points and verifies it.
 void read_item(const NcFile& f, const Decomp& d, Item& x, Buffer& buf, HostBuffer& host, RestartStats& st) {
   x.varid = f.var(x.name);
@@ -147,17 +202,15 @@ void read_item(const NcFile& f, const Decomp& d, Item& x, Buffer& buf, HostBuffe
   if (f.shape(x.varid) != shape) throw std::runtime_error("cm1k restart: field " + x.name + " has another shape than in this run");
 
   const Part p(d, x, true);
-  if (int(buf.extent(0)) < p.size()) {
-    buf = Buffer(); host = HostBuffer();       // free the old ones first
-    buf = Buffer(Kokkos::view_alloc("restart_buffer", Kokkos::WithoutInitializing), p.size());
-    host = Kokkos::create_mirror_view(buf);
+  if (host.extent(0) < p.size()) {
+    host = HostBuffer();                       // free the old one first
+    host = HostBuffer(Kokkos::view_alloc("restart_host", Kokkos::WithoutInitializing), p.size());
   }
   {
     Stopwatch t(st.io_seconds);
     f.get(x.varid, extents(x, 0, d.myj1 - 1, d.myi1 - 1), extents(x, p.nk, p.nj, p.ni), host.data());
   }
-  Kokkos::deep_copy(buf, host);
-  unpack(x.a, p, buf);
+  unpack(x.a, p, host, buf);
   x.sum = get_checksum(f, x.varid);
   if (checksums(d, {x})[0] != x.sum) damaged(x.name);
   double n = sizeof(Real);
@@ -174,29 +227,95 @@ void fill_halos(const Decomp& d, const std::vector<Item>& items) {
   e.exchange();
 }
 
-// The prognostic fields and what else the dynamics carries from step to step.
-// Dyncore::initialize fills their halos.
-std::vector<Item> core_items(const Config& c, const FieldRegistry& f) {
+// What goes into the file, or one component's part of it.
+struct Contents {
+  std::vector<std::pair<std::string, FArray1>> columns;
+  std::vector<Item> items;
+  Numbers scalars;
+};
+
+// An array must hold the points that the file and the halo exchange touch.
+void check_bounds(const Decomp& d, const Item& x) {
+  const int h = x.halo ? 1 : 0, u = x.stag == Stagger::U, v = x.stag == Stagger::V;
+  const auto& a = x.a;
+  if (!a.is_allocated() || a.lb(0) > 1 - h || a.ub(0) < d.ni + u + h || a.lb(1) > 1 - h || a.ub(1) < d.nj + v + h || a.lb(2) > 1 || a.ub(2) < x.nk)
+    throw std::runtime_error("cm1k restart: field '" + x.name + "' is smaller than its staggering and halo need");
+}
+
+// Ranks that disagree on what to store would hang or mix up fields. Collective.
+void check_agreement(const Decomp& d, const Contents& c) {
+  Hash h;
+  for (const auto& [name, a] : c.columns) { h.add(name); h.add(std::uint64_t(a.extent(0))); }
+  for (const auto& x : c.items) { h.add(x.name); h.add(std::uint64_t(x.nk)); h.add(std::uint64_t(x.stag)); h.add(std::uint64_t(x.halo)); h.add(std::uint64_t(x.flat)); }
+  for (const auto& [name, v] : c.scalars) { h.add(name); h.add(v); }
+  std::uint64_t r[2] = {h.h, ~h.h};
+  MPI_Allreduce(MPI_IN_PLACE, r, 2, MPI_UINT64_T, MPI_MIN, comm_of(d));
+  if (r[0] != ~r[1]) throw std::runtime_error("cm1k restart: the ranks do not declare the same fields and scalars (Process::restart_fields)");
+}
+
+// The columns, the prognostic fields and what else the dynamics carries from
+// step to step. Dyncore::initialize fills the halos.
+Contents core_contents(const Config& c, const Decomp& d, const FieldRegistry& f, const std::set<std::string>& core) {
+  Contents out;
+  for (const auto& [name, a] : f.f1) if (core.count(name)) out.columns.emplace_back(name, a);
   std::vector<std::string> names{"ua", "va", "wa", "ppi", "tha", "rho", "prs", "ppx"};
   for (const auto& q : c.qname) names.push_back("qa_" + q);
   if (c.use_tke()) names.push_back("tkea");
   if (c.ptype >= 1) for (const char* n : {"qpten", "qtten", "qvten", "qcten"}) names.push_back(n);
-  std::vector<Item> items;
-  for (const auto& n : names) { const auto& e = f.f3.at(n); items.push_back(item3(n, e.a, e.stag, 0, c.nz)); }
-  return items;
-}
-
-std::vector<Item> process_items(const std::string& process, const RestartFields& r, const FieldRegistry& f, int nz) {
-  std::vector<Item> items;
-  for (const auto& x : r.carried()) {
-    if (const auto i = f.f2.find(x.name); i != f.f2.end()) items.push_back(item2(x.name, i->second, x.halo));
-    else if (const auto k = f.f3.find(x.name); k != f.f3.end()) items.push_back(item3(x.name, k->second.a, k->second.stag, x.halo, nz));
-    else throw std::runtime_error("cm1k restart: process '" + process + "' carries '" + x.name + "', which is not a registered field");
+  for (const auto& n : names) {
+    const auto& e = f.f3.at(n);
+    out.items.push_back(item3(n, e.a, e.stag, 0, c.nz));
+    check_bounds(d, out.items.back());
   }
-  return items;
+  return out;
 }
 
-std::string scalar_name(const Process& p, const std::string& name) { return p.name() + "." + name; }
+// What process p adds. Throws if it left out a field that it registered.
+Contents process_contents(Process& p, const std::vector<std::string>& owned, const Decomp& d, const FieldRegistry& f, int nz, RestartFields& r) {
+  p.restart_fields(r);
+  std::set<std::string> named(r.derived().begin(), r.derived().end());
+  for (const auto& x : r.carried())
+    if (!named.insert(x.name).second) throw std::runtime_error("cm1k restart: process '" + p.name() + "' declares '" + x.name + "' twice");
+  for (const auto& n : owned)
+    if (!named.count(n))
+      throw std::runtime_error("cm1k restart: process '" + p.name() + "' does not say whether its field '" + n +
+                               "' is carried or derived (Process::restart_fields)");
+  Contents out;
+  for (const auto& x : r.carried()) {
+    if (const auto c = f.f1.find(x.name); c != f.f1.end()) { out.columns.emplace_back(x.name, c->second); continue; }
+    if (const auto i = f.f2.find(x.name); i != f.f2.end()) out.items.push_back(item2(x.name, i->second, x.halo));
+    else if (const auto k = f.f3.find(x.name); k != f.f3.end()) out.items.push_back(item3(x.name, k->second.a, k->second.stag, x.halo, nz));
+    else throw std::runtime_error("cm1k restart: process '" + p.name() + "' carries '" + x.name + "', which is not a registered field");
+    check_bounds(d, out.items.back());
+  }
+  for (const auto& [name, v] : r.scalars()) out.scalars.emplace_back(p.name() + "." + name, *v);
+  return out;
+}
+
+// Everything that a restart file of this model holds. Collective.
+Contents all_contents(const Config& c, const Decomp& d, const FieldRegistry& f, const std::set<std::string>& core,
+                      const std::vector<std::unique_ptr<Process>>& proc, const std::vector<std::vector<std::string>>& owned) {
+  Contents out = core_contents(c, d, f, core);
+  std::set<std::string> known = core, scalars;
+  for (std::size_t n = 0; n < proc.size(); ++n) {
+    RestartFields r;
+    auto x = process_contents(*proc[n], owned[n], d, f, c.nz, r);
+    known.insert(owned[n].begin(), owned[n].end());
+    out.columns.insert(out.columns.end(), x.columns.begin(), x.columns.end());
+    out.items.insert(out.items.end(), x.items.begin(), x.items.end());
+    out.scalars.insert(out.scalars.end(), x.scalars.begin(), x.scalars.end());
+  }
+  for (const auto& [name, v] : out.scalars)
+    if (!scalars.insert(name).second) throw std::runtime_error("cm1k restart: two scalars are called '" + name + "'");
+  auto check = [&](const auto& fields) {
+    for (const auto& [name, a] : fields)
+      if (!known.count(name))
+        throw std::runtime_error("cm1k restart: field '" + name + "' was not registered by a process in initialize(), so it is unknown whether it must be saved");
+  };
+  check(f.f1); check(f.f2); check(f.f3);
+  check_agreement(d, out);
+  return out;
+}
 
 } // namespace
 
@@ -206,25 +325,20 @@ struct RestartReader {
   Buffer buf;
   HostBuffer host;
   std::set<std::string> used;
+  std::map<std::string, double> numbers = {};
+  double number(const std::string& name) const {
+    const auto n = numbers.find(name);
+    if (n == numbers.end()) throw std::runtime_error("cm1k restart: the file has no " + name);
+    return n->second;
+  }
+  void read(const Decomp& d, Contents& c) {
+    for (const auto& [name, a] : c.columns) { read_column(file, name, a); used.insert(name); }
+    for (auto& x : c.items) { read_item(file, d, x, buf, host, st); used.insert(x.name); }
+  }
 };
 
-// What process n adds to the file. Throws if it left out one of its fields.
-static RestartFields declared(Process& p, const std::vector<std::string>& owned) {
-  RestartFields r;
-  p.restart_fields(r);
-  std::set<std::string> named(r.derived().begin(), r.derived().end());
-  for (const auto& x : r.carried()) named.insert(x.name);
-  for (const auto& n : owned)
-    if (!named.count(n))
-      throw std::runtime_error("cm1k restart: process '" + p.name() + "' does not say whether its field '" + n +
-                               "' is carried or derived (Process::restart_fields)");
-  return r;
-}
-
 std::map<std::string, std::uint64_t> Model::restart_checksums() {
-  auto items = core_items(m_c, m_fields);
-  for (std::size_t n = 0; n < m_proc.size(); ++n)
-    for (auto& x : process_items(m_proc[n]->name(), declared(*m_proc[n], m_owned[n]), m_fields, m_c.nz)) items.push_back(x);
+  const auto items = all_contents(m_c, m_d, m_fields, m_core, m_proc, m_owned).items;
   const auto s = checksums(m_d, items);
   std::map<std::string, std::uint64_t> out;
   for (std::size_t n = 0; n < items.size(); ++n) out[items[n].name] = s[n];
@@ -239,13 +353,7 @@ RestartStats Model::write_restart(const std::string& path, const IoHints& hints)
   const double t0 = MPI_Wtime();
   RestartStats st;
 
-  auto items = core_items(m_c, m_fields);
-  std::vector<std::pair<std::string, double>> scalars;
-  for (std::size_t n = 0; n < m_proc.size(); ++n) {
-    const auto r = declared(*m_proc[n], m_owned[n]);
-    for (auto& x : process_items(m_proc[n]->name(), r, m_fields, m_c.nz)) items.push_back(x);
-    for (const auto& [name, v] : r.scalars()) scalars.emplace_back(scalar_name(*m_proc[n], name), *v);
-  }
+  auto [columns, items, scalars] = all_contents(m_c, m_d, m_fields, m_core, m_proc, m_owned);
   {
     const auto s = checksums(m_d, items);      // attributes come before the data
     for (std::size_t n = 0; n < items.size(); ++n) items[n].sum = s[n];
@@ -259,22 +367,23 @@ RestartStats Model::write_restart(const std::string& path, const IoHints& hints)
   const int g = NcFile::global;
   f.att(g, "title", "cm1k restart file");
   f.att(g, "format_version", kFormatVersion);
-  f.att(g, "nstep", m_nstep);
-  f.att(g, "mtime", m_mtime);
-  f.att(g, "mass1", m_dyn->mass1());
-  f.att(g, "dtl", double(m_dt));
-  f.att(g, "dx", double(m_c.dx)); f.att(g, "dy", double(m_c.dy)); f.att(g, "dz", double(m_c.dz));
-  f.att(g, "ptype", m_c.ptype);
-  f.att(g, "testcase", m_c.testcase);
   f.att(g, "written_by_ranks", m_d.numprocs);
-  for (const auto& [name, v] : scalars) f.att(g, name, v);
+  Numbers numbers{{"nstep", m_nstep}, {"mtime", m_mtime}, {"mass1", m_dyn->mass1()}};
+  for (const auto& x : options(m_c)) numbers.push_back(x);
+  for (const auto& x : scalars) numbers.push_back(x);
+  std::string names;
+  for (const auto& [name, v] : numbers) { f.att(g, name, v); names += (names.empty() ? "" : " ") + name; }
+  f.att(g, "numbers", names);                  // those that the checksum covers
+  put_checksum(f, g, checksum_of(numbers));
 
   const int dx = f.def_dim("ni", m_d.nx), dy = f.def_dim("nj", m_d.ny), dz = f.def_dim("nk", m_c.nz);
   const int dx1 = f.def_dim("nip1", m_d.nx + 1), dy1 = f.def_dim("njp1", m_d.ny + 1), dz1 = f.def_dim("nkp1", m_c.nz + 1);
-  const int dg = f.def_dim("nk_ghost", m_c.nz + 2), dg1 = f.def_dim("nkp1_ghost", m_c.nz + 3);   // k = 0..nk+1 and 0..nk+2
+  std::map<int, int> dim_of_length;            // columns, with their ghost levels
   std::vector<int> column_id;
-  for (const auto& [name, a] : m_fields.f1) {
-    column_id.push_back(f.def_var(name, nctype_of<Real>(), {a.extent(0) == m_c.nz + 2 ? dg : dg1}));
+  for (const auto& [name, a] : columns) {
+    const int n = a.extent(0);
+    if (!dim_of_length.count(n)) dim_of_length[n] = f.def_dim("column" + std::to_string(n), n);
+    column_id.push_back(f.def_var(name, nctype_of<Real>(), {dim_of_length[n]}));
     put_checksum(f, column_id.back(), column_checksum(a.to_host()));
   }
   for (auto& x : items) {
@@ -286,22 +395,17 @@ RestartStats Model::write_restart(const std::string& path, const IoHints& hints)
   f.enddef();
 
   std::size_t n1 = 0;
-  for (const auto& [name, a] : m_fields.f1) {   // columns: rank 0 writes them
+  for (const auto& [name, a] : columns) {        // rank 0 writes them
     const auto col = a.to_host();
     f.put(column_id[n1++], {0}, {m_d.myid == 0 ? a.extent(0) : 0}, col.data());
   }
   st.io_seconds += MPI_Wtime() - t1;
 
-  int largest = 0;
-  for (const auto& x : items) largest = std::max(largest, Part(m_d, x, false).size());
-  const Buffer buf(Kokkos::view_alloc("restart_buffer", Kokkos::WithoutInitializing), largest);
-  const HostBuffer host = Kokkos::create_mirror_view(buf);
+  FieldWriter writer(m_d, NcBand{});
   for (const auto& x : items) {
-    const Part p(m_d, x, false);
-    pack(x.a, p, buf);
-    Kokkos::deep_copy(host, buf);
     Stopwatch t(st.io_seconds);
-    f.put(x.varid, extents(x, 0, m_d.myj1 - 1, m_d.myi1 - 1), extents(x, p.nk, p.nj, p.ni), host.data());
+    if (x.flat) writer.put_level(f, x.varid, -1, x.a, 1);
+    else writer.put(f, x.varid, -1, x.a, x.stag, 1, x.nk);
   }
   {
     Stopwatch t(st.io_seconds);
@@ -321,40 +425,44 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
   const MPI_Comm comm = comm_of(m_d);
   MPI_Barrier(comm);
   const double t0 = MPI_Wtime();
+  m_started = false;                           // until everything has been read and verified
+  m_restart.reset();
   auto r = std::make_shared<RestartReader>(RestartReader{NcFile::open(comm, path, false, hints), {}, {}, {}, {}});
   NcFile& f = r->file;
-  auto number = [&](const char* name) { return f.att_double(NcFile::global, name); };
-  if (int(number("format_version")) != kFormatVersion)
-    throw std::runtime_error("cm1k restart: " + path + " has another format version");
-  const std::pair<const char*, double> same[] = {{"dx", double(m_c.dx)}, {"dy", double(m_c.dy)}, {"dz", double(m_c.dz)},
-                                                 {"ptype", double(m_c.ptype)}, {"testcase", double(m_c.testcase)}};
-  for (const auto& s : same)
-    if (number(s.first) != s.second)
-      throw std::runtime_error("cm1k restart: " + path + " was written with another " + s.first);
-
-  for (const auto& [name, a] : m_fields.f1) {
-    const int id = f.var(name);
-    if (f.type(id) != nctype_of<Real>()) throw std::runtime_error("cm1k restart: " + path + " has another precision than this build");
-    if (f.shape(id) != std::vector<std::int64_t>{a.extent(0)}) throw std::runtime_error("cm1k restart: " + path + " has another number of levels");
-    auto col = a.to_host();
-    f.get(id, {0}, {a.extent(0)}, col.data());
-    if (column_checksum(col) != get_checksum(f, id)) damaged(name);
-    a.deep_copy_from(col);
-    r->used.insert(name);
+  if (!f.has_att(NcFile::global, "format_version") || int(f.att_double(NcFile::global, "format_version")) != kFormatVersion)
+    throw std::runtime_error("cm1k restart: " + path + " is not a restart file of this version");
+  Numbers numbers;
+  {
+    std::istringstream names(f.att_text(NcFile::global, "numbers"));
+    for (std::string n; names >> n;) numbers.emplace_back(n, f.att_double(NcFile::global, n));
   }
-  for (auto& x : core_items(m_c, m_fields)) { read_item(f, m_d, x, r->buf, r->host, r->st); r->used.insert(x.name); }
+  if (checksum_of(numbers) != get_checksum(f, NcFile::global)) damaged("header");
+  r->numbers.insert(numbers.begin(), numbers.end());
+  const auto now = options(m_c);
+  for (std::size_t n = 0; n < now.size(); ++n) {
+    const auto& [name, v] = now[n];
+    const auto old = r->numbers.find(name);
+    if (old != r->numbers.end() && old->second == v) continue;
+    if (n < kRequired) throw std::runtime_error("cm1k restart: " + path + " was written with another " + name);
+    if (old == r->numbers.end()) continue;     // an option that the old version did not have
+    char line[160];
+    std::snprintf(line, sizeof line, "%s from %.9g to %.9g", name.c_str(), old->second, v);
+    r->st.changed.push_back(line);
+  }
 
-  m_restart.reset();
+  auto core = core_contents(m_c, m_d, m_fields, m_core);
+  r->read(m_d, core);
   m_reader = r;                                // start() restores each process after initializing it
-  try { start(int(number("nstep")), number("mtime"), number("mass1")); }
-  catch (...) { m_reader.reset(); throw; }
+  try { start(int(r->number("nstep")), r->number("mtime"), r->number("mass1")); }
+  catch (...) { m_reader.reset(); m_started = false; throw; }
   m_reader.reset();
-  m_from_restart = true;
+  m_started = false;
 
   // A field that nobody reads means that the options differ.
   for (const auto& name : f.var_names())
     if (!r->used.count(name))
       throw std::runtime_error("cm1k restart: " + path + " holds '" + name + "', which no component of this run reads");
+  m_from_restart = m_started = true;
   f.close();
   auto st = r->st;
   Kokkos::fence();
@@ -364,13 +472,13 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
   return st;
 }
 
-void Model::restore_process(Process& p) {
-  RestartFields f;
-  p.restart_fields(f);
-  auto items = process_items(p.name(), f, m_fields, m_c.nz);
-  for (auto& x : items) { read_item(m_reader->file, m_d, x, m_reader->buf, m_reader->host, m_reader->st); m_reader->used.insert(x.name); }
-  for (const auto& [name, v] : f.scalars()) *v = m_reader->file.att_double(NcFile::global, scalar_name(p, name));
-  fill_halos(m_d, items);
+void Model::restore_process(Process& p, const std::vector<std::string>& owned) {
+  RestartFields r;
+  auto c = process_contents(p, owned, m_d, m_fields, m_c.nz, r);
+  check_agreement(m_d, c);
+  m_reader->read(m_d, c);
+  for (const auto& [name, v] : r.scalars()) *v = m_reader->number(p.name() + "." + name);
+  fill_halos(m_d, c.items);
 }
 
 #endif

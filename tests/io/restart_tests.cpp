@@ -9,8 +9,9 @@
 
 #include <catch2/catch.hpp>
 
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
-#include <fstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,7 +41,8 @@ void add_turbulence(Namelist& nl, const char* sfcmodel, const char* tconfig) {
 
 // Has every kind of memory, and feeds it back on the solution, so that a
 // restart which loses any of it changes the checksums: a 2-d sum, a 3-d field
-// on w levels used with its halo, a field that is recomputed, and a counter.
+// on w levels used with its halo, a column, a field that is recomputed, and a
+// counter.
 class Memory : public Process {
 public:
   explicit Memory(bool forget = false) : m_forget(forget) {}
@@ -51,6 +53,8 @@ public:
     sum = FArray2("mem_sum", {b.ib, b.jb}, {b.ie, b.je});
     w3 = FArray3("mem_w", {b.ib, b.jb, b.kb}, {b.ie, b.je, b.ke + 1});
     twice = FArray2("mem_twice", {b.ib, b.jb}, {b.ie, b.je});
+    column = FArray1("mem_column", {1}, {7});
+    m.fields().add("mem_column", column);
     m.fields().add("mem_sum", sum);
     m.fields().add("mem_w", w3, Stagger::W);
     m.fields().add("mem_twice", twice);
@@ -58,6 +62,7 @@ public:
   void restart_fields(RestartFields& r) override {
     r.carry("mem_sum", kAll);
     r.carry("mem_w", kFaces);
+    r.carry("mem_column");
     if (!m_forget) r.derived("mem_twice");
     r.scalar("calls", &calls);
   }
@@ -68,6 +73,8 @@ public:
     const auto s = sum;
     const auto w = w3, wa = m.state().wa, ua = m.state().ua;
     const Real c = Real(calls);
+    const auto col = column;
+    Kokkos::parallel_for("mem_column", Kokkos::RangePolicy<ExeSpace>(1, 8), KOKKOS_LAMBDA(int k) { col(k) = 0.5_r*col(k)+c*Real(k); });
     Kokkos::parallel_for("mem", box2(1, b.ni, 1, b.nj), KOKKOS_LAMBDA(int i, int j) { s(i, j) = s(i, j)+c*ua(i, j, 1); });
     Kokkos::parallel_for("mem3", box3(1, b.ni, 1, b.nj, 1, b.nk + 1), KOKKOS_LAMBDA(int i, int j, int k) {
       w(i, j, k) = 0.5_r*w(i, j, k)+wa(i, j, k)+0.001_r*Real(k);
@@ -78,12 +85,14 @@ public:
   void smear(Model& m) {       // public for nvcc
     const auto& b = m.grid().b;
     const auto s = sum, t = twice;
+    const auto col = column;
     const auto w = w3, ten = m.ten().thten1;
     Kokkos::parallel_for("mem_twice", box2(0, b.ni + 1, 0, b.nj + 1), KOKKOS_LAMBDA(int i, int j) { t(i, j) = 2.0_r*s(i, j); });
     Kokkos::parallel_for("mem_ten", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
-      ten(i, j, k) = ten(i, j, k)+1.0e-6_r*((t(i - 1, j - 1)+t(i + 1, j + 1))+(w(i - 1, j, k + 1)+w(i, j + 1, k)));
+      ten(i, j, k) = ten(i, j, k)+1.0e-6_r*((t(i - 1, j - 1)+t(i + 1, j + 1))+(w(i - 1, j, k + 1)+w(i, j + 1, k))+col(3));
     });
   }
+  FArray1 column;
   FArray2 sum, twice;
   FArray3 w3;
   double calls = 0;
@@ -177,20 +186,53 @@ TEST_CASE("Restart files that do not fit are refused", "[restart]") {
   other.set("dx", "50.0");
   REQUIRE(fails(Config::from_namelist(other), true));
 
-  barrier();
-  if (d.myid == 0) {                               // flip one bit in the middle of the data
-    std::fstream f(path, std::ios::in | std::ios::out | std::ios::binary);
-    f.seekg(0, std::ios::end);
-    const auto at = std::streamoff(f.tellg())/2;
-    char x = 0;
-    f.seekg(at); f.read(&x, 1);
-    x = char(x ^ 1);
-    f.seekp(at); f.write(&x, 1);
-    f.close();
-    REQUIRE(f.good());
+  // another option that keeps the fields is allowed, and reported
+  {
+    other = bomex(18, 16, 60);
+    other.set("kdiv", "0.05");
+    Model m(Config::from_namelist(other), d);
+    add_processes(m);
+    const auto changed = m.load_restart(path).changed;
+    REQUIRE(changed.size() == 1);
+    REQUIRE_THAT(changed[0], Catch::StartsWith("kdiv from "));
   }
-  barrier();
-  REQUIRE(fails(c, true));
+
+  // one value of a field, of a column or of the header
+  const MPI_Comm comm = d.numprocs > 1 ? d.comm : MPI_COMM_SELF;
+  for (const std::string name : {"tha", "va", "mem_sum", "mem_column", "th0"}) {
+    CAPTURE(name);
+    Real old = 0;
+    for (const bool damage : {true, false}) {
+      auto f = NcFile::open(comm, path, true);
+      const int v = f.var(name);
+      auto at = f.shape(v);
+      for (auto& n : at) n -= 2;
+      const std::vector<std::int64_t> one(at.size(), 1);
+      if (damage) f.get(v, at, one, &old);
+      const Real x = damage ? std::nextafter(old, Real(1.0e30)) : old;
+      f.put(v, at, one, &x);
+      f.close();
+      REQUIRE(fails(c, true) == damage);
+    }
+  }
+  for (const std::string name : {"mass1", "mtime", "memory.calls"}) {
+    CAPTURE(name);
+    auto f = NcFile::open(comm, path, true);
+    const double old = f.att_double(NcFile::global, name);
+    f.redef(); f.att(NcFile::global, name, old + 1.0); f.enddef(); f.close();
+    REQUIRE(fails(c, true));
+    auto g = NcFile::open(comm, path, true);
+    g.redef(); g.att(NcFile::global, name, old); g.enddef(); g.close();
+    REQUIRE_FALSE(fails(c, true));
+  }
+
+  // a run cannot go on after a failed restart
+  {
+    Model m(c, d);
+    m.add_default_processes();
+    REQUIRE_THROWS(m.load_restart(path));
+    REQUIRE_THROWS(m.step());
+  }
   barrier();
   if (d.myid == 0) std::remove(path.c_str());
   barrier();
@@ -209,6 +251,39 @@ TEST_CASE("A process must declare all its fields, and be there before the restar
   Model a(c, d);
   initialize_case(a, ic);
   a.write_restart(path);
+  {                                                // registered too late
+    Model l(c, d);
+    initialize_case(l, ic);
+    l.fields().add("late", FArray2("late", {1, 1}, {4, 4}));
+    REQUIRE_THROWS_WITH(l.write_restart(path), Catch::Contains("late"));
+  }
+  {                                                // smaller than its staggering needs
+    struct Small : Process {
+      std::string name() const override { return "small"; }
+      void initialize(Model& m) override {
+        const auto& b = m.grid().b;
+        m.fields().add("small", FArray3("small", {1, 1, 1}, {b.ni, b.nj, b.nk}), Stagger::W);
+      }
+      void restart_fields(RestartFields& r) override { r.carry("small"); }
+    };
+    Model l(c, d);
+    l.add(std::make_unique<Small>());
+    initialize_case(l, ic);
+    REQUIRE_THROWS_WITH(l.write_restart(path), Catch::Contains("small"));
+  }
+  if (d.numprocs > 1) {                            // not the same on all ranks
+    struct Uneven : Process {
+      std::string name() const override { return "uneven"; }
+      void restart_fields(RestartFields& r) override { r.scalar("x", &x); }
+      double x = 0;
+    };
+    Model l(c, d);
+    auto p = std::make_unique<Uneven>();
+    p->x = d.myid == 1 ? 1.0 : 0.0;
+    l.add(std::move(p));
+    initialize_case(l, ic);
+    REQUIRE_THROWS_WITH(l.write_restart(path), Catch::Contains("ranks"));
+  }
   Model b(c, d);
   b.load_restart(path);
   REQUIRE_THROWS(b.add(std::make_unique<Memory>()));

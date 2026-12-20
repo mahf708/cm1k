@@ -7,6 +7,7 @@
 #include "cm1k_config.hpp"
 
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -80,6 +81,13 @@ struct FieldRegistry {
   void add(const std::string& n, const FArray3& a, Stagger s = Stagger::C) { check(f3.emplace(n, Entry{a, s}).second, n); }
   void add(const std::string& n, const FArray2& a) { check(f2.emplace(n, a).second, n); }
   void add(const std::string& n, const FArray1& a) { check(f1.emplace(n, a).second, n); }
+  std::set<std::string> names() const {
+    std::set<std::string> s;
+    for (const auto& x : f1) s.insert(x.first);
+    for (const auto& x : f2) s.insert(x.first);
+    for (const auto& x : f3) s.insert(x.first);
+    return s;
+  }
 private:
   static void check(bool added, const std::string& n) {
     if (!added) throw std::runtime_error("cm1k: field '" + n + "' registered twice");

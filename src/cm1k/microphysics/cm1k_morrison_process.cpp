@@ -5,25 +5,24 @@
 namespace cm1k {
 
 void MorrisonProcess::initialize(Model& m) {
+  const auto& c = m.config();
+  const auto& g = m.grid();
+  const auto& b = g.b;
+  if (!m_dzq.is_allocated()) m_dzq = FArray1("morrison_dzq", {b.kb}, {b.ke});
+  const auto dzq = m_dzq, rmh = g.rmh;
+  const Real dz = g.dz;
+  Kokkos::parallel_for("morrison_dzq", Kokkos::RangePolicy<ExeSpace>(1, b.nk + 1),
+                       KOKKOS_LAMBDA(int k) { dzq(k) = dz*rmh(k); });
   if (m_scheme) {   // start() again
     if (m.nstep() == 0) { m_out.rain.fill(0.0_r); m_out.prate.fill(0.0_r); }
     return;
   }
-  const auto& c = m.config();
-  const auto& g = m.grid();
-  const auto& b = g.b;
   morrison::Options o;
   o.ihail = c.ihail;
   o.irain = c.irain;
   o.ndcnst = c.ndcnst;
   o.radopt = c.radopt;
   m_scheme = std::make_unique<morrison::Morrison>(o, b.ni, b.nj, b.nk);
-
-  m_dzq = FArray1("morrison_dzq", {b.kb}, {b.ke});
-  const auto dzq = m_dzq, rmh = g.rmh;
-  const Real dz = g.dz;
-  Kokkos::parallel_for("morrison_dzq", Kokkos::RangePolicy<ExeSpace>(1, b.nk + 1),
-                       KOKKOS_LAMBDA(int k) { dzq(k) = dz*rmh(k); });
 
   m_out.rain = FArray2("rain", {b.ib, b.jb}, {b.ie, b.je});
   m_out.prate = FArray2("prate", {b.ib, b.jb}, {b.ie, b.je});

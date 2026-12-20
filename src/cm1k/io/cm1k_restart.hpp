@@ -21,8 +21,8 @@
 namespace cm1k {
 
 // How a Process declares the memory it keeps from step to step
-// (Process::restart_fields). Each 2-d or 3-d field that it added to the field
-// registry must be named once, as carried or as derived, or writing a restart
+// (Process::restart_fields). Each field that it added to the field registry in
+// initialize() must be named once, as carried or as derived, or writing a restart
 // throws: a forgotten field would make restarts silently inexact.
 class RestartFields {
 public:
@@ -50,7 +50,8 @@ private:
 struct RestartStats {
   double bytes = 0;            // array data, all ranks
   double seconds = 0;          // whole call, including checksums and the close
-  double io_seconds = 0;       // inside PnetCDF (largest over ranks)
+  double io_seconds = 0;       // copies to the host and PnetCDF (largest over ranks)
+  std::vector<std::string> changed;   // reading: options that differ from the run that wrote the file
 };
 
 // true if this build can write and read restart files (CM1K_ENABLE_PNETCDF)

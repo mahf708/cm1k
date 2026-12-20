@@ -142,8 +142,9 @@ int run(int argc, char** argv) {
   m.add_default_processes();
   m.require_complete();   // before the work of building a state that cannot be run
   auto report = [&](const char* what, const std::string& path, const RestartStats& s) {
-    if (root) std::printf("%s %s: %.3f GB in %.2f s (%.2f GB/s), %.2f s in the I/O library (%.2f GB/s)\n", what, path.c_str(), s.bytes*1e-9, s.seconds,
+    if (root) std::printf("%s %s: %.3f GB in %.2f s (%.2f GB/s), %.2f s in copies and the I/O library (%.2f GB/s)\n", what, path.c_str(), s.bytes*1e-9, s.seconds,
                           s.bytes*1e-9/s.seconds, s.io_seconds, s.bytes*1e-9/s.io_seconds);
+    if (root) for (const auto& x : s.changed) std::printf("cm1k_run: WARNING: changed since the restart file was written: %s\n", x.c_str());
   };
   if (cold) initialize_case(m, InitConfig::from_namelist(nl, cfg));
   else if (!restart_file.empty()) report("read", restart_file, m.load_restart(restart_file, hints));
@@ -159,6 +160,7 @@ int run(int argc, char** argv) {
     if (root) std::printf("cm1k_run: WARNING: rstfrq = %g, but this build cannot write restart files (CM1K_ENABLE_PNETCDF)\n", rstfrq);
     rstfrq = 0;
   }
+  if (rstfrq > 0) m.restart_checksums();   // an incomplete Process::restart_fields stops the run now, not after hours
   Clock rst(rstfrq, m.mtime(), dt);
 
   if (root && (cold || !std::filesystem::exists(out + "/stats.txt"))) {

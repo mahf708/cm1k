@@ -49,6 +49,7 @@ void Model::register_fields() {
                         m_g.v0, m_g.tauh, m_g.taus, m_g.tauf, m_f.wprof, m_f.ufrc, m_f.vfrc, m_f.thfrc, m_f.qvfrc,
                         m_f.ug, m_f.vg})
     r.add(a.label(), a);
+  m_core = r.names();
 }
 
 std::string Model::dump_dir(const std::string& root, int nstep, const std::string& stage) const {
@@ -180,7 +181,7 @@ void Model::write_dump(const std::string& root) const {
     if (!r.scalars().empty()) throw std::runtime_error("cm1k: dumps cannot hold the scalars of process '" + p->name() + "'; use write_restart()");
     for (const auto& x : r.carried()) {
       if (m_fields.f2.count(x.name)) w.write<3>(x.name, as_level(m_fields.f2.at(x.name)));   // as read_field expects
-      else w.write<3>(x.name, m_fields.f3.at(x.name).a);
+      else if (m_fields.f3.count(x.name)) w.write<3>(x.name, m_fields.f3.at(x.name).a);   // columns: above
     }
   }
   w.close();
@@ -203,18 +204,16 @@ void Model::start(int nstep, double mtime, double mass1) {
 }
 
 void Model::initialize_process(std::size_t n) {
-  std::set<std::string> before;
-  for (const auto& [name, a] : m_fields.f2) before.insert(name);
-  for (const auto& [name, a] : m_fields.f3) before.insert(name);
+  const auto before = m_fields.names();
   m_proc[n]->initialize(*this);
-  for (const auto& [name, a] : m_fields.f2) if (!before.count(name)) m_owned[n].push_back(name);
-  for (const auto& [name, a] : m_fields.f3) if (!before.count(name)) m_owned[n].push_back(name);
-  if (m_reader) restore_process(*m_proc[n]);
+  for (const auto& name : m_fields.names()) if (!before.count(name)) m_owned[n].push_back(name);
+  if (m_reader) restore_process(*m_proc[n], m_owned[n]);
   else if (restoring()) {      // cm1k's own dump, halos included
     RestartFields r;
     m_proc[n]->restart_fields(r);
     for (const auto& x : r.carried()) {
-      if (m_fields.f2.count(x.name)) read_field(*m_restart, x.name, as_level(m_fields.f2.at(x.name)), Stagger::C);
+      if (m_fields.f1.count(x.name)) load_column(*m_restart, x.name, m_fields.f1.at(x.name));
+      else if (m_fields.f2.count(x.name)) read_field(*m_restart, x.name, as_level(m_fields.f2.at(x.name)), Stagger::C);
       else read_field(*m_restart, x.name, m_fields.f3.at(x.name).a, m_fields.f3.at(x.name).stag);
     }
   }
