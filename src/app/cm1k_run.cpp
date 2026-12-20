@@ -141,7 +141,7 @@ int run(int argc, char** argv) {
   }
   const Config cfg = Config::from_namelist(nl);
 #ifdef CM1K_HAVE_MPI
-  const Decomp d = Decomp::make(MPI_COMM_WORLD, cfg.nx, cfg.ny);
+  const Decomp d = Decomp::make(MPI_COMM_WORLD, cfg.nx, cfg.ny, cfg.nodex);
 #else
   const Decomp d = Decomp::serial(cfg.nx, cfg.ny);
 #endif

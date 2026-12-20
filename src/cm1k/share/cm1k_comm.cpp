@@ -11,11 +11,15 @@ namespace cm1k {
 
 Decomp Decomp::serial(int nx, int ny) { return layout(1, 0, nx, ny); }
 
-Decomp Decomp::layout(int numprocs, int myid, int nx, int ny) {
+Decomp Decomp::layout(int numprocs, int myid, int nx, int ny, int nodex) {
   Decomp d;
   d.numprocs = numprocs; d.myid = myid;
   d.nx = nx; d.ny = ny;
-  if (numprocs > 1) {
+  if (nodex < 0 || (nodex > 0 && numprocs % nodex != 0))
+    throw std::runtime_error("cm1k: nodex = " + std::to_string(nodex) + " does not divide " + std::to_string(numprocs) + " ranks");
+  if (nodex > 0) {
+    d.nodex = nodex; d.nodey = numprocs / nodex;
+  } else if (numprocs > 1) {
     // cm1.F: the factorization whose subdomains are closest to ni = 2 nj
     if (nx == 1 && ny == 1) throw std::runtime_error("cm1k: cannot use MPI when nx = ny = 1");
     if (nx <= 3) {
@@ -50,11 +54,11 @@ Decomp Decomp::layout(int numprocs, int myid, int nx, int ny) {
 }
 
 #ifdef CM1K_HAVE_MPI
-Decomp Decomp::make(MPI_Comm comm, int nx, int ny) {
+Decomp Decomp::make(MPI_Comm comm, int nx, int ny, int nodex) {
   int np = 1, id = 0;
   MPI_Comm_size(comm, &np);
   MPI_Comm_rank(comm, &id);
-  Decomp d = layout(np, id, nx, ny);
+  Decomp d = layout(np, id, nx, ny, nodex);
   d.comm = comm;
   return d;
 }
@@ -218,19 +222,24 @@ void ExactSum::check_terms(std::int64_t n) {
 double ExactSum::value() const {
 #ifdef __SIZEOF_INT128__
   __extension__ typedef __int128 i128;
-  return std::ldexp(double((i128(hi) << 36) + i128(lo)), -60);
+  return std::ldexp(double((((i128(top) << 32) + i128(hi)) << 36) + i128(lo)), -60);
 #else
   const std::int64_t carry = lo >> 36;
-  return std::ldexp(double(hi + carry), -24) + std::ldexp(double(lo - (carry << 36)), -60);
+  return std::ldexp(double(top), 8) + std::ldexp(double(hi + carry), -24) + std::ldexp(double(lo - (carry << 36)), -60);
 #endif
 }
 
 void allreduce(const Decomp& d, std::vector<ExactSum>& s) {
-  for (auto& x : s) x.carry();   // so that the sum over ranks cannot overflow
+  // After this no sum over up to 2^31 ranks can overflow: |lo| < 2^36, 0 <= hi < 2^32, |top| < 2^31.
+  for (auto& x : s) {
+    x.carry();
+    const std::int64_t c = x.hi >> 32;
+    x.top += c; x.hi -= c << 32;
+  }
 #ifdef CM1K_HAVE_MPI
   if (d.numprocs > 1) {
-    static_assert(sizeof(ExactSum) == 2 * sizeof(std::int64_t));
-    MPI_Allreduce(MPI_IN_PLACE, s.data(), int(2 * s.size()), MPI_INT64_T, MPI_SUM, d.comm);
+    static_assert(sizeof(ExactSum) == 3 * sizeof(std::int64_t));
+    MPI_Allreduce(MPI_IN_PLACE, s.data(), int(3 * s.size()), MPI_INT64_T, MPI_SUM, d.comm);
   }
 #else
   (void)d;

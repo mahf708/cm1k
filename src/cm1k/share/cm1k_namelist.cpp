@@ -80,6 +80,7 @@ const std::map<std::string, std::string>& known_names() {
 #include "cm1k_namelist_groups.inc"
     // cm1k's own; CM1 stops on them
     {"cm1k", "rad_full_sun"},
+    {"cm1k", "nodex"},
   };
   std::map<std::string, std::string> m;
   for (const auto& [g, n] : known) m[n] = g;

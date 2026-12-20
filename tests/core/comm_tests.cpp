@@ -1,3 +1,4 @@
+#include <cmath>
 #include <catch2/catch.hpp>
 
 #include "cm1k_testing.hpp"
@@ -27,6 +28,13 @@ TEST_CASE("Rank layout covers the domain once", "[comm]") {
     REQUIRE(n == 64*64);
   }
   REQUIRE_THROWS(Decomp::layout(64, 0, 8, 8));
+  // 4096 Frontier nodes: CM1's choice, and one set by hand
+  REQUIRE(Decomp::layout(32768, 0, 29240, 29240).nodex == 128);
+  const Decomp f = Decomp::layout(12, 7, 64, 64, 2);
+  REQUIRE(f.nodex == 2);
+  REQUIRE(f.nodey == 6);
+  REQUIRE(f.neighbour(0, 1) == 9);
+  REQUIRE_THROWS(Decomp::layout(12, 0, 64, 64, 5));
 }
 
 TEST_CASE("Halo exchange fills exactly the requested points", "[comm]") {
@@ -89,6 +97,32 @@ TEST_CASE("ExactSum does not depend on order or ranks", "[comm]") {
   REQUIRE(s[0].value() == t.value());
   REQUIRE(t.value() == Approx(plain).epsilon(1.0e-14));
   REQUIRE_THROWS(ExactSum::check_terms(std::int64_t(1) << 28));
+}
+
+TEST_CASE("ExactSum holds sums beyond 2^39", "[comm]") {
+  // 1e12 points of about 1: the integers of one rank are far from their limits, those of a plain sum are not
+  const Decomp d = testing::decomp(40, 30);
+  std::vector<ExactSum> s(2);
+  const std::int64_t unit = std::int64_t(1) << 24;
+  s[0].hi = (std::int64_t(1) << 38)*unit + 5; s[0].lo = 7;    // 2^38 per rank, and a few of the last bits
+  allreduce(d, s);
+  const double n = d.numprocs;
+  REQUIRE(s[0].value() == n*std::ldexp(1.0, 38) + n*5.0/double(unit));
+  REQUIRE(s[1].value() == 0.0);
+  // one rank, four times the sum at which 64 bits overflow
+  ExactSum t;
+  t.top = std::int64_t(1) << 33;
+  t.hi = 3*unit;
+  REQUIRE(t.value() == std::ldexp(1.0, 41) + 3.0);
+  // the halves are taken apart without loss, at any size that a rank can reach
+  const Decomp one = Decomp::serial(40, 30);
+  for (const std::int64_t h : {std::int64_t(0), unit - 1, (std::int64_t(1) << 32) - 1, std::int64_t(1) << 32, std::int64_t(1) << 61}) {
+    std::vector<ExactSum> a(1), b(1);
+    a[0].hi = b[0].hi = h; a[0].lo = b[0].lo = (std::int64_t(1) << 37) + 11;
+    allreduce(one, a);
+    REQUIRE(a[0].hi < (std::int64_t(1) << 32));
+    REQUIRE(a[0].value() == b[0].value());
+  }
 }
 
 TEST_CASE("ExactSum in blocks of levels equals the sum at once", "[comm]") {
