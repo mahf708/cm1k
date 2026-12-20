@@ -115,6 +115,7 @@ the log, all output and the restart files.
 | `F/cm1k-exp/`, `F/build/exp_sp`, `F/kt/` | Copy with run-time switches for tiles and solver; kokkos-tools |
 | `F/runs/routine/`, `F/runs/cloudy_ref/` | Fortran cases made on Frontier (196 GB); can be remade with `scripts/frontier/validate_job.sh` |
 | `F/scale/{jobs,logs,runs,bin,cm1k}` | Runs at full size, to 512 nodes: scripts, results, binaries, clone ([report 10](reports/10_scaling.md)) |
+| `F/scale/oracle/build/exact_dp`, `F/scale/runs/val_6206972/{fortran,one}` | Fortran in double precision with the exact dry-mass sum, and its dumps (142 GB): cm1k must match with `--tol 0`. Remake with `scripts/scaling/val18.sh` |
 | `F/runs/{val,perf,prof,tri,ipc}_<job>/`, `F/logs/`, `F/tools/` | Results, logs, job scripts ([report 09](reports/09_frontier.md)) |
 
 ## Other places

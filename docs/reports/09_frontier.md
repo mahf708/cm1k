@@ -7,7 +7,7 @@ Fortran's bits** for BOMEX, RICO and the ice supercell. After tuning, one GCD (h
 dynamics at 0.7 of the speed of an A100 (0.6 before), and 64 GCDs keep 97% of the speed of one at fixed work per GCD.
 
 Set `GTL_ENABLE_HSA_IPC_SIGNAL_CACHE=1` in every run (`scripts/frontier/env.sh` does): without it Cray MPI can crash the
-GPU. Long double-precision runs did not stay with the Fortran; the likely causes are fixed, not yet retested here.
+GPU. Since PR 18, double precision has the Fortran's bits here too ([below](#double-precision-after-pr-18)).
 
 ## Build
 
@@ -39,8 +39,26 @@ Runs on 1 and 4 GCDs end with equal state checksums, in double precision too.
 **Double-precision drift.** RICO in double differs from the Fortran by 7e-15 in the Exner perturbation after one step and
 is a different realisation after 4 h. Two sources of round-off are known: the Fortran's dry-mass sum depends on the loop order
 (report [04](04_turbulence_surface.md)), and the GPU's `pow` rounds differently (report [01](01_dynamics_core.md)). On an A100 these two explain
-all of it: with both removed the bits are equal ([report 12](12_audit.md)). The same code now runs on AMD GPUs, but it was not tested there:
-that needs the oracle with `exact_mass.patch` on Frontier.
+all of it: with both removed the bits are equal ([report 12](12_audit.md)). The same holds on MI250X, next section.
+
+## Double precision after PR 18
+
+PR 18 replaced the GPU's `exp`, `log` and `pow` by glibc's algorithms. Job 6206972 (20 December, main at `3d84ff7`, code of `e852344`) compared it on Frontier with a
+double-precision Fortran that sums the dry mass exactly (`oracle/exact_mass.patch`). Every comparison asks for equal bits (`--tol 0`), and **all are identical**:
+
+| Case, double precision | Stages | Initial state | Free run from cm1k's own start |
+|---|---|---|---|
+| dyn, dynz | 99/99 each | 40/40 each | steps 1, 10, 100: 24/24 each |
+| BOMEX, RICO | 479/479 each | 50/50 each | steps 1, 10, 100: 57/57 each |
+| BOMEX, cloudy | 354/354 | | steps 1200, 1300: 38/38 on 1 and on 4 GCDs |
+| RICO, cloudy with rain | 354/354 | | steps 2880, 2980: 38/38 on 1 and on 4 GCDs |
+| Supercell with ice | 352/352 | | not run |
+| RICO with radiation at sunset | not run | | steps 1, 361, 373, 385: 76/76 on 1 and on 4 GCDs |
+
+RICO after 4 h is the case that had drifted into another realisation above.
+
+The same job repeated the other checks with this code. Single precision against the stock Fortran: cloudy BOMEX 354/354, RICO 354/354, supercell 352/352, dynz 99/99; free runs of BOMEX (1 GCD)
+and RICO (4) 38/38 each. All 32 unit-test entries pass three times in each precision. The 12 restarts of BOMEX and RICO, from 4 GCDs to 1, 3 and 8, are identical.
 
 ## Restart
 
@@ -129,8 +147,7 @@ precision 351/351, 351/351, 348/348, 99/99 identical, in double within 2e-10; BO
 
 - The vertical solver is still the largest kernel.
 - Other subdomain shapes may like other tiles.
-- Radiation in full runs, the moving grid and the output speed on Orion came later: [report 10](10_scaling.md). Double precision with the new
-  `exp`, `log` and `pow` has not run here ([issue 25](https://github.com/mahf708/cm1k/issues/25)).
+- Radiation in full runs, the moving grid and the output speed on Orion came later: [report 10](10_scaling.md). Double precision has not run at full size.
 
 ## Where it is
 
@@ -143,6 +160,7 @@ precision 351/351, 351/351, 348/348, 99/99 identical, in double within 2e-10; BO
 | 6204774, 6204884, 6204895 | Tiles, kernel times, solver; tests of main at `dcbb821` | `prof_*`, `tri_*` | `F/tools/job3.sh`, `job5.sh`, `job6.sh` |
 | 6204833 | IPC settings | `ipc_6204833`; first tests in `flaky` | `ipc_job.sh` |
 | 6204909 | Tests of the tuned version | `val_6204909` | `validate_build_job.sh` |
+| 6206972 | Double precision after PR 18, 33 minutes on 5 nodes | `F/scale/runs/val_6206972`, log in `F/scale/logs`; Fortran in `F/scale/oracle/build/exact_dp` | `scripts/scaling/val18.sh`, `build_exact.sh` |
 | 6204911 | Speed now | `perf_6204911` | `perf_job.sh` |
 
 The `debug` QOS took one submitted job at a time; small jobs with `-q normal` also started within about a minute (evening of 19 Dec).

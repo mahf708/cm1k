@@ -7,7 +7,7 @@ settled by a test was tested. This page has the results, what each reviewer foun
 **In short**
 
 - The double-precision drift is explained and gone. In every case compared, cm1k has the Fortran's bits in double precision too, on CPU and on an
-  A100, if the Fortran adds up the dry mass in an order-independent way. AMD GPUs were not tested again.
+  A100, if the Fortran adds up the dry mass in an order-independent way. The same holds on AMD GPUs (tested after the audit).
 - PR 16 made CPU runs 14 to 28% slower because of the fused advection kernels, not because of the solver as guessed before. It stays.
 - Some settings were accepted and did nothing, and some checks could pass without checking. These are fixed, with tests.
 - One published number was wrong: 4 of 16 double-precision RICO members pass the 3 sigma rule, not 5. The verdict does not change.
@@ -46,7 +46,7 @@ Speed in double precision on an A100, RICO with radiation, steps 100 to 300: 0.1
 The validator cannot compare the parts of a step with radiation in double precision on several ranks, or without dumps of the radiation routines, which the exact-sum runs lack.
 Those runs were refused; the free runs above take their place.
 
-Not repeated with the new functions: Frontier in double precision ([report 09](09_frontier.md)).
+Repeated on Frontier's MI250X after the audit, with its own Fortran runs: all comparisons identical, also RICO free runs to step 2980 (4 h) ([report 09](09_frontier.md#double-precision-after-pr-18)).
 
 **A wrong turn.** A 30-minute double-precision run with radiation and a moving grid first differed from the Fortran after 15 minutes. The Fortran was an early
 test build (`build/exact_dp`), which also rounds the domain means. Against the right build (`sgs/oracle_exact`) every snapshot and statistic is identical.
@@ -147,7 +147,6 @@ Each has an [issue](https://github.com/mahf708/cm1k/issues).
 - [22](https://github.com/mahf708/cm1k/issues/22) Budget of water and energy: how well does the model conserve?
 - [23](https://github.com/mahf708/cm1k/issues/23) Output still missing: budgets, CAPE, reflectivity, cloud fraction
 - [24](https://github.com/mahf708/cm1k/issues/24) Radiation in single precision: some cloudy columns share their random samples
-- [25](https://github.com/mahf708/cm1k/issues/25) Frontier: repeat double precision with the new exp, log and pow
 - [26](https://github.com/mahf708/cm1k/issues/26) Why 77% efficiency on 512 Frontier nodes?
 - [27](https://github.com/mahf708/cm1k/issues/27) Faster halo exchange
 - [28](https://github.com/mahf708/cm1k/issues/28) Cheaper radiation: coarser or alternating columns
