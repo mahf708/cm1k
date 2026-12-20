@@ -119,7 +119,8 @@ void Radiation::setup(Model& m) {
   m_scheme = std::make_unique<rrtmg::Rrtmg>(o, m.decomp());
 
   if (!m_lw.lwten.is_allocated()) {
-    for (const auto& [n, a] : {std::pair<const char*, FArray3*>{"lwten", &m_lw.lwten}, {"swten", &m_sw.swten}}) {
+    const std::vector<std::pair<const char*, FArray3*>> heating{{"lwten", &m_lw.lwten}, {"swten", &m_sw.swten}};   // named: for nvcc 12
+    for (const auto& [n, a] : heating) {
       *a = FArray3(n, {b.ib, b.jb, b.kb}, {b.ie, b.je, b.ke});
       m.fields().add(n, *a);
     }

@@ -101,7 +101,8 @@ TEST_CASE("The size of the blocks does not matter", "[rrtmg]") {
   a.run(a.make(kData, 16));
   for (const int ncol : {1, 5}) {
     b.run(b.make(kData, ncol));
-    for (const auto& [x, y] : {std::pair{a.lw.lwten, b.lw.lwten}, std::pair{a.sw.swten, b.sw.swten}}) {
+    const std::vector<std::pair<FArray3, FArray3>> heating{{a.lw.lwten, b.lw.lwten}, {a.sw.swten, b.sw.swten}};
+    for (const auto& [x, y] : heating) {
       const auto p = x.to_host(), q = y.to_host();
       int bad = 0;
       for (int k = 1; k <= a.nk; ++k) for (int j = 1; j <= 4; ++j) for (int i = 1; i <= 4; ++i) bad += p(i, j, k) != q(i, j, k);
@@ -180,6 +181,21 @@ TEST_CASE("Options of the radiation that are not ported are refused", "[radiatio
   REQUIRE(fails({{"dtrad", "0.0"}}));
   REQUIRE(fails({{"month", "13"}}));
   REQUIRE(fails({{"bbc", "1"}, {"sfcmodel", "0"}}));
+}
+
+TEST_CASE("A model that asks for radiation needs the process", "[radiation]") {
+  struct Other : Process {
+    explicit Other(std::string r) : r(std::move(r)) {}
+    std::string name() const override { return r; }
+    std::string role() const override { return r; }
+    std::string r;
+  };
+  const Config c = Config::from_namelist(rico(18, 16));
+  Model m(c, testing::decomp(c.nx, c.ny));
+  for (const char* r : {"sgs", "surface", "microphysics"}) m.add(std::make_unique<Other>(r));
+  REQUIRE_THROWS_WITH(m.require_complete(), Catch::Contains("radiation"));
+  m.add(std::make_unique<Other>("radiation"));
+  REQUIRE_NOTHROW(m.require_complete());
 }
 
 TEST_CASE("Radiation in the time step: schedule, heating, any decomposition", "[radiation]") {
