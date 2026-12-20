@@ -1,0 +1,92 @@
+#ifndef CM1K_OUTPUT_HPP
+#define CM1K_OUTPUT_HPP
+
+// CM1's netCDF output: the same files, variable names, units and layout, so
+// that analysis scripts written for CM1 read them.
+//
+//   cm1out_NNNNNN.nc   2-d and 3-d fields at one time, every tapfrq seconds;
+//                      number 1 is t = 0 (writeout.F, writeout_nc.F)
+//   cm1out_stats.nc    domain extremes and integrals, every statfrq (statpack.F)
+//   cm1out_diag.nc     horizontal means and moments, every diagfrq (domaindiag.F)
+//
+// The namelist's output_* and stat_* switches choose the variables. A variable
+// that is switched on but not available (not ported, or its process is not in
+// the run) is left out and named in missing(); docs/reports/06_io.md lists
+// the differences from CM1's files.
+
+#include "driver/cm1k_model.hpp"
+#include "io/cm1k_ncfile.hpp"
+
+#include <string>
+#include <vector>
+
+namespace cm1k {
+
+// One variable of the statistics or profile file at one time.
+struct Series {
+  enum Kind { Scalar, AtS, AtW };   // one value; nk values at scalar levels; nk + 1 at w levels
+  std::string name, long_name, units;
+  Kind kind = Scalar;
+  std::vector<double> v;
+  std::string former_name;          // CM1's name before the UCLA version renamed it
+};
+using SeriesList = std::vector<Series>;
+constexpr float missing_value = -999999.9f;
+
+// What statpack.F and domaindiag.F compute, as far as it is available.
+// Collective; every rank gets the result.
+SeriesList statistics(Model& m, const Namelist& nl);
+SeriesList domain_diagnostics(Model& m);
+
+struct OutputOptions {
+  int files = 1;      // files per snapshot: the domain is split into bands of rows
+  int stripes = 0;    // Lustre stripes of a snapshot file; 0 keeps the directory's
+};
+
+class Output {
+public:
+  Output(Model& m, const Namelist& nl, const std::string& dir, const OutputOptions& o = {});
+  ~Output();
+  Output(const Output&) = delete;
+  Output& operator=(const Output&) = delete;
+
+  // Each writes the model's present state. Collective.
+  // A snapshot between two output times (scheduled = false: what a restart
+  // writes on request) is named by its step, cm1out_step_NNNNNNNN.nc, so that
+  // it does not replace a numbered one.
+  std::string write_snapshot(bool scheduled = true);   // returns the file name
+  void write_statistics();
+  void write_profiles();
+  void append(const std::string& file, const SeriesList& s);   // one more time in DIR/file
+
+  // is the present time one of the output times?
+  bool at_output_time() const;
+  // number of the snapshot at the present time: 1 + time / tapfrq
+  int snapshot_number() const;
+  // variables that the namelist asks for and the files do not hold
+  const std::vector<std::string>& missing() const { return m_missing; }
+  // seconds and bytes of the last snapshot (all ranks)
+  double seconds() const { return m_seconds; }
+  double bytes() const { return m_bytes; }
+
+  void choose_variables();   // for the constructor only; public because nvcc wants that around device lambdas
+
+private:
+  struct Var;
+  void put_config(NcFile& f) const;
+  Model& m_m;
+  const Namelist m_nl;
+  std::string m_dir;
+  OutputOptions m_o;
+  NcBand m_band;
+  FieldWriter m_w;
+  std::vector<Var> m_vars;
+  std::vector<std::string> m_missing;
+  std::vector<std::string> m_started;   // statistics files this run has opened
+  double m_start = 0;                   // model time when this object was made: a restart continues from here
+  double m_tapfrq = 0, m_seconds = 0, m_bytes = 0;
+};
+
+} // namespace cm1k
+
+#endif

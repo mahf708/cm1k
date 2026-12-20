@@ -90,6 +90,11 @@ the log, all output and the restart files.
 - The model's own output and restarts are 4-byte reals even in double
   precision, so comparisons use the `cm1dump` state dumps.
 
+## Output tests
+
+`W/io`: `cmp/` (netCDF files of cm1k on CPU), `gpu/` (on A100), `unit/`, `bench/` (PnetCDF, netCDF-4 and ADIOS2 write rates),
+`mini/` (reproducer of the PnetCDF zero-writing bug), `review/`. Compare two files with `oracle/cmpcm1nc.py REF NEW`.
+
 ## Other places
 
 - Plan (living doc): https://claude.ai/artifact/QnjrBvXM9nunYYHFhZSBQm
