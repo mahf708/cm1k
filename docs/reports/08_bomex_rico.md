@@ -112,7 +112,8 @@ said that the Courant averages and the diffusion number are one step late; the o
 
 ## Open
 
-- cm1k has fewer profile variables than CM1 (no budgets and conditional averages).
+- cm1k has fewer profile variables than CM1 (no budgets). The averages over cloud and
+  updraft points came after these runs ([report 06](06_io.md)).
 - Both cases have warm clouds only, and their time step is never limited by diffusion.
   That limit is ported but no run here uses it.
 - Intervals of 0 or less mean "never" in cm1k and "every step" in CM1.
