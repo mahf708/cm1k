@@ -5,9 +5,13 @@
 #include "io/cm1k_ncfile.hpp"
 #include "io/cm1k_output.hpp"
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <memory>
+#include <thread>
 
 using namespace cm1k;
 
@@ -34,6 +38,29 @@ void remove_file(const Decomp& d, const std::string& p) {
 } // namespace
 
 #ifdef CM1K_HAVE_MPI
+#ifdef CM1K_HAVE_MPI
+TEST_CASE("A failing program leaves the running job time to end, and drops the others", "[io]") {
+  REQUIRE(IoQueue::possible());
+  // shared: a thread that is left behind may outlive this function
+  auto started = std::make_shared<std::atomic<bool>>(false), ended = std::make_shared<std::atomic<bool>>(false), second = std::make_shared<std::atomic<bool>>(false);
+  bool in_time = false;
+  struct Object {                             // like Output: the job uses it, the queue outlives it
+    IoQueue& queue; std::atomic<bool>& ended; bool& in_time;
+    ~Object() { queue.abandon(); in_time = ended; }
+  };
+  try {
+    IoQueue queue(MPI_COMM_WORLD);
+    Object x{queue, *ended, in_time};
+    queue.submit([=] { *started = true; std::this_thread::sleep_for(std::chrono::milliseconds(300)); *ended = true; });
+    queue.submit([=] { *second = true; });
+    while (!*started) std::this_thread::yield();
+    throw std::runtime_error("the model stops");
+  } catch (const std::runtime_error&) {}
+  REQUIRE(in_time);
+  REQUIRE(!*second);
+}
+#endif
+
 TEST_CASE("netCDF files are refused without PnetCDF", "[io]") {
   if (NcFile::available()) return;
   REQUIRE_THROWS(NcFile::create(MPI_COMM_SELF, file("none"), NcFile::Format::Classic));

@@ -2,6 +2,7 @@
 
 #ifdef CM1K_HAVE_MPI
 
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <string>
@@ -27,7 +28,7 @@ IoQueue::IoQueue(MPI_Comm comm) {
 }
 
 IoQueue::~IoQueue() {
-  if (std::uncaught_exceptions() > 0) { m_thread.detach(); return; }
+  if (std::uncaught_exceptions() > 0) { abandon(); m_thread.detach(); return; }
   {
     const std::lock_guard<std::mutex> lock(m_state->mutex);
     m_state->stop = true;
@@ -77,6 +78,14 @@ void IoQueue::wait() {
   std::unique_lock<std::mutex> lock(m_state->mutex);
   m_state->changed.wait(lock, [&] { return m_state->error || (m_state->jobs.empty() && !m_state->busy); });
   if (m_state->error) std::rethrow_exception(m_state->error);
+}
+
+void IoQueue::abandon(double seconds) {
+  std::unique_lock<std::mutex> lock(m_state->mutex);
+  m_state->stop = true;
+  m_state->jobs.clear();
+  m_state->changed.notify_all();
+  m_state->changed.wait_for(lock, std::chrono::duration<double>(seconds), [&] { return !m_state->busy; });
 }
 
 namespace {

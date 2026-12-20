@@ -38,6 +38,9 @@ public:
   void submit(std::function<void()> job);       // throws the error of an earlier job
   void wait();                                  // until all are done; throws the first error
   void check();                                 // throws the error of an earlier job, without waiting
+  // Before an abort: drops the jobs that have not started, and gives the running
+  // one some time to end, because it may use objects that are about to go.
+  void abandon(double seconds = 30);
 
 private:
   struct State {

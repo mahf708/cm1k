@@ -201,12 +201,12 @@ std::vector<RestartPart> open_parts(const Decomp& d, const std::string& path, co
   // how many, and the first row of each (rank 0 looks): nothing if it is one file
   int n = 0;
   std::vector<int> first;
-  std::string error;
+  std::string error, id;
   if (d.myid == 0 && !std::ifstream(path).good()) {
     try {
       NcFile f = NcFile::open(MPI_COMM_SELF, restart_part(path, 0));
       n = int(f.att_double(NcFile::global, "parts"));
-      const std::string id = f.att_text(NcFile::global, "restart_id");
+      id = f.att_text(NcFile::global, "restart_id");
       f.close();
       for (int p = 0; p < n; ++p) {
         NcFile g = NcFile::open(MPI_COMM_SELF, restart_part(path, p));
@@ -243,6 +243,14 @@ std::vector<RestartPart> open_parts(const Decomp& d, const std::string& path, co
     if (c == MPI_COMM_NULL) continue;
     out.push_back({NcFile::open(c, restart_part(path, mine), false, hints), first[std::size_t(mine)], first[std::size_t(mine) + 1] - first[std::size_t(mine)], c});
   }
+  // the opened files are the ones that rank 0 saw
+  int length = int(id.size()), other = 0;
+  MPI_Bcast(&length, 1, MPI_INT, 0, comm);
+  id.resize(std::size_t(length));
+  MPI_Bcast(id.data(), length, MPI_CHAR, 0, comm);
+  for (const auto& p : out) if (p.file.att_text(NcFile::global, "restart_id") != id) other = 1;
+  MPI_Allreduce(MPI_IN_PLACE, &other, 1, MPI_INT, MPI_MAX, comm);
+  if (other) throw std::runtime_error("cm1k restart: " + path + " was replaced while it was opened");
   return out;
 }
 

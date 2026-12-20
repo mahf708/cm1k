@@ -132,8 +132,11 @@ Output::Output(Model& m, const Namelist& nl, const std::string& dir, const Outpu
 }
 
 Output::~Output() {
-  if (std::uncaught_exceptions() > 0) return;      // freeing is collective
 #ifdef CM1K_HAVE_MPI
+  if (std::uncaught_exceptions() > 0) {            // freeing is collective, and the program is about to abort
+    if (m_o.queue) m_o.queue->abandon();           // its jobs use this object
+    return;
+  }
   if (m_o.queue) {                                 // its jobs use this object
     try { m_o.queue->wait(); } catch (const std::exception& e) { std::fprintf(stderr, "cm1k: output in the background failed: %s\n", e.what()); return; }
   }
@@ -426,6 +429,16 @@ void Output::put_config(NcFile& f) const {
 }
 
 #ifdef CM1K_HAVE_MPI
+namespace {
+// plain memory: jobs in the background must not own Kokkos views
+std::vector<Real> levels(const FArray1& a, int n) {
+  const auto h = a.to_host();
+  std::vector<Real> x;
+  for (int k = 1; k <= n; ++k) x.push_back(h(k));
+  return x;
+}
+} // namespace
+
 std::string Output::write_snapshot(bool scheduled) {
   Kokkos::fence();
   Kokkos::Timer timer;
@@ -445,7 +458,7 @@ std::string Output::write_snapshot(bool scheduled) {
   const std::string path = m_dir + "/" + file, tmp = path + ".new";
   double bytes = 0;
   for (const auto& v : m_vars) bytes += 4.0 * nx * c.ny * (v.dims == Var::D2 ? 1 : nz);
-  const auto hzh = m_m.grid().zh.to_host(), hzf = m_m.grid().zf.to_host();
+  const auto hzh = levels(m_m.grid().zh, nz), hzf = levels(m_m.grid().zf, nz + 1);
   const int nstep = m_m.nstep();
   const double mtime = m_m.mtime();
   // everything but the fields; `fields` writes those. Uses no Kokkos: it may run in the background.
@@ -507,24 +520,27 @@ std::string Output::write_snapshot(bool scheduled) {
     horizontal(v_xh, v_xf, c.dx, nx, 0, nx, nx + 1);
     horizontal(v_yh, v_yf, c.dy, c.ny, m_band.j0, ny, nyf);
     x.clear();
-    for (int k = 1; k <= nz; ++k) x.push_back(0.001 * hzh(k));
+    for (int k = 1; k <= nz; ++k) x.push_back(0.001 * hzh[size_t(k - 1)]);
     line(v_zh, x);
     x.clear();
-    for (int k = 1; k <= nz + 1; ++k) x.push_back(0.001 * hzf(k));
+    for (int k = 1; k <= nz + 1; ++k) x.push_back(0.001 * hzf[size_t(k - 1)]);
     line(v_zf, x);
     line(v_fcor, {double(c.fcor)});
-    line(v_ztop, {0.001 * hzf(nz + 1)});
+    line(v_ztop, {0.001 * hzf[size_t(nz)]});
     line(v_time, {mtime});
 
     fields(f, id);
     f.close();
     MPI_Barrier(all);
-    if (root) std::filesystem::rename(tmp, path);
-    MPI_Barrier(all);
+    std::error_code error;
+    if (root) std::filesystem::rename(tmp, path, error);
+    int bad = error ? 1 : 0;
+    MPI_Allreduce(MPI_IN_PLACE, &bad, 1, MPI_INT, MPI_MAX, all);
+    if (bad) throw std::runtime_error("cm1k: cannot rename " + tmp + (error ? ": " + error.message() : ""));
   };
 
   m_bytes = bytes;
-  if (m_o.queue && m_o.queue->room(bytes)) {
+  if (m_o.queue && m_o.queue->room(bytes / 4 * sizeof(Real))) {
     if (m_band_io == MPI_COMM_NULL) {        // made here, by all ranks, for the jobs only
       m_o.queue->wait();
       MPI_Comm_dup(m_band.comm, &m_band_io);
@@ -561,8 +577,8 @@ void Output::append(const std::string& file, const SeriesList& s) {
   for (const auto& n : m_started) first = first && n != file;
   if (first) m_started.push_back(file);
   if (d.myid != 0) return;
-  const auto hzh = m_m.grid().zh.to_host(), hzf = m_m.grid().zf.to_host();
-  const auto job = [=, this, now = m_m.mtime(), nstep = m_m.nstep(), dt = double(m_m.dt())] { append_record(file, s, first, now, nstep, dt, &hzh(1), &hzf(1)); };
+  const auto hzh = levels(m_m.grid().zh, m_m.config().nz), hzf = levels(m_m.grid().zf, m_m.config().nz + 1);
+  const auto job = [=, this, now = m_m.mtime(), nstep = m_m.nstep(), dt = double(m_m.dt())] { append_record(file, s, first, now, nstep, dt, hzh.data(), hzf.data()); };
   if (m_o.queue) m_o.queue->submit(job);
   else job();
 }

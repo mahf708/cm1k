@@ -318,8 +318,9 @@ void FieldWriter::reserve(size_t device_points, size_t host_points) {
     m_dev = Kokkos::View<Real*, Device>(Kokkos::view_alloc("output_buffer", Kokkos::WithoutInitializing), device_points);
   }
   if (m_host.extent(0) < host_points) {
-    m_host = {};
-    m_host = decltype(m_host)(Kokkos::view_alloc("output_host", Kokkos::WithoutInitializing), host_points);
+    m_memory.reset();                          // free the old one first
+    m_memory.reset(new Real[host_points]);     // not initialized
+    m_host = Host(m_memory.get(), host_points);
   }
 }
 
@@ -331,7 +332,7 @@ void FieldWriter::write(NcFile& f, int var, int record, int ni, int nj, int nk) 
   std::vector<std::int64_t> start{m_d.myj1 - 1 - m_band.j0, m_d.myi1 - 1}, count{nj, ni};
   if (nk > 0) { start.insert(start.begin(), 0); count.insert(count.begin(), nk); }
   if (record >= 0) { start.insert(start.begin(), record); count.insert(count.begin(), 1); }
-  if (m_pieces) { m_pieces->push_back({var, start, count, m_host}); m_host = {}; }
+  if (m_pieces) { m_pieces->push_back({var, start, count, std::move(m_memory)}); m_host = {}; }
   else f.put(var, start, count, m_host.data());
 }
 
