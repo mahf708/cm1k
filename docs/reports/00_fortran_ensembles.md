@@ -106,3 +106,8 @@ it and prints the share of levels outside the 95 % range.
 - Not compared with the published intercomparisons.
 
 Files: `docs/LOCATIONS.md`, "Seed ensembles".
+
+
+## Acceptance criterion (decided 20 Dec 2026)
+
+Naser chose this criterion: run at least 5 C++ members that differ only in the random seed. Each member must fall within the Fortran ensemble mean ± 3σ for every profile level and every time-series metric in this report. A single run on the stock seed is not enough, because the stock seed is itself an outlier for BOMEX.

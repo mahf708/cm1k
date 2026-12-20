@@ -30,4 +30,5 @@ Extreme scaling comes last.
 | Design | Take cues from E3SM/EAMxx with Kokkos, without following it to the letter, so pieces can later move into E3SM. |
 | Repo | This repo, with cm1-ucla pinned as a submodule. |
 | Testing | Full tests for substantial features run on Perlmutter (debug and interactive queues, used freely) before a PR; GitHub CI is a quick check only. Minor changes go straight to main; agents merge their own PRs when ready. See `CONTRIBUTING.md`. |
+| Acceptance (tests 3, 4, 6, 8) | Run at least 5 C++ members that differ only in the random seed. Each member must fall within the Fortran ensemble mean ± 3σ for every profile level and every time-series metric (Naser, 20 Dec 2026). cm1k needs a seed option matching the oracle's `CM1_SEED_MEMBER`. |
 | Precision | `Real` is a build option; validate double against a double oracle and float against the production single-precision oracle. |
