@@ -109,7 +109,7 @@
     const auto& forref = kg03.forref;
     int lay, ind0, ind1, inds, indf, indm, ig, js, js1, jmn2o, jpl;
     Real speccomb, specparm, specmult, fs, speccomb1, specparm1, specmult1, fs1, speccomb_mn2o, specparm_mn2o,
-        specmult_mn2o, fmn2o, fmn2omf, chi_n2o, ratn2o, adjfac, adjcoln2o, speccomb_planck, specparm_planck,
+        specmult_mn2o, fmn2o, chi_n2o, ratn2o, adjfac, adjcoln2o, speccomb_planck, specparm_planck,
         specmult_planck, fpl, p, p4, fk0, fk1, fk2, fac000, fac100, fac200, fac010, fac110, fac210, fac001, fac101,
         fac201, fac011, fac111, fac211, tauself, taufor, n2om1, n2om2, absn2o, refrat_planck_a, refrat_planck_b,
         refrat_m_a, refrat_m_b, tau_major, tau_major1;
@@ -136,7 +136,6 @@
       specmult_mn2o = 8.0_r * specparm_mn2o;
       jmn2o = 1 + int(specmult_mn2o);
       fmn2o = frac(specmult_mn2o);
-      fmn2omf = minorfrac(c, lay) * fmn2o;
       chi_n2o = coln2o(c, lay) / coldry(c, lay);
       ratn2o = 1.0e20_r * chi_n2o / chi_mls(4, jp(c, lay) + 1);
       if (ratn2o > 1.5_r) {
@@ -277,7 +276,6 @@
       specmult_mn2o = 4.0_r * specparm_mn2o;
       jmn2o = 1 + int(specmult_mn2o);
       fmn2o = frac(specmult_mn2o);
-      fmn2omf = minorfrac(c, lay) * fmn2o;
       chi_n2o = coln2o(c, lay) / coldry(c, lay);
       ratn2o = 1.0e20_r * chi_n2o / chi_mls(4, jp(c, lay) + 1);
       if (ratn2o > 1.5_r) {
