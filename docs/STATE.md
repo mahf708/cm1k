@@ -237,6 +237,9 @@ on any number of ranks, on CPU or GPU. `cm1k_run` writes
 `DIR/restart_NNNNNNNN.nc` every `rstfrq` seconds and at the end, and
 `--restart-file F` continues from one.
 
+A run holds a lock on `DIR/cm1k.lock` (`flock`) while it runs, and a second run into the same directory stops at its start. Two runs that wrote the same
+profile file at once left records of each other in it ([issue 40](https://github.com/mahf708/cm1k/issues/40)). The lock goes away with the process, also if it is killed.
+
 A process declares what it keeps in `restart_fields(RestartFields& r)`:
 
 ```cpp
