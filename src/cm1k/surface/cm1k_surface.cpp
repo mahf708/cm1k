@@ -1,6 +1,7 @@
 #include "surface/cm1k_surface.hpp"
 
 #include "driver/cm1k_model.hpp"
+#include "dynamics/cm1k_flux.hpp"
 #include "share/cm1k_saturation.hpp"
 
 #include <cmath>
@@ -48,6 +49,12 @@ void Surface::initialize(Model& m) {
     for (const auto& a : {m_f.ust, m_f.u1, m_f.v1, m_f.s1, m_f.znt}) h.push_back(HaloField{as_level(a), Stagger::C, 1, kAll, 1, 1});
     m_halo = HaloExchange("surface", m.decomp(), std::move(h));
     if (o.sfcmodel == 3) m_tables.build();
+    if (o.sfcmodel == 3 && m.config().imove == 1) {
+      const auto& b = m.grid().b;
+      auto a = [&](const char* n) { return FArray3(n, {b.ib, b.jb, 1}, {b.ie, b.je, 3}); };
+      m_start = a("sfc_start"); m_stage = a("sfc_stage"); m_next = a("sfc_next");
+      m_stage_halo = HaloExchange("surface_move", m.decomp(), {HaloField{m_stage, Stagger::C, 3, kFaces, 1, 3}});
+    }
   }
   if (m.nstep() == 0) {
     // cm1.F and init_surface.F; LANDUSE.TBL gives 0.01 cm for water
@@ -79,6 +86,65 @@ void Surface::initialize(Model& m) {
 
 void Surface::write_restart(DumpWriter& w) const {
   m_f.for_each([&](const char* n, const FArray2& a) { w.write<3>(n, as_level(a)); });
+}
+
+void Surface::adjust(Model& m) {
+  if (m_stage.is_allocated()) translate(m);
+}
+
+// The ground moves at (-umove, -vmove) over the grid: upwind WENO5 and three RK
+// stages, in sub-steps with a Courant number of at most 1. The Fortran also
+// moves hfx, qfx and qsfc, which the scheme overwrites before it reads them, and
+// tmn and tslb, which only land uses. It does not move mol.
+void Surface::translate(Model& m) {
+  const auto& b = m.grid().b;
+  const int ni = b.ni, nj = b.nj;
+  const Real umove = m.config().umove, vmove = m.config().vmove, dt = m.dt();
+  const Real rdx = m.grid().rdx, rdy = m.grid().rdy;
+  // the Fortran uses the smallest spacing of xf and yf; the grid is uniform here
+  const Real cmove = dt*( std::fabs(umove)/m.grid().dx + std::fabs(vmove)/m.grid().dy );
+  constexpr Real cfl_move = 1.0_r;      // constants.F
+  if (!(cmove <= 50.0_r*cfl_move))
+    throw std::runtime_error("cm1k: the surface moves by " + std::to_string(cmove) + " grid spacings in one step; check umove, vmove and dt");
+  const int nsub = cmove > cfl_move ? int(std::ceil(cmove/cfl_move)) : 1;
+  const Real dtsub = dt/Real(nsub);
+
+  const auto start = m_start, stage = m_stage, next = m_next;
+  const auto znt = m_f.znt, ust = m_f.ust, tsk = m_f.tsk;
+  const Kokkos::Array<double, 3> weps{double(0.0001_r*phys::epsilon), double(1.0_r*phys::epsilon), double(200.0_r*phys::epsilon)};
+  const bool in_x = std::fabs(umove) > 0.01_r, in_y = std::fabs(vmove) > 0.01_r;
+  Kokkos::parallel_for("sfc_move_in", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) {
+    start(i, j, 1) = znt(i, j); start(i, j, 2) = ust(i, j); start(i, j, 3) = tsk(i, j);
+    for (int n = 1; n <= 3; ++n) stage(i, j, n) = start(i, j, n);
+  });
+  for (int isub = 1; isub <= nsub; ++isub) {
+    for (int nrk = 1; nrk <= 3; ++nrk) {
+      const Real tem = dtsub/Real(4 - nrk);
+      m_stage_halo.exchange();
+      Kokkos::parallel_for("sfc_move", box3(1, ni, 1, nj, 1, 3), KOKKOS_LAMBDA(int i, int j, int n) {
+        const auto& s = stage;
+        const double eps = weps[n - 1];
+        auto west = [&](int f) {        // value at the face between f-1 and f
+          return umove >= 0.0_r ? flux::weno5(s(f + 2, j, n), s(f + 1, j, n), s(f, j, n), s(f - 1, j, n), s(f - 2, j, n), eps)
+                                : flux::weno5(s(f - 3, j, n), s(f - 2, j, n), s(f - 1, j, n), s(f, j, n), s(f + 1, j, n), eps);
+        };
+        auto south = [&](int f) {
+          return vmove >= 0.0_r ? flux::weno5(s(i, f + 2, n), s(i, f + 1, n), s(i, f, n), s(i, f - 1, n), s(i, f - 2, n), eps)
+                                : flux::weno5(s(i, f - 3, n), s(i, f - 2, n), s(i, f - 1, n), s(i, f, n), s(i, f + 1, n), eps);
+        };
+        const Real ddx = in_x ? west(i + 1)-west(i) : 0.0_r;
+        const Real ddy = in_y ? south(j + 1)-south(j) : 0.0_r;
+        next(i, j, n) = Kokkos::fmax( 0.0_r, start(i, j, n)+tem*( umove*ddx*rdx+vmove*ddy*rdy ) );
+      });
+      Kokkos::parallel_for("sfc_move_stage", box3(1, ni, 1, nj, 1, 3), KOKKOS_LAMBDA(int i, int j, int n) {
+        stage(i, j, n) = next(i, j, n);
+        if (nrk == 3) start(i, j, n) = next(i, j, n);
+      });
+    }
+  }
+  Kokkos::parallel_for("sfc_move_out", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) {
+    znt(i, j) = start(i, j, 1); ust(i, j) = start(i, j, 2); tsk(i, j) = start(i, j, 3);
+  });
 }
 
 void Surface::diagnose(Model& m) {
