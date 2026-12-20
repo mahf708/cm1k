@@ -8,11 +8,12 @@ Where the data sets are: [docs/LOCATIONS.md](../docs/LOCATIONS.md).
 |---|---|
 | `cm1dump.patch` | All source changes against cm1-ucla `78c10fc`: the dump code and its hooks. No change to the model's arithmetic |
 | `set_makefile.py`, `env_cpu.sh`, `build.sh` | Perlmutter GNU flags for single (SP) and double (DP) precision, modules, full build |
-| `run/rrun.sh` | One run: namelist edits, dump settings, launch |
+| `run/rrun.sh` | One run: namelist edits (more with `EXTRA="sfcmodel=3 set_flx=0"`), dump settings, launch |
 | `run/replay_all.sh`, `replay/` | Call one Fortran routine again from its dumped inputs and compare with its dumped outputs |
 | `cmpdump.py` | Compare two state or stage dumps on the global grid (any rank counts) |
 | `cmproutine.py` | Compare two per-routine directories |
 | `globaldump.py` | Assemble the state and stage dumps of a multi-rank run into the layout of a one-rank run |
+| `cold_case.py` | Cools a `.s3` stage and adds ice, to test the ice branches of the stability function with `replay_turb.exe` |
 | `run/replay_turb.sh`, `replay/gen_turb.py` | The same check for the surface layer and subgrid turbulence |
 | `mergedump.py` | Merge the per-rank Morrison dumps into one global directory without halos |
 | `maxima.py` | Domain maxima of chosen fields |

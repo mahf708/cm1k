@@ -21,6 +21,7 @@ constexpr Real c_m     = 0.10_r;
 constexpr Real c_l     = 0.8165_r;
 constexpr Real ri_c    = 0.25_r;
 constexpr Real epsilon = 1.0e-18_r;
+constexpr Real karman  = 0.40_r;
 constexpr int  nrkmax  = 3;
 } // namespace phys
 

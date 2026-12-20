@@ -93,6 +93,25 @@ fields. In step 5 no halo point is valid. A component that needs more points own
 Faces on a rank boundary (`u` at `ni+1`, `v` at `nj+1`) exist on both ranks and
 are never exchanged: compute tendencies there on both, from the same inputs.
 
+## Surface layer and sub-grid turbulence
+
+`Surface` (bbc = 3) and `Sgs` (sgsmodel = 1) run in step 7, in this order, and
+`Sgs` adds its tendencies in the next step 2. Registered fields, Fortran names:
+
+| Field | Meaning | Valid halo |
+|---|---|---|
+| `kmh kmv khh khv` | eddy viscosity and diffusivity at w levels, m2/s | `km`: one layer with corners; `kh`: faces |
+| `t11 t12 t13 t22 t23 t33` | sub-grid stresses, kg/m/s2 | as the velocity tendencies need |
+| `tkesrc` | buoyancy, dissipation and shear terms of the TKE equation | none |
+| `ust znt u1 v1 s1` (2-d) | friction velocity, roughness, lowest wind | one layer with corners |
+| `tsk thflux qvflux hpbl psfc qsfc ...` (2-d) | surface state and fluxes | none |
+
+With `tconfig = 1`, `kmv` and `khv` are the same arrays as `kmh` and `khh`.
+A Fortran state dump is written **before** `sfc_and_turb` of that step, so its
+surface fields and K are one step old; cm1k's own dumps are written after it and
+say so (`#after_diagnose` in `index.txt`). `Surface::initialize` runs the scheme
+once for the first kind and not for the second.
+
 ## Adding a component
 
 1. Derive from `Process`. `role()` is `"microphysics"`, `"sgs"`, `"surface"` or
@@ -147,16 +166,18 @@ fills the grid, base state, forcing and all "a" arrays, including the initial
 `Process` goes into `Model::add_default_processes` and needs no change there.
 
 `Model::write_dump` and `load_dump` save and restore the dynamics, TKE and
-the microphysics tendencies. **A process's own memory (accumulated rain, surface
-fields, radiation tendencies) is not in the dump yet**: a component that has some
-must add it, or a restart will not be exact. A dump from several ranks can only be
+the microphysics tendencies. A process with its own memory writes it in
+`write_restart` and reads it back in `initialize` from `model.restart_dump()`
+(null for a cold start). The surface layer does; **accumulated rain is not in the
+dump yet**. A dump from several ranks can only be
 read on the same decomposition.
 
 ## Testing against the Fortran
 
 `cm1k_validate` (in `tests/validation/`) reads `cm1dump` directories:
-`stages N...` checks each part of a step from the Fortran's own input, `run
-N...` integrates from step 0, `init` compares cm1k's own initial state (`--init`
+`stages N...` checks each part of a step from the Fortran's own input, `turb
+N...` only the surface layer and turbulence, `run N...` integrates from step 0
+(`--from M`: from the dump of step M), `init` compares cm1k's own initial state (`--init`
 starts `run` from it), `halos N...` compares halo points with a dump of the same
 decomposition, `time N` measures speed, and `--tile X Y` repeats
 a small case over a larger domain. It prints a state checksum that is equal if

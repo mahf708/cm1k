@@ -36,6 +36,7 @@ DumpReader::DumpReader(const std::string& step_dir) : m_dir(step_dir) {
     if (name == "#step_time") { is >> m_nstep >> m_mtime; continue; }
     if (name == "#mass") { is >> m_mass1 >> m_mass2; continue; }
     if (name == "#decomp") { for (int v; is >> v;) m_decomp.push_back(v); continue; }
+    if (name == "#after_diagnose") { m_after_diagnose = true; continue; }
     if (name[0] == '#') continue;   // other comment lines
     DumpEntry e;
     e.name = name;

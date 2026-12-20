@@ -1,6 +1,7 @@
 // Compares the dynamics with dumps of the Fortran oracle.
 //
 //   cm1k_validate <case dir> stages N...   one step at a time
+//   cm1k_validate <case dir> turb N...     only the last check of `stages`
 //   cm1k_validate <case dir> run N...      free run from step 0 to each N
 //   cm1k_validate <case dir> time N        N steps from step 0, timing only
 //   cm1k_validate <case dir> init          cm1k's own initial state vs step 0:
@@ -10,6 +11,7 @@
 //                                          decomposition
 // options (after the numbers): --tol X     largest allowed difference relative
 //                                          to the field's maximum; 0: same bits
+//                              --from N    run: start from the dump of step N
 //                              --tile X Y  repeat the case's periodic domain
 //                                          X by Y times (needs a one-rank dump)
 //                              --write D   write the state at each N to D
@@ -21,16 +23,21 @@
 // which the oracle writes with CM1_DUMP_STAGES. It checks each part from the
 // Fortran's own input:
 //   solve1   step_N.s1 (time n fields)  -> tendencies   vs step_N.s1
-//            (only without sub-grid turbulence, whose tendencies are included)
+//            (with sub-grid turbulence: from the state dump step_N-1, if there
+//            is one, so this also checks a restart)
 //   solve2   step_N.s1                  -> RK3 stages    vs step_N.s2
 //   pdefq    step_N.s2                  -> positive qv   vs step_N.mp (ptype = 0)
 //   morrison step_N.s2                  -> microphysics  vs step_N.mp (ptype = 5)
 //   solve3   step_N.mp                  -> end of step   vs step_N
+//   sfcturb  step_N.s3                  -> surface layer, eddy viscosity and
+//            stresses vs step_N.sgs (written with CM1_DUMP_ROUTINES=turb)
 // Differences are over owned points. Exit status 1 if any exceeds the tolerance.
 
 #include "driver/cm1k_model.hpp"
 #include "init/cm1k_init.hpp"
 #include "microphysics/cm1k_morrison_process.hpp"
+#include "surface/cm1k_surface.hpp"
+#include "turbulence/cm1k_sgs.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -54,25 +61,20 @@ struct Cmp {
   double ndiff = 0;
 };
 
-void compare(Model& m, const std::string& field, const DumpReader& r, const std::string& ref_name, const char* label) {
-  if (!r.has(ref_name)) return;
-  const auto& e = m.fields().f3.at(field);
-  const auto& b = m.grid().b;
-  FArray3 ref("ref", {e.a.lb(0), e.a.lb(1), e.a.lb(2)}, {e.a.ub(0), e.a.ub(1), e.a.ub(2)});
-  m.read_field(r, ref_name, ref, e.stag);
-  const auto a = e.a;
-  const int i2 = b.ni + (e.stag == Stagger::U), j2 = b.nj + (e.stag == Stagger::V);
-  const bool rf = (field == "rf");
-  const bool wten = (field == "wten1" || field == "tketen");
-  const int k1 = wten ? 2 : 1, k2 = (e.stag == Stagger::W && !wten) || rf ? b.nk + 1 : b.nk;
+struct Box { int i1, i2, j1, j2, k1, k2; };
+
+void compare_box(Model& m, const std::string& field, const FArray3& a, Stagger stag, const Box& x, const DumpReader& r,
+                 const std::string& ref_name, const char* label) {
+  FArray3 ref("ref", {a.lb(0), a.lb(1), a.lb(2)}, {a.ub(0), a.ub(1), a.ub(2)});
+  m.read_field(r, ref_name, ref, stag);
   Cmp c;
-  Kokkos::parallel_reduce("compare", box3(1, i2, 1, j2, k1, k2),
+  Kokkos::parallel_reduce("compare", box3(x.i1, x.i2, x.j1, x.j2, x.k1, x.k2),
     KOKKOS_LAMBDA(int i, int j, int k, double& d, double& rm, double& n) {
-      const double x = a(i, j, k), y = ref(i, j, k);
-      double ad = Kokkos::fabs(x - y);
+      const double p = a(i, j, k), q = ref(i, j, k);
+      double ad = Kokkos::fabs(p - q);
       if (ad != ad) ad = 1.0e300;
       if (ad > d) d = ad;
-      if (Kokkos::fabs(y) > rm) rm = Kokkos::fabs(y);
+      if (Kokkos::fabs(q) > rm) rm = Kokkos::fabs(q);
       if (ad != 0.0) n += 1.0;
     }, Kokkos::Max<double>(c.maxdiff), Kokkos::Max<double>(c.refmax), Kokkos::Sum<double>(c.ndiff));
   c.maxdiff = allreduce_max(m.decomp(), c.maxdiff);
@@ -91,6 +93,23 @@ void compare(Model& m, const std::string& field, const DumpReader& r, const std:
   if (g_rank == 0)
     std::printf("  %-10s %-12s max|ref| %10.3e  max|diff| %10.3e  rel %9.2e  points %9.0f%s\n", label, field.c_str(),
                 c.refmax, c.maxdiff, rel, c.ndiff, c.maxdiff == 0 ? "  identical" : bad ? "  <-- FAIL" : "");
+}
+
+void compare(Model& m, const std::string& field, const DumpReader& r, const std::string& ref_name, const char* label) {
+  if (!r.has(ref_name)) return;
+  const auto& e = m.fields().f3.at(field);
+  const auto& b = m.grid().b;
+  const int i2 = b.ni + (e.stag == Stagger::U), j2 = b.nj + (e.stag == Stagger::V);
+  const bool rf = (field == "rf");
+  const bool wten = (field == "wten1" || field == "tketen");
+  const int k1 = wten ? 2 : 1, k2 = (e.stag == Stagger::W && !wten) || rf ? b.nk + 1 : b.nk;
+  compare_box(m, field, e.a, e.stag, {1, i2, 1, j2, k1, k2}, r, ref_name, label);
+}
+
+void compare2(Model& m, const std::string& field, const DumpReader& r, const char* label) {
+  const auto& b = m.grid().b;
+  if (r.has(field) && m.fields().f2.count(field))
+    compare_box(m, field, as_level(m.fields().f2.at(field)), Stagger::C, {1, b.ni, 1, b.nj, 1, 1}, r, field, label);
 }
 
 // Set the time-n state from a stage dump.
@@ -112,7 +131,56 @@ std::vector<std::string> new_fields(const Model& m, bool diabatic) {
   return v;
 }
 
-void check_stages(Model& m, MorrisonProcess& morrison, const std::string& root, int step) {
+struct Physics {
+  MorrisonProcess morrison;
+  Surface surface;
+  Sgs sgs{true};
+  bool have_turb = false;
+};
+
+// Surface layer and sub-grid scheme: end of step N, from the Fortran's input.
+void check_turb(Model& m, Physics& ph, const std::string& root, int step) {
+  const std::string in = m.dump_dir(root, step, "s3"), out = m.dump_dir(root, step, "sgs");
+  FILE* t = std::fopen((in + "/index.txt").c_str(), "r");
+  if (!t) return;
+  std::fclose(t);
+  const DumpReader s3(in), sgs(out);
+  const bool sfc = m.config().bbc == 3;
+  auto& f = m.fields().f3;
+  if (!ph.have_turb) {                          // allocates and registers
+    m.load_dump(root, 0);
+    if (sfc) ph.surface.initialize(m);
+    ph.sgs.initialize(m);
+    ph.have_turb = true;
+  }
+  const char* names[][2] = {{"ua", "u3d"}, {"va", "v3d"}, {"wa", "w3d"}, {"ppi", "pp3d"}, {"tha", "th3d"},
+                            {"rho", "rho"}, {"prs", "prs"}, {"tkea", "tkea"}};
+  for (const auto& n : names) m.read_field(s3, n[1], f.at(n[0]).a, f.at(n[0]).stag);
+  for (const auto& q : m.config().qname) m.read_field(s3, "q3d_" + q, f.at("qa_" + q).a, Stagger::C);
+  m.start(step, s3.mtime(), m.dyn().mass1());
+  if (sfc) {
+    for (const auto& e : m.fields().f2)
+      if (s3.has(e.first)) m.read_field(s3, e.first, as_level(e.second), Stagger::C);
+    ph.surface.diagnose(m);
+    for (const auto& e : m.fields().f2) compare2(m, e.first, sgs, "sfcturb");
+  }
+  ph.sgs.diagnose(m);
+  const auto& b = m.grid().b;
+  const int ni = b.ni, nj = b.nj, nk = b.nk;
+  auto cmp = [&](const char* n, Box x, const char* ref) {
+    if (sgs.has(ref)) compare_box(m, n, f.at(n).a, Stagger::W, x, sgs, ref, "sfcturb");
+  };
+  for (const char* n : {"nm", "lenscl", "dissten", "epst"}) cmp(n, {1, ni, 1, nj, 2, nk}, n);
+  for (const char* n : {"kmh", "kmv"}) cmp(n, {0, ni + 1, 0, nj + 1, 1, nk + 1}, n);   // with halo corners
+  for (const char* n : {"khh", "khv"}) cmp(n, {1, ni, 1, nj, 1, nk + 1}, n);
+  for (const char* n : {"t11", "t22", "t33"}) cmp(n, {1, ni, 1, nj, 1, nk}, n);
+  cmp("t12", {1, ni + 1, 1, nj + 1, 1, nk}, "t12");
+  cmp("t13", {1, ni + 1, 1, nj, 1, nk + 1}, "t13");
+  cmp("t23", {1, ni, 1, nj + 1, 1, nk + 1}, "t23");
+  for (const char* n : {"tkea", "tke3d"}) cmp(n, {1, ni, 1, nj, 1, nk + 1}, n);
+}
+
+void check_stages(Model& m, Physics& ph, const std::string& root, int step) {
   const DumpReader s1(m.dump_dir(root, step, "s1")), s2(m.dump_dir(root, step, "s2")), mp(m.dump_dir(root, step, "mp")),
       end(m.dump_dir(root, step));
   auto& f = m.fields().f3;
@@ -121,13 +189,31 @@ void check_stages(Model& m, MorrisonProcess& morrison, const std::string& root, 
   std::vector<std::string> ten{"uten1", "vten1", "wten1", "thten1", "ppten"};
   for (const auto& q : cfg.qname) ten.push_back("qten_" + q);
 
+  bool solve1 = true;
   if (!cfg.use_tke()) {
     set_state(m, s1);
+  } else {
+    FILE* t = std::fopen((m.dump_dir(root, step - 1) + "/index.txt").c_str(), "r");
+    solve1 = t != nullptr;
+    if (t) {
+      std::fclose(t);
+      m.load_dump(root, step - 1);
+      if (cfg.bbc == 3) ph.surface.initialize(m);
+      ph.sgs.initialize(m);
+      ph.have_turb = true;
+    }
+  }
+  if (solve1) {
     m.dyn().begin_tendencies();
+    if (cfg.use_tke()) {
+      m.ten().tketen.fill(0.0_r);
+      ph.sgs.add_tendencies(m);
+    }
     LargeScaleForcing lsf;
     if (cfg.testcase >= 1) lsf.add_tendencies(m);
     m.dyn().end_tendencies(m.dt());
     for (const auto& n : ten) compare(m, n, s1, n, "solve1");
+    if (cfg.use_tke()) compare(m, "tketen", s1, "tketen", "solve1");
   }
 
   set_state(m, s1);
@@ -144,8 +230,8 @@ void check_stages(Model& m, MorrisonProcess& morrison, const std::string& root, 
   }
   if (cfg.ptype == 5) {
     for (const auto& n : new_fields(m, true)) m.read_field(s2, n, f.at(n).a, f.at(n).stag);
-    morrison.initialize(m);   // acts once
-    morrison.adjust(m);
+    ph.morrison.initialize(m);   // acts once
+    ph.morrison.adjust(m);
     for (const char* n : {"th3d", "pp3d", "rho", "prs"}) compare(m, n, mp, n, "morrison");
     for (const auto& q : cfg.qname) compare(m, "q3d_" + q, mp, "q3d_" + q, "morrison");
   }
@@ -163,6 +249,7 @@ void check_stages(Model& m, MorrisonProcess& morrison, const std::string& root, 
     for (const char* n : {"ppx", "rr", "rf"}) compare(m, n, n1, n, "solve3");
     if (cfg.ptype >= 1) for (const char* n : {"qpten", "qtten", "qvten", "qcten"}) compare(m, n, n1, n, "solve3");
   }
+  if (cfg.use_tke()) check_turb(m, ph, root, step);
 }
 
 // Columns (grid metrics, base state, damping, forcing) over all their levels.
@@ -252,17 +339,18 @@ void check_halos(Model& m, const std::string& root, int step) {
 }
 
 int run(int argc, char** argv) {
-  if (argc < 3) { std::fprintf(stderr, "usage: cm1k_validate <case dir> stages|run|time|init|halos N... [--tol X] [--tile X Y] [--write D] [--init]\n"); return 2; }
+  if (argc < 3) { std::fprintf(stderr, "usage: cm1k_validate <case dir> stages|turb|run|time|init|halos N... [--tol X] [--tile X Y] [--write D] [--init] [--from N]\n"); return 2; }
   const std::string dir = argv[1], mode = argv[2];
   std::vector<int> steps;
   std::string write_dir;
-  int tx = 1, ty = 1;
+  int tx = 1, ty = 1, from = 0;
   bool own_init = mode == "init";
   // default: round-off accumulated over one step (stages)
   g_tol = sizeof(Real) == 4 ? 2.0e-4 : 2.0e-10;
   for (int n = 3; n < argc; ++n) {
     if (!std::strcmp(argv[n], "--tol") && n + 1 < argc) g_tol = std::atof(argv[++n]);
     else if (!std::strcmp(argv[n], "--tile") && n + 2 < argc) { tx = std::atoi(argv[++n]); ty = std::atoi(argv[++n]); }
+    else if (!std::strcmp(argv[n], "--from") && n + 1 < argc) from = std::atoi(argv[++n]);
     else if (!std::strcmp(argv[n], "--write") && n + 1 < argc) write_dir = argv[++n];
     else if (!std::strcmp(argv[n], "--init")) own_init = true;
     else steps.push_back(std::atoi(argv[n]));
@@ -280,7 +368,7 @@ int run(int argc, char** argv) {
   const std::string root = dir + "/dump";
   Model m(cfg, d);
   if (own_init) initialize_case(m, InitConfig::from_namelist(nl, cfg));
-  else m.load_dump(root, 0);
+  else m.load_dump(root, from);
   const DumpReader r0(m.dump_dir(root, 0));
   if (g_rank == 0)
     std::printf("%s: %d x %d x %d on %d x %d ranks, Real %d bytes, %s, nsound %d\n", dir.c_str(), cfg.nx, cfg.ny, cfg.nz,
@@ -298,8 +386,14 @@ int run(int argc, char** argv) {
   } else if (mode == "halos") {
     for (int n : steps) check_halos(m, root, n);
   } else if (mode == "stages") {
-    MorrisonProcess morrison;
-    for (int n : steps) check_stages(m, morrison, root, n);
+    Physics ph;
+    for (int n : steps) check_stages(m, ph, root, n);
+  } else if (mode == "turb") {
+    Physics ph;
+    for (int n : steps) {
+      if (g_rank == 0) std::printf("step %d\n", n);
+      check_turb(m, ph, root, n);
+    }
   } else if (mode == "run" || mode == "time") {
     m.add_default_processes();
     m.require_complete();
@@ -322,6 +416,9 @@ int run(int argc, char** argv) {
         const DumpReader r(m.dump_dir(root, n));
         for (const char* v : {"ua", "va", "wa", "ppi", "tha", "rho", "prs"}) compare(m, v, r, v, "run");
         for (const auto& q : cfg.qname) compare(m, "qa_" + q, r, "qa_" + q, "run");
+        // not the surface fields and eddy viscosities: the Fortran dumps its
+        // state before the surface layer and sub-grid scheme update them
+        if (cfg.use_tke()) compare(m, "tkea", r, "tkea", "run");
       }
       if (!write_dir.empty()) m.write_dump(write_dir);
     }
