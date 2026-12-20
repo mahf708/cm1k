@@ -1,0 +1,378 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{array}\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{graphicx,booktabs,amsmath,siunitx,xcolor,tikz,caption,enumitem}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds}
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=1pt,topsep=3pt}
+\sisetup{group-separator={,},group-minimum-digits=4}
+\newcommand{\cmk}{\texttt{cm1k}}
+
+\title{\textbf{cm1k: a bit-reproducible GPU port of the CM1 large-eddy model\\for 200 km trade-cumulus simulations}}
+\author{Naser Mahfouz \and Maria J. Chinita\\[2pt]
+\small Draft of 20 December 2026. Author list and order to be decided.}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+We describe \cmk, a port of the UCLA version of Cloud Model 1 (CM1, release 21.0) from Fortran to C++ with Kokkos, written to run large-eddy simulations (LES) of shallow trade-wind cumulus on domains of $200\times200$~km at 20--40~m grid spacing on GPUs.
+The port covers the configuration of the MAGPIE campaign LES: the fully compressible time-split dynamical core with fifth-order WENO advection, 1.5-order TKE sub-grid turbulence, a revised MM5 surface layer, Morrison two-moment microphysics, RRTMG radiation, a Galilean-translated grid, parallel netCDF output and restarts.
+The acceptance test is the Fortran model itself.
+In single precision, the production precision, \cmk\ reproduces the Fortran state bit for bit on CPUs, NVIDIA A100 and AMD MI250X GPUs, for every part of a time step and over free runs of up to 4000 steps, independently of the number of MPI ranks.
+Over the full 6~h BOMEX and 24~h RICO intercomparison cases it gives the same 60~s statistics as the Fortran run with the same random numbers; independent double-precision members are statistically indistinguishable from a 48-member (BOMEX) and 16-member (RICO) Fortran seed ensemble.
+On Frontier, the speed per GPU stays within 4\% from 1 to 4096 GPU dies ($2.6\times10^{11}$ points), and a 6~h cloudy run of the 40~m grid ($4.1\times10^{9}$ points) took 43~min on 64 nodes.
+From these runs we estimate that one simulated day costs about 190 Frontier node-hours at 40~m and 1,500 to 3,600 node-hours at 20~m, depending on the vertical grid.
+The MAGPIE case itself has not been run; its forcing code and inputs are not yet in the reference model.
+\end{abstract}
+
+%=====================================================================
+\section{Introduction}
+
+Trade-wind cumulus organise on scales of tens to hundreds of kilometres, while the turbulence that feeds them lives at metres to tens of metres.
+An LES that resolves both needs a domain far larger than the 6--13~km of the classical intercomparison cases \citep{siebesma2003,vanzanten2011}.
+\citet{lamaakel2023} ran LES of precipitating shallow cumulus at 40~m on domains from $40\times40$ to $320\times320$~km$^2$: mean profiles were similar across domains, but domains of 40~km or less missed mesoscale features about 100~km long, and fluxes, variances and horizontal length scales converged only at $160\times160$~km$^2$ or more.
+The MAGPIE campaign near Barbados in August 2023 sampled exactly this range of scales, and its overview paper calls for LES above 100~km at 40~m and below 50~km at 20~m \citep{reid2026}.
+
+Such ``giga-LES'' runs exist but are rare.
+\citet{khairoutdinov2009} simulated deep tropical convection over $204.8\times204.8$~km at 100~m with SAM; the run took about a week of wall time.
+\citet{bogenschutz2025} repeated that set-up on GPUs with the doubly periodic configuration of E3SM's SCREAM, in under 2~h per simulated day on 512 Perlmutter GPU nodes; that model has no horizontal turbulent diffusion, so it is a convection-permitting model at LES resolution rather than an LES in the strict sense.
+The MAGPIE LES are currently run with the UCLA version of CM1 \citep{bryan2002} on CPUs, where a preliminary estimate for the multi-day giga-LES was about 5 million CPU core-hours (Chinita et al., talk at the SA3NDBAR review, December 2025).
+
+This paper describes \cmk, a C++/Kokkos \citep{trott2022} port of that model, and the evidence that it is the same model.
+We make three choices that shape everything else:
+\begin{enumerate}
+\item \textbf{The Fortran model is the oracle.} The UCLA copy of CM1 (\texttt{mchinita/cm1-ucla}, commit \texttt{78c10fc}) is pinned as a submodule. Every result below compares against it, not against papers or stock CM1.
+\item \textbf{Bit-for-bit, not ``close''.} The port keeps the order of every floating-point operation, so that in single precision the C++ and Fortran states can be compared for exact equality. A difference of one bit then marks a bug, a compiler effect, or a deliberate change, and each is found and named.
+\item \textbf{Port only what the LES use.} Of CM1's 85 source files (about 249,000 lines) the MAGPIE configuration touches 48 (about 158,000 lines), and within them only the code paths its namelists switch on. Every option that is not ported stops the run with an error.
+\end{enumerate}
+
+Section~\ref{sec:model} lists what was ported, Section~\ref{sec:design} the design choices that make exact reproduction possible on GPUs, Section~\ref{sec:verif} the verification, Section~\ref{sec:perf} the performance, and Section~\ref{sec:cost} the cost of the target runs.
+Section~\ref{sec:limits} lists what is missing.
+All numbers come from the test reports in the \cmk\ repository (\texttt{docs/reports/00}--\texttt{11}), where each has its run, file and job number.
+
+%=====================================================================
+\section{The model and what was ported}\label{sec:model}
+
+CM1 solves the fully compressible, non-hydrostatic equations with a time-split third-order Runge--Kutta scheme: slow tendencies (advection, turbulence, forcing, physics) once per stage, and acoustic sub-steps that are explicit in the horizontal and implicit in the vertical \citep{wicker2002}.
+Table~\ref{tab:scope} lists the components of the MAGPIE configuration and their state in \cmk.
+
+\begin{table}[ht]\centering\footnotesize
+\caption{Components of the MAGPIE LES configuration and their state in \cmk\ (main branch at \texttt{7ef1a65}). ``Bitwise'' means the single-precision state equals the Fortran's in every bit.}\label{tab:scope}
+\begin{tabular}{@{}llll@{}}\toprule
+Component & Namelist & Reference & State in \cmk \\\midrule
+Dynamics: RK3, acoustic steps, WENO5 & \texttt{psolver=3}, \texttt{weno\_order=5} & \citep{wicker2002,jiang1996} & bitwise \\
+Adaptive time step & \texttt{adapt\_dt=1} & & bitwise \\
+Rayleigh damping, large-scale forcing, Coriolis & \texttt{irdamp}, \texttt{icor} & & bitwise \\
+Dry-mass correction & \texttt{apmasscon=1} & & bitwise (sum exact; see \S\ref{sec:dp}) \\
+1.5-order TKE sub-grid model & \texttt{sgsmodel=1}, \texttt{tconfig=1,2} & \citep{deardorff1980} & bitwise \\
+Surface layer & \texttt{sfcmodel=1,3} & \citep{jimenez2012} & bitwise \\
+Morrison two-moment microphysics & \texttt{ptype=5} & \citep{morrison2009} & bitwise, warm and ice \\
+RRTMG long- and shortwave & \texttt{radopt=2} & \citep{iacono2008} & bitwise \\
+Moving grid & \texttt{imove=1} & & bitwise \\
+Initial state, random perturbations & \texttt{testcase=3,7} & & bitwise \\
+Output (netCDF, CM1 layout) and restarts & \texttt{output\_filetype=5} & & see \S\ref{sec:io} \\\midrule
+MAGPIE forcing, nudging, SST & \texttt{testcase=17} & & not ported (code not in oracle) \\
+Budget diagnostics, Cn$^2$ & & & not ported \\\bottomrule
+\end{tabular}
+\end{table}
+
+The port is about 15,000 lines of C++ in \texttt{src/} (measured at \texttt{7ef1a65}), built on EKAT, the Kokkos layer of E3SM's atmosphere model \citep{bertagna2019}.
+It runs on CPUs, NVIDIA GPUs (CUDA) and AMD GPUs (HIP) from the same source; the HIP build needed no source change.
+
+%=====================================================================
+\section{Design for exact reproduction}\label{sec:design}
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[font=\small, box/.style={draw=black!70, rounded corners=2pt, minimum height=7mm, align=center, inner sep=3pt},
+  dyn/.style={box, fill=blue!8}, phys/.style={box, fill=orange!15}, ar/.style={-{Stealth[length=2mm]}, thick, black!60}]
+\node[dyn]  (b) {1. begin tendencies};
+\node[phys, right=4mm of b] (a) {2. physics adds tendencies\\\scriptsize (turbulence, radiation)};
+\node[dyn,  right=4mm of a] (e) {3. end tendencies};
+\node[dyn,  right=4mm of e] (adv) {4. RK3 + acoustic\\sub-steps};
+\node[phys, below=8mm of adv] (adj) {5. microphysics\\\scriptsize adjusts $\theta, q, \pi', \rho$};
+\node[dyn,  left=4mm of adj] (f) {6. finish: halos,\\\scriptsize new $\to$ old};
+\node[phys, left=4mm of f] (d) {7. diagnose at $n{+}1$\\\scriptsize surface, radiation, $K$};
+\node[box, fill=gray!10, left=4mm of d] (io) {output,\\restart};
+\draw[ar] (b)--(a); \draw[ar] (a)--(e); \draw[ar] (e)--(adv); \draw[ar] (adv)--(adj); \draw[ar] (adj)--(f); \draw[ar] (f)--(d); \draw[ar] (d)--(io);
+\draw[ar, dashed] (d.north) to[out=110,in=-70] node[right, font=\scriptsize]{next step} (b.south);
+\end{tikzpicture}
+\caption{One time step of \cmk. Blue: the dynamical core (CM1's \texttt{solve1}, \texttt{solve2}, \texttt{solve3}). Orange: physics processes, which plug in through three hooks of one interface and never call each other. The order is CM1's; it is fixed so that every process sees the same inputs as in the Fortran.}\label{fig:step}
+\end{figure}
+
+\paragraph{Fortran shapes in C++.}
+Arrays are \texttt{FArray<Rank>} views with the Fortran bounds and layout ($i$ fastest), so \texttt{ua(i,j,k)} names the same element in both codes and the two can be read side by side.
+Fortran loop nests become \texttt{Kokkos::parallel\_for} over the same index ranges; vertical recurrences become one thread per column with a serial loop in $k$.
+Physics schemes are \emph{processes} with declared fields, in the manner of E3SM's EAMxx \citep{donahue2024}: the order of one step and the halo points each process may rely on are written down once (Fig.~\ref{fig:step}; \texttt{docs/STATE.md}).
+
+\paragraph{Floating point.}
+Both codes are built without fused multiply-add (\texttt{-ffp-contract=off}) and without fast-math, and \cmk\ keeps the Fortran's parentheses.
+The remaining source of difference is the math library: on a GPU, \texttt{exp}, \texttt{log} and \texttt{pow} round differently from glibc.
+In single precision \cmk\ therefore carries glibc's algorithms for these functions onto the device; tested over all $2^{32}$ floats, \texttt{exp} differs from glibc~2.38 for 2 inputs and \texttt{log} for none, and \texttt{pow} for 5 of $4.9\times10^9$ pairs, all in the last bit.
+In double precision the GPU's own functions are used, which is why double-precision GPU runs agree only to round-off (\S\ref{sec:dp}).
+
+\paragraph{Random numbers.}
+The initial perturbations use gfortran's \texttt{random\_number}, and CM1 draws the numbers of the whole domain on every rank.
+\cmk\ reproduces the gfortran generator bit for bit and jumps each rank to its own part of the sequence, so no rank draws $10^{10}$ numbers.
+
+\paragraph{Domain sums.}
+The dry-mass correction adds a domain sum to the pressure every step.
+The Fortran's sum depends on the loop order and hence on the number of ranks.
+\cmk\ sums exactly (an exact accumulator over blocks of levels), so its result does not depend on the decomposition. In single precision the difference does not reach the state (\S\ref{sec:verif}); in double precision it is the main source of drift (\S\ref{sec:dp}).
+
+\paragraph{Large arrays on GPUs.}
+Kokkos indexes CUDA device views with 32 bits.
+A species array of $2.2\times10^9$ elements stopped an A100 with an illegal address; \cmk's 4-d arrays now compute their own 64-bit offsets between species, which also passed at $4.4\times10^9$ elements.
+Column-physics work arrays (Morrison needs about 50 reals per point, RRTMG 99~kB per column) are processed in blocks that never exceed $2^{31}$ elements or a memory budget (1.5~GB and 4~GiB by default); results do not depend on the block size.
+
+\paragraph{Files.}\label{sec:io}
+Output and restarts go through PnetCDF in CM1's netCDF layout, collectively from all ranks.
+A restart file holds only owned points, so it does not depend on the decomposition, and every array carries a checksum over all bits and positions that is checked on the device after reading.
+Every process must declare each of its fields as restarted or recomputed; an undeclared field stops the run, because a forgotten field makes restarts silently inexact.
+On Perlmutter, Cray PnetCDF~1.12.3.13 wrote zeros without an error when single-precision data went into a double variable; \cmk\ converts before writing.
+
+%=====================================================================
+\section{Verification}\label{sec:verif}
+
+The test ladder follows the port brief: routine by routine, then every part of a time step from the Fortran's own input, then free runs from the model's own initial state, then statistics of full runs against a Fortran seed ensemble.
+The Fortran oracle was built with GNU~14 and \texttt{-ffp-contract=off} in single precision, and modified only to dump its state at chosen steps.
+
+\subsection{Bit-for-bit results}
+
+Table~\ref{tab:bits} condenses reports 01--09.
+``Identical'' means zero differing bits at every owned point of every compared field.
+
+\begin{table}[ht]\centering\footnotesize
+\caption{Single-precision comparisons with the Fortran. Counts are field comparisons identical / made. Sources: reports 01, 02, 03, 04, 07, 08, 09.}\label{tab:bits}
+\begin{tabular}{@{}L{4.6cm}L{5.4cm}L{2.9cm}L{2.2cm}@{}}\toprule
+Test & Cases & Hardware & Identical \\\midrule
+Every part of steps 1, 2, 10, 100 (dynamics) & dry bubble, stretched grid, BOMEX, RICO & CPU, A100 & 540/540 \\
+The same, 6 ranks against 6-rank Fortran & as above & CPU & 270/270 \\
+Whole microphysics step & BOMEX, RICO, supercell with ice, with hail & CPU, A100 & all (42--56 fields each) \\
+Every part of a cloudy step & BOMEX, RICO (rain), supercell (ice) & MI250X & 351/351, 351/351, 348/348 \\
+Surface layer and TKE, one call & BOMEX, RICO, 12 option runs, supercell, ice columns & CPU, A100 & all \\
+RRTMG, one call & 15 calls: RICO day and sunset, SS11, supercell & CPU, A100 & all 31 outputs \\
+Free run from own initial state & BOMEX, single, adaptive $\Delta t$ & 16 CPU ranks, 1 and 4 A100 & all, to step 4000 \\
+Free run with radiation & RICO across sunset, RRTMG every 45~s & 64 CPU ranks, 1 A100 & all, to step 600 \\
+Free run, moving grid & RICO, \texttt{imove=1}, \texttt{sfcmodel=3} & CPU, A100 & all \\\bottomrule
+\end{tabular}
+\end{table}
+
+Runs on different numbers of ranks or GPUs end with the same state checksum: 1 to 32 A100s, 1 and 4 Frontier GPU dies, and for the 200~km grids from 32 to 4096 dies (\S\ref{sec:perf}).
+A run stopped and continued from a restart file gives the bits of a straight run on any rank count; in single precision a file written on CPUs also continues on A100s with the CPU's bits (report 05).
+
+\subsection{Double precision}\label{sec:dp}
+
+In double precision \cmk\ agrees with the Fortran within $2\times10^{-10}$ of each field's maximum per step, and free runs drift apart: for RICO over cold water, by $4\times10^{-3}$ of the Exner perturbation after 400 steps.
+The cause is the dry-mass sum.
+With the same exact sum patched into the Fortran (\texttt{oracle/exact\_mass.patch}), \cmk\ is bit-identical in double precision on CPUs too: 126 of 126 fields over 400 steps of that case, 72 of 72 for the supercell.
+The flow amplifies the initial last-bit difference by more than $10^6$ between steps 100 and 400, and the Fortran does the same between two of its own rank counts ($2$--$9\times10^{-4}$ in vapour after 400 steps).
+On GPUs, double precision additionally differs through the device's \texttt{pow}, \texttt{exp} and \texttt{log}: in RRTMG by at most $2\times10^{-11}$ of the largest value for equal inputs, in Morrison by at most $10^{-12}$ of the change the scheme makes.
+
+\subsection{Full BOMEX and RICO}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\textwidth]{../reports/img/08_bomex_rico.png}
+\caption{Full BOMEX (6~h, top) and RICO (24~h, bottom) with the original namelists. Orange: \cmk\ on one A100 in single precision. Thick blue, underneath: the Fortran with the same random numbers. Grey: range of Fortran runs with other random numbers (48 for BOMEX, 16 for RICO). The orange line lies on the blue one in every panel. Profiles are means over hours 3--6 (BOMEX) and 20--24 (RICO), the shaded windows of the time series. From report 08.}\label{fig:bomexrico}
+\end{figure}
+
+Turbulence makes two runs with different random perturbations diverge point by point, so the test of a full run is statistical.
+We built Fortran seed ensembles of 48 BOMEX and 16 RICO members (report 00; 9.3 node-hours on Perlmutter CPUs).
+Figure~\ref{fig:bomexrico} and Table~\ref{tab:stats} show the result: with the Fortran's random numbers, \cmk\ follows the Fortran run to rounding for all 6~h of BOMEX and all 24~h of RICO.
+Twelve BOMEX and eight RICO \cmk\ runs started from the random numbers of Fortran ensemble members follow their partners in the same way: in the 293 variables that both models write, the largest relative difference is $6\times10^{-5}$, in third moments, which CM1 sums partly in single precision and \cmk\ in double.
+
+\begin{table}[ht]\centering\small
+\caption{Means over hours 3--6 (BOMEX) and 20--24 (RICO). Fortran ensemble: mean $\pm$ standard deviation (lowest to highest). Published ranges as read from the intercomparison papers. From \texttt{cm1out\_diag.nc}, every 60~s; report 08.}\label{tab:stats}
+\begin{tabular}{@{}lccll@{}}\toprule
+ & \cmk, A100 & Fortran, same seed & Fortran, other seeds & Published LES \\\midrule
+\multicolumn{5}{@{}l}{\textit{BOMEX} (48 members; \citet{siebesma2003}, 10 models)}\\
+Cloud cover (\%) & 8.77 & 8.77 & $9.56\pm0.38$ (8.91--10.57) & 8 to 17 \\
+Liquid water path (g\,m$^{-2}$) & 5.95 & 5.95 & $6.63\pm0.35$ (5.70--7.62) & about 5 to 11 \\
+Peak cloud fraction (\%) & 5.29 & 5.29 & $5.69\pm0.22$ (5.25--6.30) & about 6 \\
+Peak total TKE (m$^2$\,s$^{-2}$) & 0.480 & 0.479 & $0.440\pm0.009$ (0.419--0.456) & -- \\\midrule
+\multicolumn{5}{@{}l}{\textit{RICO} (16 members; \citet{vanzanten2011}, precipitating runs)}\\
+Cloud cover (\%) & 15.8 & 15.8 & $15.4\pm0.3$ (14.9--16.0) & 9 to 38 \\
+Liquid water path (g\,m$^{-2}$) & 21.4 & 21.4 & $20.0\pm0.9$ (18.9--22.7) & 4.8 to 47.7 \\
+Rain water path (g\,m$^{-2}$) & 1.69 & 1.69 & $1.46\pm0.40$ (0.93--2.66) & 0.1 to 20.6 \\
+Surface rain (mm\,day$^{-1}$) & 0.074 & 0.074 & $0.067\pm0.028$ (0.029--0.144) & 0 to 1.1 \\
+Rain onset, 0.01 mm fallen (h) & 22.6 & 22.6 & $19.9\pm1.7$ (16.2--22.9) & -- \\\bottomrule
+\end{tabular}
+\end{table}
+
+Two details of Table~\ref{tab:stats} need comment.
+First, the BOMEX run with CM1's stock random numbers is itself an outlier of the Fortran ensemble: its near-surface TKE is 4.8 standard deviations above the ensemble mean, through the $u$ variance at 20~m, and its cloud cover is below all 48 members.
+The noise itself showed no fault (same amplitude, no spatial or inter-member correlation); eight runs with the same numbers and a slightly different first time step ended between $-0.5$ and $+3.8$ standard deviations.
+We read this as a rare flow state, not a bug, but the evidence is thin (Fisher test, $p=0.14$).
+Second, the peak TKE of \cmk\ is 0.001 higher than the Fortran's. The likely reason is that the two define resolved TKE differently in the output (four resolved-TKE variables differ by 1--2\%): CM1 averages the velocities of the last two steps, \cmk\ uses the velocities at the output time, as for all other variances.
+
+Because the same-seed runs carry the same bits, they cannot test the statistics independently.
+Double-precision members, which drift from the Fortran (\S\ref{sec:dp}), can.
+For 24 BOMEX members, cloud cover, liquid water path and peak cloud fraction agree with the 48 Fortran members ($t$-tests, $p=0.13$, 0.67, 0.27); peak TKE is 1.2\% higher ($p=0.03$), of which a tenth is the TKE definition above; with four quantities tested, one at $p=0.03$ may be chance.
+For 16 RICO members, none of seven quantities, rain included, differs from the 16 Fortran members ($p=0.33$ to 0.96).
+
+The acceptance criterion agreed for the project is that independent \cmk\ members lie within the Fortran mean $\pm3\sigma$ at every profile level and in every time-series metric about as often as Fortran members do against their own ensemble.
+This test has more than 600 values per member, many of them skewed, so a correct run often fails it: only 19 of 48 Fortran BOMEX members and 2 of 16 RICO members pass.
+Independent \cmk\ members pass at 29\% (BOMEX, 7 of 24) and 31\% (RICO, 5 of 16), against 40\% and 12\% for the Fortran (Fisher tests, $p=0.44$ and 0.39).
+For RICO the check is weak, since even 0 of 16 would not differ significantly; the equal bits and the $t$-tests are the stronger evidence.
+
+\subsection{Output}
+
+\cmk\ writes CM1's snapshot, statistics and profile files with the same names, units and layout, including the averages over cloud, cloud-core, updraft and downdraft points.
+After 100 steps of BOMEX and RICO, every shared snapshot variable and all 110 statistics agree with the Fortran within $10^{-5}$ of their range; the profiles differ only in resolved TKE (the definition above) and, in single precision, in third moments (up to $2\times10^{-2}$ relative), for the summation reason above (report 06).
+The budgets are not written yet.
+
+%=====================================================================
+\section{Performance}\label{sec:perf}
+
+All runs are single precision unless stated.
+Perlmutter nodes hold four A100s (40 or 80~GB); Frontier nodes hold four MI250X, each two graphics compute dies (GCDs) of 64~GB that the program sees as two GPUs.
+
+\subsection{One GPU}
+
+The dynamics with one water species runs at $1.19\times10^8$ point-steps per second on an A100 (40~GB), from 20 to 44 million points per GPU; double precision runs at $0.68\times10^8$ (report 01).
+One MI250X GCD reaches 0.72 of that after tuning, so a whole MI250X is about 1.4 A100s (report 09).
+Nearly every kernel is limited by memory traffic (1.0--1.4~TB/s on the A100), not arithmetic.
+The work of report 11 therefore aimed to read and write less, without changing the order of any operation (Fig.~\ref{fig:kernels}): the vertical acoustic matrix is factored once per Runge--Kutta stage instead of every acoustic sub-step, advection mass fluxes are recomputed where used instead of stored, clear columns skip the large microphysics kernel, and RRTMG passes four spectral points through a column together.
+Full-physics steps became 1.3 to 1.7 times faster with the same bits; on the 40~m giga-LES set-up, 64 A100s went from 1.42 to 0.84~s per step.
+Fusing advection kernels was tried and was slower, because the fused kernels ran out of registers.
+
+\begin{figure}[ht]\centering
+\includegraphics[width=0.55\textwidth]{fig/a100_kernels.pdf}
+\caption{Time per step of the largest parts of a clear-sky step on one A100, 20~m grid with 10~m levels, before and after the A100 work of report 11. Every bit of the result is unchanged. Halo exchange (16~ms) and turbulence (52~ms before) are not shown.}\label{fig:kernels}
+\end{figure}
+
+A portability lesson came from AMD's compiler: after these changes, cloudy steps on MI250X gained only 12\% because the cloud kernel became 1.4 times slower.
+Its lambda captured the list of cloudy columns before the column structure, and ROCm~7.1.1 then compiled the kernel with 2951 stack accesses instead of 664.
+Reordering the capture fixed it (197 instead of 278~ms per step) and changed nothing on the A100.
+
+The only like-for-like timing against the Fortran is on the small intercomparison domains, where the GPU is underused: full BOMEX ($64\times64\times75$) took 2.6~min on one A100 and 2.3~min with the Fortran on 64 Perlmutter CPU cores; RICO ($128\times128\times100$) took 21.5 and 47~min (reports 00 and 08).
+A comparison at production size, on equal node counts, has not been made.
+
+\subsection{Scaling}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\textwidth]{fig/scaling.pdf}
+\caption{(a) Weak scaling: speed per GPU relative to the smallest run, for the dynamics alone ($768^2\times75$ points per GPU) on A100 and MI250X, and for all physics without clouds ($625^2\times164$ per GCD) on MI250X up to 4096 GCDs. (b) Strong scaling of the three target grids on Frontier, all physics, clear steps, first version of the code (before the kernel work of report 11); dotted lines are ideal. (c) Estimated Frontier node-hours (and wall time) for one simulated day of RICO-like convection with the current code, at the node counts that fit Frontier's wall-time limits. From reports 03, 09 and 10.}\label{fig:scaling}
+\end{figure}
+
+We define three target grids on a $200\times200$~km domain: A, 40~m with 164 levels (24.3~m spacing, $4.1\times10^9$ points, $\Delta t=2$~s); B, 20~m with 164 levels ($1.6\times10^{10}$ points, 1~s); C, 20~m with 400 levels ($4\times10^{10}$ points, 1~s).
+They run with the RICO sounding and forcing and the physics switches of the MAGPIE runs (Morrison, RRTMG, \texttt{sfcmodel=3}, \texttt{tconfig=2}, moving grid).
+This is \emph{not} the MAGPIE case.
+The RICO sounding ends at 4~km, so grid C squeezes the 400 levels of a 20~m isotropic grid to 8~km into 4~km; the cost per point does not depend on level heights, but the clouds do.
+
+Weak scaling is flat (Fig.~\ref{fig:scaling}a): with $625\times625\times164$ points per GCD, the step time varies between 1.787 and 1.845~s from 1 to 4096 GCDs (512 nodes, $2.6\times10^{11}$ points, 122 times $2^{31}$).
+Strong scaling (Fig.~\ref{fig:scaling}b) holds down to about 8 million points per GCD: grid A keeps 100\% efficiency from 32 to 512 GCDs, B 96\% from 256 to 2048.
+At 4 million points per GCD (B on 4096 GCDs) efficiency falls to 77\%; the halo exchange is the likely cause, not yet measured.
+Runs of one grid on different GCD counts end with equal checksums.
+
+Memory sets the smallest machine.
+One GCD (64~GB) holds $1000\times1000\times164$ points ($900\times900$ peaks at 56,893~MiB) and runs out of memory at $1015\times1015$; an 80~GB A100 holds $1100\times1100\times164$.
+So grid A needs at least 4 Frontier nodes, B 13 and C 32 (estimated from an array count that is 4--6\% below measured peaks).
+
+\subsection{Files}
+
+At full size, a 413~GB snapshot of grid A took 42~s from 8 Frontier nodes (10~GB/s), and a 1.65~TB snapshot of grid B 12~s from 128 nodes in 16 files (132--141~GB/s).
+Restart files of 465~GB and 1.86~TB were written in 44 and 22~s, and the continued runs reproduced the straight runs' checksums (report 10).
+On Perlmutter, an 8.4-billion-point restart (783~GB) took 45~s to write from 32 GPU nodes and 88~s to read (report 05).
+Lustre striping matters: one stripe is eight times slower than 16, so \cmk\ chooses the stripe count itself.
+
+%=====================================================================
+\section{The cost of the target runs}\label{sec:cost}
+
+Grid A was run for 6 simulated hours with clouds and rain on 64 Frontier nodes (512 GCDs), radiation every 300~s and profiles every 600~s.
+With $\Delta t=2$~s it took 43~min including start-up and files, at 0.241~s per step in hour~6; all 360 output checksums equal those of the run before the kernel work.
+A second run with $\Delta t=3$~s was stable for the 6~h (largest Courant number 1.32, still rising) and needed 16\% less wall time.
+The two runs agree within 2\% hour by hour in cloud cover, cloud water path and surface fluxes; rain differs by up to 20\%, with either sign, which a single pair of runs cannot attribute to the time step rather than chance.
+
+\begin{table}[ht]\centering\small
+\caption{Estimated cost of one simulated day of RICO-like convection, single precision, hourly snapshots and a restart every 6~h. Grid A is extrapolated from the 6~h cloudy run; B and C from 60 steps each with the cloud cost of A (cloudy steps 27\% dearer than clear ones). Perlmutter: grid A measured on 64 A100s for clear steps, B and C projected assuming flat weak scaling. From report 10.}\label{tab:cost}
+\begin{tabular}{@{}lrrrrr@{}}\toprule
+Grid & Points & Machine & Nodes & Wall time (h) & Node-hours \\\midrule
+A, 40~m, 164 levels & $4.1\times10^{9}$ & Frontier & 64 & 3.0 & 189 \\
+B, 20~m, 164 levels & $1.6\times10^{10}$ & Frontier & 256 & 5.9 & 1,501 \\
+C, 20~m, 400 levels & $4.0\times10^{10}$ & Frontier & 256 & 14.2 & 3,628 \\\midrule
+A & & Perlmutter & 16 & 11.7 & 187 \\
+B & & Perlmutter & 64 & 23.1 & 1,478 \\
+C & & Perlmutter & 157 & 23.0 & 3,605 \\\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:cost} gives the result.
+A day of grid B fits in one 12-hour Frontier job on 256 nodes, a day of C in two.
+The data volume is the harder constraint: hourly snapshots with all fields are 9.9~TB per simulated day for A, 40~TB for B and 97~TB for C, and one restart file is 0.5, 1.9 and 4.5~TB.
+
+Three things could move these numbers.
+The time step: $\Delta t=3$~s saves 16\% on grid A, while strong updraughts on the 10~m levels of grid C may force a shorter step (at 11~m\,s$^{-1}$ and 1~s the vertical Courant number there is already 1.1).
+Deeper, more organised clouds than RICO's load some GPUs more than others; six hours of RICO have few cloud clusters.
+And radiation, which is 1--3\% of the cost at a 300~s interval, would be about five times that at the 60~s interval of the current MAGPIE runs.
+
+For orientation only: the preliminary CPU estimate of about 5 million core-hours (Introduction) was for several days on a $164\times164\times8$~km domain at an isotropic 20--40~m, in Fortran; seven days of grid C at the estimate above would be about 25,000 Frontier node-hours.
+The grids, the forcing and the hardware differ, so we draw no speed-up factor from this comparison.
+
+%=====================================================================
+\section{Limitations and open problems}\label{sec:limits}
+
+\begin{itemize}
+\item \textbf{The MAGPIE case has not been run.} Its time-varying forcing, nudging and SST code (\texttt{testcase=17}) and its input files are not yet in the reference model. All large runs here use RICO forcing.
+\item \textbf{Clouds at scale.} Only 6~h of grid A were run with clouds; B and C were timed for 60 clear steps. Load imbalance from organised convection is unmeasured.
+\item \textbf{Double precision on GPUs} agrees with the Fortran only statistically, because of the device math library; double precision has not been run at full size.
+\item \textbf{Missing diagnostics:} budgets in the profile file, Cn$^2$, spectra, radiation fields in the netCDF output.
+\item \textbf{Speed at small subdomains:} efficiency falls to 77--78\% at 4 to 10 million points per GCD on 512 nodes; overlapping halo exchange with computation has not been tried. On A100s the acoustic sub-steps are now 45--48\% of a step and close to memory speed.
+\item \textbf{No production-size comparison with the Fortran} on the same hardware and node count.
+\end{itemize}
+
+The port also surfaced issues in the Fortran, reported to its maintainers.
+With a model top below about 191~hPa, CM1's RRTMG shortwave leaves five of its 14 bands dark: RICO receives 949.7 instead of 1023.5~W\,m$^{-2}$ at the top, 7.2\% less, and the 8~km top of a 20~m isotropic grid would be affected (\cmk\ corrects it with \texttt{rad\_full\_sun=1}, off by default; \texttt{cm1-ucla\#2}).
+The hour angle ignores the start minute.
+The adiabatic-parcel diagnostic \texttt{qc\_ad} searches only 20~K above the dry temperature and overestimates cloud water when more than about 8~g\,kg$^{-1}$ condense (\texttt{cm1-ucla\#3}).
+The point count \texttt{nx*ny*nz} in the dry-mass correction is a default integer and overflows above $2^{31}$ points, so the Fortran cannot run the 200~km grids without a fix.
+
+%=====================================================================
+\section{Summary}
+
+\cmk\ is CM1 on GPUs, verified against CM1 itself.
+In single precision it reproduces the Fortran bit for bit for every component the MAGPIE configuration uses, on CPUs, NVIDIA and AMD GPUs, and on any decomposition; in double precision the remaining differences trace to one domain sum and the GPU math library.
+Over the BOMEX and RICO intercomparison cases its statistics are those of the Fortran.
+On Frontier it scales from one GPU die to 4096 within 4\% at fixed work per die, and a day of a $200\times200$~km trade-cumulus LES costs an estimated 190 node-hours at 40~m and 1,500--3,600 node-hours at 20~m.
+The next test is the MAGPIE case itself, first on a small domain against a Fortran seed ensemble, then at 200~km.
+
+%=====================================================================
+\section*{Code and data availability}
+Source: \url{https://github.com/mahf708/cm1k} (private), main at \texttt{7ef1a65}; the Fortran oracle is the pinned submodule \texttt{mchinita/cm1-ucla} at \texttt{78c10fc}.
+Test reports, with job numbers and paths of every run, are in \texttt{docs/reports}; the dated work log is in \texttt{docs/worklog}.
+Figure~\ref{fig:scaling} and \ref{fig:kernels} are drawn by \texttt{docs/paper/figs.py} from the numbers in those reports.
+
+\section*{How the port was made}
+The port was written on 19 and 20 December 2026 by AI coding agents (Claude, Anthropic) working in parallel threads under the direction of the authors, starting from an earlier, unvalidated C++ port of stock CM1.
+Each component was developed against Fortran state dumps, tested first on CPU and then on GPUs, and its code read by two other models (OpenAI's codex and Google's Gemini through agy) before merging; their findings and the fixes are listed in each report.
+Every claim above was checked against the Fortran or measured; the authors are responsible for the scientific content.
+
+\section*{Acknowledgements}
+Computing time: NERSC Perlmutter (ALCC project m5451; E3SM and m1867 GPU allocations) and OLCF Frontier (project cli115).
+
+\small
+\begin{thebibliography}{99}
+\bibitem[Bertagna et al.(2019)]{bertagna2019} Bertagna, L., Deakin, M., Guba, O., Sunderland, D., Bradley, A.~M., Tezaur, I.~K., Taylor, M.~A., and Salinger, A.~G.: HOMMEXX 1.0: a performance-portable atmospheric dynamical core for the Energy Exascale Earth System Model, \emph{Geosci. Model Dev.}, 12, 1423--1441, 2019.
+\bibitem[Bogenschutz et al.(2025)]{bogenschutz2025} Bogenschutz, P., Clevenger, T.~C., Bradley, A.~M., Caldwell, P.~M., Beydoun, H., Mahfouz, N.~G., Keen, N.~D., et al.: High performance, high fidelity: a GPU-accelerated doubly-periodic configuration of the Simple Cloud-Resolving E3SM Atmosphere Model version 1 (DP-SCREAMv1), \emph{J. Adv. Model. Earth Syst.}, 17, e2025MS005127, 2025.
+\bibitem[Bryan and Fritsch(2002)]{bryan2002} Bryan, G.~H. and Fritsch, J.~M.: A benchmark simulation for moist nonhydrostatic numerical models, \emph{Mon. Weather Rev.}, 130, 2917--2928, 2002.
+\bibitem[Deardorff(1980)]{deardorff1980} Deardorff, J.~W.: Stratocumulus-capped mixed layers derived from a three-dimensional model, \emph{Bound.-Layer Meteor.}, 18, 495--527, 1980.
+\bibitem[Donahue et al.(2024)]{donahue2024} Donahue, A.~S., Caldwell, P.~M., Bertagna, L., et al.: To exascale and beyond---The Simple Cloud-Resolving E3SM Atmosphere Model (SCREAM), a performance portable global atmosphere model for cloud-resolving scales, \emph{J. Adv. Model. Earth Syst.}, 16, e2024MS004314, 2024.
+\bibitem[Iacono et al.(2008)]{iacono2008} Iacono, M.~J., Delamere, J.~S., Mlawer, E.~J., Shephard, M.~W., Clough, S.~A., and Collins, W.~D.: Radiative forcing by long-lived greenhouse gases: calculations with the AER radiative transfer models, \emph{J. Geophys. Res.}, 113, D13103, 2008.
+\bibitem[Jiang and Shu(1996)]{jiang1996} Jiang, G.-S. and Shu, C.-W.: Efficient implementation of weighted ENO schemes, \emph{J. Comput. Phys.}, 126, 202--228, 1996.
+\bibitem[Jim\'enez et al.(2012)]{jimenez2012} Jim\'enez, P.~A., Dudhia, J., Gonz\'alez-Rouco, J.~F., Navarro, J., Montávez, J.~P., and Garc\'ia-Bustamante, E.: A revised scheme for the WRF surface layer formulation, \emph{Mon. Weather Rev.}, 140, 898--918, 2012.
+\bibitem[Khairoutdinov et al.(2009)]{khairoutdinov2009} Khairoutdinov, M.~F., Krueger, S.~K., Moeng, C.-H., Bogenschutz, P.~A., and Randall, D.~A.: Large-eddy simulation of maritime deep tropical convection, \emph{J. Adv. Model. Earth Syst.}, 1, 15, 2009.
+\bibitem[Lamaakel et al.(2023)]{lamaakel2023} Lamaakel, O., Venters, R., Teixeira, J., and Matheou, G.: Computational domain size effects on large-eddy simulations of precipitating shallow cumulus convection, \emph{Atmosphere}, 2023.
+\bibitem[Morrison et al.(2009)]{morrison2009} Morrison, H., Thompson, G., and Tatarskii, V.: Impact of cloud microphysics on the development of trailing stratiform precipitation in a simulated squall line: comparison of one- and two-moment schemes, \emph{Mon. Weather Rev.}, 137, 991--1007, 2009.
+\bibitem[Reid et al.(2026)]{reid2026} Reid, J.~S., et al.: Delaminating the marine atmospheric boundary and Saharan air layers: observations and modeling by MAGPIE to understand marine boundary and lower free-troposphere layer inhomogeneity over the northwest tropical Atlantic, \emph{Bull. Amer. Meteor. Soc.}, doi:10.1175/BAMS-D-25-0224.1, 2026.
+\bibitem[Siebesma et al.(2003)]{siebesma2003} Siebesma, A.~P., et al.: A large eddy simulation intercomparison study of shallow cumulus convection, \emph{J. Atmos. Sci.}, 60, 1201--1219, 2003.
+\bibitem[Trott et al.(2022)]{trott2022} Trott, C.~R., et al.: Kokkos 3: programming model extensions for the exascale era, \emph{IEEE Trans. Parallel Distrib. Syst.}, 33, 805--817, 2022.
+\bibitem[van Zanten et al.(2011)]{vanzanten2011} van Zanten, M.~C., et al.: Controls on precipitation and cloudiness in simulations of trade-wind cumulus as observed during RICO, \emph{J. Adv. Model. Earth Syst.}, 3, M06001, 2011.
+\bibitem[Wicker and Skamarock(2002)]{wicker2002} Wicker, L.~J. and Skamarock, W.~C.: Time-splitting methods for elastic models using forward time schemes, \emph{Mon. Weather Rev.}, 130, 2088--2097, 2002.
+\end{thebibliography}
+\end{document}
