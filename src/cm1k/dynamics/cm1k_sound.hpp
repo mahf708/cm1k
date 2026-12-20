@@ -27,12 +27,14 @@ public:
 
   // Advances s.u3d, v3d, w3d, pp3d. avg returns the velocities averaged over
   // the small steps (not yet multiplied by density). On the last stage s.ppx
-  // gets the divergence-damping term for the next time step.
+  // gets the divergence-damping term for the next time step. Reads u, v, w and
+  // pi of the start of the time step from s.ua, va, wa, ppi.
   void run(const Args& a, const State& s, const MassFlux& avg);
 
 private:
   Grid m_g;
   DynScratch m_w;
+  FArray2 m_col;            // coefficients that depend on the level only
   HaloExchange m_ppd;
 };
 

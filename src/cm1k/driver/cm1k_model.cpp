@@ -251,19 +251,30 @@ void Model::require_complete() const {
   if (m_c.ptype >= 1) need("microphysics", "ptype = " + std::to_string(m_c.ptype));
 }
 
+namespace {
+// a named part of the step for profilers (Kokkos Tools, nsys)
+struct Region {
+  explicit Region(const std::string& name) { Kokkos::Profiling::pushRegion(name); }
+  ~Region() { Kokkos::Profiling::popRegion(); }
+  Region(const Region&) = delete;
+  Region& operator=(const Region&) = delete;
+};
+} // namespace
+
 void Model::step() {
   if (!m_started) throw std::runtime_error("cm1k: step() before start() or load_dump()");
   if (!m_complete) { require_complete(); m_complete = true; }
+  Region step("step");
   m_nstep += 1;
-  m_dyn->begin_tendencies();
-  if (m_c.use_tke()) m_t.tketen.fill(0.0_r);
-  for (auto& p : m_proc) p->add_tendencies(*this);
-  m_dyn->end_tendencies(m_dt);
-  m_dyn->advance(m_dt, m_nsound);
-  for (auto& p : m_proc) p->adjust(*this);
-  m_dyn->finish(m_dt);
+  { Region r("begin_tendencies");
+    m_dyn->begin_tendencies();
+    if (m_c.use_tke()) m_t.tketen.fill(0.0_r); }
+  for (auto& p : m_proc) { Region r(p->name() + ":tendencies"); p->add_tendencies(*this); }
+  { Region r("dynamics"); m_dyn->end_tendencies(m_dt); m_dyn->advance(m_dt, m_nsound); }
+  for (auto& p : m_proc) { Region r(p->name() + ":adjust"); p->adjust(*this); }
+  { Region r("finish"); m_dyn->finish(m_dt); }
   m_mtime += double(m_dt);
-  for (auto& p : m_proc) p->diagnose(*this);
+  for (auto& p : m_proc) { Region r(p->name() + ":diagnose"); p->diagnose(*this); }
 }
 
 std::uint64_t Model::checksum() const {
