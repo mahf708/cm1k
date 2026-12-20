@@ -22,7 +22,8 @@ KOKKOS_INLINE_FUNCTION Real centred6(const FArray3& a, int i, int j, int k, int 
 }
 KOKKOS_INLINE_FUNCTION Real upwind(bool weno, Real w, const FArray3& a, int i, int j, int k, int nk, Real lin, double weps, bool skip_zero) {
   const Real one = w >= 0.0_r ? 1.0_r : -1.0_r;
-  const flux::Line l{a, i, j, k - 1, 0, 0, 1};
+  const flux::Pencil p(a.at(i, j, k), a.stride_k(), k, 1, nk);
+  const flux::Before l{p};
   return one*(weno ? flux::vface_weno5(one, l, k - 1, 1, nk, one*lin, weps, skip_zero) : flux::vface_flx5(one, l, k - 1, 1, nk, one*lin));
 }
 

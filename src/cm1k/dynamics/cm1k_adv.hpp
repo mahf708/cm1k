@@ -1,20 +1,51 @@
 #ifndef CM1K_ADV_HPP
 #define CM1K_ADV_HPP
 
+#include "share/cm1k_constants.hpp"
 #include "share/cm1k_state.hpp"
 
 namespace cm1k {
 
-// 3-d work arrays (ib:ie,jb:je,kb:ke+1), shared by advection and the acoustic
-// solver, which never run at the same time.
+// 3-d work arrays (ib:ie,jb:je,kb:ke+1), shared by advection, the acoustic
+// solver and the sub-grid scheme, which never run at the same time. w1 to w8
+// are w(:,:,:,1) to w(:,:,:,8).
 struct DynScratch {
+  static constexpr int count = 8;
+  FArray4 w;
   FArray3 w1, w2, w3, w4, w5, w6, w7, w8;
   void allocate(const Bounds& b);
 };
 
-// Mass fluxes and their divergence that advect a field.
+// Velocities that advect a field, as density times velocity. The fluxes (rru,
+// rrv, rrw in the Fortran) and their divergence (divx) are computed where they
+// are used: that costs a GPU less than reading them from memory.
 struct MassFlux {
-  FArray3 rru, rrv, rrw, divx;
+  FArray3 u, v, w;
+  FArray1 rho0, rf0, mh;
+  Real rdx = 0, rdy = 0, rdz = 0;
+  int nk = 0;
+
+  struct Faces { Real xw, xe, ys, yn, zb, zt; };
+
+  KOKKOS_FORCEINLINE_FUNCTION Faces faces(int i, int j, int k) const {
+    const Real *const pu = u.at(i, j, k), *const pv = v.at(i, j, k), *const pw = w.at(i, j, k);
+    const Real r = rho0(k);
+    return {r*pu[0], r*pu[1], r*pv[0], r*pv[v.stride_j()],
+            k == 1 ? 0.0_r : rf0(k)*pw[0], k == nk ? 0.0_r : rf0(k + 1)*pw[w.stride_k()]};
+  }
+  KOKKOS_FORCEINLINE_FUNCTION Real divergence(const Faces& f, int k) const {
+    Real d = ( (f.xe-f.xw)*rdx
+              +(f.yn-f.ys)*rdy )
+              +(f.zt-f.zb)*rdz*mh(k);
+    if (Kokkos::fabs(d) < smeps) d = 0.0_r;
+    return d;
+  }
+  // of the velocity itself
+  KOKKOS_FORCEINLINE_FUNCTION Real velocity_divergence(int i, int j, int k) const {
+    const Real *const pu = u.at(i, j, k), *const pv = v.at(i, j, k), *const pw = w.at(i, j, k);
+    return divergence(Faces{pu[0], pu[1], pv[0], pv[v.stride_j()],
+                            k == 1 ? 0.0_r : pw[0], k == nk ? 0.0_r : pw[w.stride_k()]}, k);
+  }
 };
 
 // Port of adv.F (advs, advu, advv, advw) and pdef.F for doubly periodic
@@ -22,34 +53,31 @@ struct MassFlux {
 // (advweno = 1) or on the last one (advweno = 2); positive-definite limiter
 // (pdscheme = 1); large-scale subsidence (wsub).
 //
-// The advected field needs a 3-point halo. All routines add to the tendency.
+// On a GPU memory traffic limits all of this, so each point computes the
+// fluxes through all its faces, twice per face in all, and nothing but the
+// result is stored. The operations on each value and their order are the
+// Fortran's. Advected fields need a 3-point halo.
 class Advection {
 public:
   Advection() = default;
   Advection(const Config& c, const Decomp& d, const Grid& g, const Forcing& f, const DynScratch& w);
 
-  struct ScalarOpts {
-    bool pdef = false;        // apply the positive-definite limiter
-    bool pdefweno = false;    // vertical WENO flux is zero where the field is zero
-    double weps = 0;          // WENO epsilon
-  };
-  // s0: value at the start of the step, s: value to advect
-  void advs(int nrk, const ScalarOpts& o, Real dt, const MassFlux& f, const FArray3& s0, const FArray3& s,
-            const FArray3& sten);
-  void advu(int nrk, const MassFlux& f, const FArray3& u3d, const FArray3& uten);
-  void advv(int nrk, const MassFlux& f, const FArray3& v3d, const FArray3& vten);
-  // also for TKE, which lives on w levels (advweno = advwenos then)
-  void advw(int nrk, const MassFlux& f, const FArray3& w3d, const FArray3& wten, int advweno);
+  // Velocity tendencies of an RK stage: those of solve1 (t.uten1, ...),
+  // Coriolis force, advection, subsidence (u and v), buoyancy (w).
+  void velocities(int nrk, const MassFlux& f, const State& s, const Tendencies& t, const FArray3& buoy,
+                  const FArray3& uten, const FArray3& vten, const FArray3& wten);
 
-  // subs(1:ix,1:jy,1:nk): tendency of a by the subsidence profile wprof
-  void wsub(int ix, int jy, const FArray3& a, double weps);
+  // New values of an RK stage in s.th3d, s.q3d and s.tke3d (levels 2 to nk).
+  void theta(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t, const FArray3& thterm);
+  void moisture(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t);
+  void tke(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t);
 
 private:
   Config m_c;
   Grid m_g;
-  FArray1 m_wprof;
-  FArray3 dumx, dumy, dumz, advx, advy, advz, subs, dumzs;
-  HaloExchange m_pdhalo;      // x halo of dumx, y halo of dumy (2 points)
+  FArray1 m_wprof, m_thoff;
+  DynScratch m_w;
+  HaloExchange m_pdhalo;      // x halo of w2, y halo of w3 (2 points)
 };
 
 } // namespace cm1k

@@ -4,40 +4,62 @@
 #include "dynamics/cm1k_flux.hpp"
 #include "share/cm1k_constants.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace cm1k {
 
-using flux::Line;
+using flux::Pencil;
+using flux::After;
+using flux::Before;
 using flux::max2;
+using flux::min2;
 using flux::hface;
-using flux::vface_flx5;
-using flux::vface_weno5;
+using flux::vface;
 
 void DynScratch::allocate(const Bounds& b) {
-  auto a = [&](const char* n) { return FArray3(n, {b.ib, b.jb, b.kb}, {b.ie, b.je, b.ke + 1}); };
-  w1 = a("dyn_w1"); w2 = a("dyn_w2"); w3 = a("dyn_w3"); w4 = a("dyn_w4");
-  w5 = a("dyn_w5"); w6 = a("dyn_w6"); w7 = a("dyn_w7"); w8 = a("dyn_w8");
+  w = FArray4("dyn_scratch", {b.ib, b.jb, b.kb, 1}, {b.ie, b.je, b.ke + 1, count});
+  FArray3* const a[count] = {&w1, &w2, &w3, &w4, &w5, &w6, &w7, &w8};
+  for (int n = 0; n < count; ++n) *a[n] = w.slice(n + 1);
 }
 
+namespace {
+FArray1 theta_offset(const Grid& g) {
+  const FArray1 off("thoff", {g.b.kb}, {g.b.ke});
+  const auto th0 = g.th0;
+  Kokkos::parallel_for("thoff", Kokkos::RangePolicy<ExeSpace>(g.b.kb, g.b.ke + 1), KOKKOS_LAMBDA(int k) {
+    off(k) = th0(k)-phys::th0r;
+  });
+  return off;
+}
+} // namespace
+
 Advection::Advection(const Config& c, const Decomp& d, const Grid& g, const Forcing& f, const DynScratch& w)
-  : m_c(c), m_g(g), m_wprof(f.wprof),
-    dumx(w.w1), dumy(w.w2), dumz(w.w3), advx(w.w4), advy(w.w5), advz(w.w6), subs(w.w7), dumzs(w.w8),
-    m_pdhalo("pdef", d, {HaloField{w.w1, Stagger::C, 2, kWE, 1, g.b.nk}, HaloField{w.w2, Stagger::C, 2, kSN, 1, g.b.nk}})
+  : m_c(c), m_g(g), m_wprof(f.wprof), m_w(w),
+    m_pdhalo("pdef", d, {HaloField{w.w2, Stagger::C, 2, kWE, 1, g.b.nk}, HaloField{w.w3, Stagger::C, 2, kSN, 1, g.b.nk}})
 {
   if (g.b.nk < 5) throw std::runtime_error("cm1k advection: nk must be at least 5");
+  m_thoff = theta_offset(g);
 }
 
 namespace {
 
 bool use_weno(int advweno, int nrk) { return advweno == 1 || (advweno == 2 && nrk == phys::nrkmax); }
 
+// A scalar around a point: along x, y and z
+struct Stencil {
+  Pencil x, y, z;
+  KOKKOS_FORCEINLINE_FUNCTION Stencil(const Real* p, int sj, int sk, int k, int lo, int hi)
+    : x(p, 1), y(p, sj), z(p, sk, k, lo, hi) {}
+};
+
 // Mass redistribution of pdefx2/pdefy2/pdefz, written as a gather: the
 // Fortran scatters from each negative point s to s-1, s and s+1 in
 // increasing s order, so the target t receives (in this order) the
 // contribution of source t-1, then t, then t+1. Starting from 0.0 and
 // adding in the same order gives the same bits. Returns whether t changes.
-KOKKOS_FORCEINLINE_FUNCTION bool pdef_gather(const Line& d, Real& mass) {
+template <typename Masses>
+KOKKOS_FORCEINLINE_FUNCTION bool pdef_gather(const Masses& d, Real& mass) {
   bool flag = false;
   mass = 0.0_r;
   for (int n = -1; n <= 1; ++n) {   // source at offset n from the target
@@ -63,307 +85,331 @@ KOKKOS_FORCEINLINE_FUNCTION bool pdef_gather(const Line& d, Real& mass) {
   return flag;
 }
 
-// Free functions hold the kernels (nvcc does not accept device lambdas in
-// private member functions).
+// Tendency by the large-scale subsidence profile wprof (wsub).
+struct Subsidence {
+  bool on;
+  int nk;
+  Real rdz;
+  FArray1 wprof, c1, c2, mh, rr0, rf0;
 
-template <bool W>
-void flux_s_h(const Bounds& b, bool pdef, double weps, const MassFlux& f, const FArray3& s,
-              const FArray3& dumx, const FArray3& dumy) {
-  const auto rru = f.rru, rrv = f.rrv;
-  Kokkos::parallel_for("hadv_s", box3(1, b.ni + 1, 1, b.nj + 1, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    dumx(i, j, k) = hface<W>(rru(i, j, k), Line{s, i - 1, j, k, 1, 0, 0}, weps, pdef);
-    dumy(i, j, k) = hface<W>(rrv(i, j, k), Line{s, i, j - 1, k, 0, 1, 0}, weps, pdef);
-  });
-}
-
-template <bool W>
-KOKKOS_FORCEINLINE_FUNCTION Real vface(Real vel, const Line& l, int L, int lo, int hi, Real lin, double weps,
-                                       bool skip_zero = false) {
-  if constexpr (W) return vface_weno5(vel, l, L, lo, hi, lin, weps, skip_zero);
-  else return vface_flx5(vel, l, L, lo, hi, lin);
-}
-
-template <bool W>
-void flux_s_v(const Grid& g, bool pdefweno, double weps, const MassFlux& f, const FArray3& s, const FArray3& dumz) {
-  const auto rrw = f.rrw;
-  const auto c1 = g.c1, c2 = g.c2;
-  const int nk = g.b.nk;
-  Kokkos::parallel_for("vadv_s", box3(1, g.b.ni, 1, g.b.nj, 2, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    const Real vel = rrw(i, j, k);
-    const Real lin = vel*(c1(k)*s(i, j, k - 1)+c2(k)*s(i, j, k));
-    dumz(i, j, k) = vface<W>(vel, Line{s, i, j, k - 1, 0, 0, 1}, k - 1, 1, nk, lin, weps, pdefweno);
-  });
-}
-
-template <bool W>
-void flux_u(const Grid& g, double weps, const MassFlux& f, const FArray3& a,
-            const FArray3& dumx, const FArray3& dumy, const FArray3& dumz) {
-  const auto rru = f.rru, rrv = f.rrv, rrw = f.rrw;
-  const auto c2 = g.c2;
-  const int ni = g.b.ni, nj = g.b.nj, nk = g.b.nk;
-  Kokkos::parallel_for("hadv_u", box3(0, ni + 1, 1, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    const Real ubar = 0.5_r*(rru(i, j, k)+rru(i + 1, j, k));
-    dumx(i, j, k) = hface<W>(ubar, Line{a, i, j, k, 1, 0, 0}, weps);
-    if (i >= 1) {
-      const Real vbar = 0.5_r*(rrv(i, j, k)+rrv(i - 1, j, k));
-      dumy(i, j, k) = hface<W>(vbar, Line{a, i, j - 1, k, 0, 1, 0}, weps);
-    }
-  });
-  Kokkos::parallel_for("vadv_u", box3(1, ni + 1, 1, nj, 2, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    const Real wbar = 0.5_r*(rrw(i, j, k)+rrw(i - 1, j, k));
-    const Real cc2 = c2(k), cc1 = 1.0_r-cc2;
-    const Real lin = wbar*(cc1*a(i, j, k - 1)+cc2*a(i, j, k));
-    dumz(i, j, k) = vface<W>(wbar, Line{a, i, j, k - 1, 0, 0, 1}, k - 1, 1, nk, lin, weps);
-  });
-}
-
-template <bool W>
-void flux_v(const Grid& g, double weps, const MassFlux& f, const FArray3& a,
-            const FArray3& dumx, const FArray3& dumy, const FArray3& dumz) {
-  const auto rru = f.rru, rrv = f.rrv, rrw = f.rrw;
-  const auto c2 = g.c2;
-  const int ni = g.b.ni, nj = g.b.nj, nk = g.b.nk;
-  Kokkos::parallel_for("hadv_v", box3(1, ni + 1, 0, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    if (j >= 1) {
-      const Real ubar = 0.5_r*(rru(i, j, k)+rru(i, j - 1, k));
-      dumx(i, j, k) = hface<W>(ubar, Line{a, i - 1, j, k, 1, 0, 0}, weps);
-    }
-    const Real vbar = 0.5_r*(rrv(i, j, k)+rrv(i, j + 1, k));
-    dumy(i, j, k) = hface<W>(vbar, Line{a, i, j, k, 0, 1, 0}, weps);
-  });
-  Kokkos::parallel_for("vadv_v", box3(1, ni, 1, nj + 1, 2, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    const Real wbar = 0.5_r*(rrw(i, j, k)+rrw(i, j - 1, k));
-    const Real cc2 = c2(k), cc1 = 1.0_r-cc2;
-    const Real lin = wbar*(cc1*a(i, j, k - 1)+cc2*a(i, j, k));
-    dumz(i, j, k) = vface<W>(wbar, Line{a, i, j, k - 1, 0, 0, 1}, k - 1, 1, nk, lin, weps);
-  });
-}
-
-template <bool W>
-void flux_w(const Grid& g, double weps, const MassFlux& f, const FArray3& a,
-            const FArray3& dumx, const FArray3& dumy, const FArray3& dumz) {
-  const auto rru = f.rru, rrv = f.rrv, rrw = f.rrw;
-  const auto c2 = g.c2;
-  const int ni = g.b.ni, nj = g.b.nj, nk = g.b.nk;
-  Kokkos::parallel_for("hadv_w", box3(1, ni + 1, 1, nj + 1, 2, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    const Real cc2 = c2(k), cc1 = 1.0_r-cc2;
-    const Real ubar = cc2*rru(i, j, k)+cc1*rru(i, j, k - 1);
-    const Real vbar = cc2*rrv(i, j, k)+cc1*rrv(i, j, k - 1);
-    dumx(i, j, k) = hface<W>(ubar, Line{a, i - 1, j, k, 1, 0, 0}, weps);
-    dumy(i, j, k) = hface<W>(vbar, Line{a, i, j - 1, k, 0, 1, 0}, weps);
-  });
-  // fluxes at s levels, between w levels k and k+1
-  Kokkos::parallel_for("vadv_w", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    const Real wbar = 0.5_r*(rrw(i, j, k)+rrw(i, j, k + 1));
-    const Real lin = wbar*0.5_r*(a(i, j, k)+a(i, j, k + 1));
-    dumz(i, j, k) = vface<W>(wbar, Line{a, i, j, k, 0, 0, 1}, k, 1, nk + 1, lin, weps);
-  });
-}
-
-void wsub_kernels(const Grid& g, int ix, int jy, const FArray3& a, Real weps, const FArray1& wprof,
-                  const FArray3& dumz, const FArray3& subs) {
-  const int nk = g.b.nk;
-  const Real rdz = g.rdz;
-  const auto c1 = g.c1, c2 = g.c2, mh = g.mh, rr0 = g.rr0, rf0 = g.rf0;
-  using flux::upstrpd;
-  Kokkos::parallel_for("wsub_flux", box3(1, ix, 1, jy, 1, nk + 1), KOKKOS_LAMBDA(int i, int j, int k) {
-    Real d = 0.0_r;
-    if (k > 1 && k <= nk) {
-      if (k < nk && wprof(k) <= 0.0_r) {
-        d = rf0(k)*wprof(k)*upstrpd(a(i, j, k + 1), a(i, j, k), a(i, j, k - 1), weps);
-      } else if (k == 2 || k == nk) {
-        d = rf0(k)*wprof(k)*(c1(k)*a(i, j, k - 1)+c2(k)*a(i, j, k));
-      } else {
-        d = rf0(k)*wprof(k)*upstrpd(a(i, j, k - 2), a(i, j, k - 1), a(i, j, k), weps);
-      }
-    }
-    dumz(i, j, k) = d;
-  });
-  Kokkos::parallel_for("wsub_ten", box3(1, ix, 1, jy, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+  // through the w level k at offset n from the pencil's point
+  KOKKOS_FORCEINLINE_FUNCTION Real flux(int k, int n, const Pencil& a, Real weps) const {
+    using flux::upstrpd;
+    if (k <= 1 || k > nk) return 0.0_r;
+    if (k < nk && wprof(k) <= 0.0_r)
+      return rf0(k)*wprof(k)*upstrpd(a[n + 1], a[n], a[n - 1], weps);
+    if (k == 2 || k == nk)
+      return rf0(k)*wprof(k)*(c1(k)*a[n - 1]+c2(k)*a[n]);
+    return rf0(k)*wprof(k)*upstrpd(a[n - 2], a[n - 1], a[n], weps);
+  }
+  KOKKOS_FORCEINLINE_FUNCTION Real operator()(int k, const Pencil& a, Real weps) const {
     const Real div = (rf0(k + 1)*wprof(k + 1)-rf0(k)*wprof(k))*rdz*mh(k);
-    subs(i, j, k) = ( -(dumz(i, j, k + 1)-dumz(i, j, k))*rdz*mh(k)
-                      +a(i, j, k)*div )*rr0(k);
+    return ( -(flux(k + 1, 1, a, weps)-flux(k, 0, a, weps))*rdz*mh(k)
+             +a[0]*div )*rr0(k);
+  }
+};
+
+Subsidence subsidence(const Config& c, const Grid& g, const FArray1& wprof) {
+  return {c.dolsw, g.b.nk, g.rdz, wprof, g.c1, g.c2, g.mh, g.rr0, g.rf0};
+}
+
+//------------------------------------------------------------------------------
+// advs: flux divergences of a scalar at a point
+//------------------------------------------------------------------------------
+
+struct ScalarTransport {
+  struct Terms { Real x, y, z; };
+
+  MassFlux f;
+  Subsidence sub;
+  FArray1 c1, c2, rho0, rr0;
+  bool pdef;            // the limiter follows; horizontal WENO fluxes are zero where the field is
+
+  template <bool W>
+  KOKKOS_FORCEINLINE_FUNCTION Terms terms(int k, const Stencil& s, const MassFlux::Faces& m, double weps, bool pdefweno) const {
+    const int nk = f.nk;
+    Terms t;
+    t.x = -(hface<W>(m.xe, After{s.x}, weps, pdef)-hface<W>(m.xw, Before{s.x}, weps, pdef))*f.rdx;
+    t.y = -(hface<W>(m.yn, After{s.y}, weps, pdef)-hface<W>(m.ys, Before{s.y}, weps, pdef))*f.rdy;
+    const Pencil& z = s.z;
+    Real above = 0.0_r, below = 0.0_r;
+    if (k < nk) above = vface<W>(m.zt, After{z}, k, 1, nk, m.zt*(c1(k + 1)*z[0]+c2(k + 1)*z[1]), weps, pdefweno);
+    if (k > 1)  below = vface<W>(m.zb, Before{z}, k - 1, 1, nk, m.zb*(c1(k)*z[-1]+c2(k)*z[0]), weps, pdefweno);
+    if (k == 1)       t.z = -above*f.rdz*f.mh(1);
+    else if (k == nk) t.z = +below*f.rdz*f.mh(nk);
+    else              t.z = -(above-below)*f.rdz*f.mh(k);
+    if (sub.on) t.z = t.z+sub(k, z, Real(weps))*rho0(k);      // so that the limiter includes it
+    return t;
+  }
+  KOKKOS_FORCEINLINE_FUNCTION Real sum(Real ten, const Terms& t, Real s, Real div, int k) const {
+    return ten+( (t.x+t.y)+t.z
+                +s*div )*rr0(k);
+  }
+};
+
+KOKKOS_FORCEINLINE_FUNCTION Real advanced(Real start, Real dt, Real ten) {
+  const Real x = start+dt*ten;
+  return Kokkos::fabs(x) < smeps ? 0.0_r : x;
+}
+
+template <bool W>
+void theta_kernel(const Bounds& b, const ScalarTransport& a, Real dt, double weps, const FArray1& off, const FArray3& th3d,
+                  const FArray3& tha, const FArray3& thten1, const FArray3& thterm, const FArray3& out) {
+  Kokkos::parallel_for(W ? "advance_theta_weno" : "advance_theta", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+    Stencil s(th3d.at(i, j, k), th3d.stride_j(), th3d.stride_k(), k, 1, a.f.nk);
+    for (int n = 0; n < 7; ++n) {       // theta - th0r: less round-off in the differences
+      s.x.v[n] = off(k)+s.x.v[n];
+      s.y.v[n] = off(k)+s.y.v[n];
+      s.z.v[n] = off(Kokkos::min(Kokkos::max(k+n-3, 1), a.f.nk))+s.z.v[n];
+    }
+    const auto m = a.f.faces(i, j, k);
+    const Real ten = thten1(i, j, k)-a.f.velocity_divergence(i, j, k)*thterm(i, j, k);
+    out(i, j, k) = advanced(tha(i, j, k), dt,
+                            a.sum(ten, a.terms<W>(k, s, m, weps, false), s.x[0], a.f.divergence(m, k), k));
+  });
+}
+
+// One water species: its new value without limiter corrections, and (a.pdef)
+// the masses after each directional update, for the limiter (pdefx1, pdefy1,
+// first part of pdefz).
+struct Species {
+  FArray3 q3d, qa, qten;
+  double weps;
+  bool pdefweno;                  // vertical WENO flux is zero where the field is zero
+  FArray3 out, mx, my, mz;
+  Kokkos::View<int*, Device> list;
+
+  KOKKOS_FORCEINLINE_FUNCTION Stencil stencil(int i, int j, int k, int nk) const {
+    return Stencil(q3d.at(i, j, k), q3d.stride_j(), q3d.stride_k(), k, 1, nk);
+  }
+};
+
+template <bool W, bool Pdef>
+void species_kernel(const Bounds& b, const ScalarTransport& a, Real dt, const Species& q) {
+  Kokkos::parallel_for(W ? "advance_species_weno" : "advance_species", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+    const auto m = a.f.faces(i, j, k);
+    const Stencil s = q.stencil(i, j, k, a.f.nk);
+    const Real sc = s.x[0], s0 = q.qa(i, j, k);
+    const auto t = a.terms<W>(k, s, m, q.weps, q.pdefweno);
+    q.out(i, j, k) = advanced(s0, dt, a.sum(q.qten(i, j, k), t, sc, a.f.divergence(m, k), k));
+    if constexpr (Pdef) {
+      const Real mass = a.rho0(k)*s0;
+      q.mx(i, j, k) = mass+dt*( t.x+sc*(m.xe-m.xw)*a.f.rdx );
+      q.my(i, j, k) = mass+dt*( t.y+sc*(m.yn-m.ys)*a.f.rdy );
+      q.mz(i, j, k) = mass+dt*( t.z+sc*(m.zt-m.zb)*a.f.rdz*a.f.mh(k) );
+    }
+  });
+}
+
+// pdefx2, pdefy2, pdefz. Only points at or next to a negative mass can change.
+// They are few: list them, then compute their fluxes again and correct them.
+template <bool W>
+void limiter_kernels(const Bounds& b, const ScalarTransport& a, Real dt, const Species& q) {
+  const int ni = b.ni, nj = b.nj, nk = b.nk, sj = q.mx.stride_j(), sk = q.mx.stride_k();
+  const Kokkos::View<int, Device> found("limiter_count");
+  Kokkos::parallel_for("limiter_list", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+    const Real *const mx = q.mx.at(i, j, k), *const my = q.my.at(i, j, k), *const mz = q.mz.at(i, j, k);
+    const Real low = min2(min2(min2(min2(mx[-1], mx[0]), mx[1]), min2(min2(my[-sj], my[0]), my[sj])),
+                          min2(mz[0], min2(k > 1 ? mz[-sk] : 0.0_r, k < nk ? mz[sk] : 0.0_r)));
+    if (low < 0.0_r) q.list(Kokkos::atomic_fetch_add(&found(), 1)) = i-1+ni*(j-1+nj*(k-1));   // in any order
+  });
+  int count = 0;
+  Kokkos::deep_copy(count, found);
+  if (count == 0) return;
+  const Real rdt = 1.0_r/dt;
+  Kokkos::parallel_for("limiter", Kokkos::RangePolicy<ExeSpace, Kokkos::IndexType<int>>(0, count), KOKKOS_LAMBDA(int l) {
+    const int n = q.list(l), i = n%ni+1, j = n/ni%nj+1, k = n/(ni*nj)+1;
+    const Real *const mx = q.mx.at(i, j, k), *const my = q.my.at(i, j, k), *const mz = q.mz.at(i, j, k);
+    Real dx, dy, dz;
+    const bool cx = pdef_gather([&](int o) { return mx[o]; }, dx);
+    const bool cy = pdef_gather([&](int o) { return my[o*sj]; }, dy);
+    const bool cz = pdef_gather([&](int o) { return (k+o < 1 || k+o > nk) ? 0.0_r : mz[o*sk]; }, dz);
+    if (!(cx || cy || cz)) return;
+    const auto m = a.f.faces(i, j, k);
+    const Stencil s = q.stencil(i, j, k, nk);
+    const Real sc = s.x[0], s0 = q.qa(i, j, k), rho0 = a.rho0(k);
+    auto t = a.terms<W>(k, s, m, q.weps, q.pdefweno);
+    if (cx) t.x = (*mx+dx-rho0*s0)*rdt
+                 -sc*(m.xe-m.xw)*a.f.rdx;
+    if (cy) t.y = (*my+dy-rho0*s0)*rdt
+                 -sc*(m.yn-m.ys)*a.f.rdy;
+    if (cz) t.z = (*mz+dz-rho0*s0)*rdt
+                 -sc*(m.zt-m.zb)*a.f.rdz*a.f.mh(k);
+    q.out(i, j, k) = advanced(s0, dt, a.sum(q.qten(i, j, k), t, sc, a.f.divergence(m, k), k));
+  });
+}
+
+ScalarTransport scalar_transport(const Config& c, const Grid& g, const FArray1& wprof, const MassFlux& f, bool pdef) {
+  return {f, subsidence(c, g, wprof), g.c1, g.c2, g.rho0, g.rr0, pdef};
+}
+
+//------------------------------------------------------------------------------
+// advu, advv, advw: a velocity component's tendency at a point
+//------------------------------------------------------------------------------
+
+struct VelocityTransport {
+  MassFlux f;
+  Subsidence sub;
+  FArray1 c1, c2, mf, rr0, rrf0;
+  double weps;
+
+  // flux divergence between s levels, given the fluxes through the faces above and below
+  KOKKOS_FORCEINLINE_FUNCTION Real vertical(int k, Real above, Real below) const {
+    if (k == 1) return -above*f.rdz*f.mh(k);
+    if (k == f.nk) return +below*f.rdz*f.mh(k);
+    return -(above-below)*f.rdz*f.mh(k);
+  }
+  // through the w level kk between two s levels with the values lo and hi
+  KOKKOS_FORCEINLINE_FUNCTION Real linear(int kk, Real wbar, Real lo, Real hi) const {
+    const Real cc2 = c2(kk), cc1 = 1.0_r-cc2;
+    return wbar*(cc1*lo+cc2*hi);
+  }
+
+  // u (Di = 1) or v (Di = 0), between the cells b = (i-1, j) or (i, j-1) and a = (i, j)
+  template <bool W, int Di>
+  KOKKOS_FORCEINLINE_FUNCTION Real horizontal(int i, int j, int k, const FArray3& vel, Real ten) const {
+    constexpr int Dj = 1-Di;
+    const int nk = f.nk;
+    const Real* const p = vel.at(i, j, k);
+    const Pencil x(p, 1), y(p, vel.stride_j()), z(p, vel.stride_k(), k, 1, nk);
+    const auto a = f.faces(i, j, k), b = f.faces(i-Di, j-Dj, k);
+    // a.xw is b.xe (u) and a.ys is b.yn (v)
+    Real xe, xw, yn, ys;
+    if constexpr (Di == 1) {
+      xe = 0.5_r*(a.xw+a.xe); xw = 0.5_r*(b.xw+b.xe);
+      yn = 0.5_r*(a.yn+b.yn); ys = 0.5_r*(a.ys+b.ys);
+    } else {
+      xe = 0.5_r*(a.xe+b.xe); xw = 0.5_r*(a.xw+b.xw);
+      yn = 0.5_r*(a.ys+a.yn); ys = 0.5_r*(b.ys+b.yn);
+    }
+    const Real ax = -(hface<W>(xe, After{x}, weps)-hface<W>(xw, Before{x}, weps))*f.rdx;
+    const Real ay = -(hface<W>(yn, After{y}, weps)-hface<W>(ys, Before{y}, weps))*f.rdy;
+    Real above = 0.0_r, below = 0.0_r;
+    if (k < nk) {
+      const Real wbar = 0.5_r*(a.zt+b.zt);
+      above = vface<W>(wbar, After{z}, k, 1, nk, linear(k + 1, wbar, z[0], z[1]), weps);
+    }
+    if (k > 1) {
+      const Real wbar = 0.5_r*(a.zb+b.zb);
+      below = vface<W>(wbar, Before{z}, k - 1, 1, nk, linear(k, wbar, z[-1], z[0]), weps);
+    }
+    const Real az = vertical(k, above, below);
+    Real t = ten+( (ax+ay)+az
+                  +x[0]*0.5_r*(f.divergence(a, k)+f.divergence(b, k)) )*rr0(k);
+    if (sub.on) t = t+sub(k, z, Real(weps));
+    return t;
+  }
+
+  // a field on w levels: w itself or TKE, k = 2..nk
+  template <bool W>
+  KOKKOS_FORCEINLINE_FUNCTION Real w(int i, int j, int k, const FArray3& vel, Real ten) const {
+    const Real cc2 = c2(k), cc1 = 1.0_r-cc2;
+    const Real* const p = vel.at(i, j, k);
+    const Pencil x(p, 1), y(p, vel.stride_j()), z(p, vel.stride_k(), k, 1, f.nk + 1);
+    const auto a = f.faces(i, j, k), b = f.faces(i, j, k - 1);
+    const Real ax = -(hface<W>(cc2*a.xe+cc1*b.xe, After{x}, weps)-hface<W>(cc2*a.xw+cc1*b.xw, Before{x}, weps))*f.rdx;
+    const Real ay = -(hface<W>(cc2*a.yn+cc1*b.yn, After{y}, weps)-hface<W>(cc2*a.ys+cc1*b.ys, Before{y}, weps))*f.rdy;
+    // at s levels, between two w levels
+    const Real wt = 0.5_r*(a.zb+a.zt), wb = 0.5_r*(b.zb+b.zt);
+    const Real az = -(vface<W>(wt, After{z}, k, 1, f.nk + 1, wt*0.5_r*(z[0]+z[1]), weps)
+                     -vface<W>(wb, Before{z}, k - 1, 1, f.nk + 1, wb*0.5_r*(z[-1]+z[0]), weps))*f.rdz*mf(k);
+    return ten+( (ax+ay)+az
+                +x[0]*(c2(k)*f.divergence(a, k)+c1(k)*f.divergence(b, k - 1)) )*rrf0(k);
+  }
+};
+
+VelocityTransport velocity_transport(const Config& c, const Grid& g, const FArray1& wprof, const MassFlux& f) {
+  return {f, subsidence(c, g, wprof), g.c1, g.c2, g.mf, g.rr0, g.rrf0, double(100.0_r*phys::epsilon)};
+}
+
+template <bool W>
+void velocity_kernels(const Config& c, const Bounds& b, const VelocityTransport& a, const State& s, const Tendencies& t,
+                      const FArray3& buoy, const FArray3& uten, const FArray3& vten, const FArray3& wten) {
+  const auto u3d = s.u3d, v3d = s.v3d, w3d = s.w3d, uten1 = t.uten1, vten1 = t.vten1, wten1 = t.wten1;
+  const bool cor = c.icor == 1;
+  const Real fcor = c.fcor, umove = c.umove, vmove = c.vmove;
+  const int ni = b.ni, nj = b.nj, nk = b.nk;
+  Kokkos::parallel_for(W ? "advance_u_weno" : "advance_u", box3(1, ni + 1, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+    Real ten = uten1(i, j, k);
+    if (cor) ten = ten+fcor*( 0.25_r*( (v3d(i  , j, k)+v3d(i  , j + 1, k))
+                                      +(v3d(i - 1, j, k)+v3d(i - 1, j + 1, k)) ) + vmove );
+    uten(i, j, k) = a.horizontal<W, 1>(i, j, k, u3d, ten);
+  });
+  Kokkos::parallel_for(W ? "advance_v_weno" : "advance_v", box3(1, ni, 1, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+    Real ten = vten1(i, j, k);
+    if (cor) ten = ten-fcor*( 0.25_r*( (u3d(i, j  , k)+u3d(i + 1, j  , k))
+                                      +(u3d(i, j - 1, k)+u3d(i + 1, j - 1, k)) ) + umove );
+    vten(i, j, k) = a.horizontal<W, 0>(i, j, k, v3d, ten);
+  });
+  Kokkos::parallel_for(W ? "advance_w_weno" : "advance_w", box3(1, ni, 1, nj, 2, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+    wten(i, j, k) = a.w<W>(i, j, k, w3d, wten1(i, j, k))+(a.c1(k)*buoy(i, j, k - 1)+a.c2(k)*buoy(i, j, k));
+  });
+}
+
+template <bool W>
+void tke_kernel(const Bounds& b, const VelocityTransport& a, Real dt, const FArray3& tke3d, const FArray3& tkea,
+                const FArray3& tketen, const FArray3& out) {
+  Kokkos::parallel_for(W ? "advance_tke_weno" : "advance_tke", box3(1, b.ni, 1, b.nj, 2, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+    const Real t = tkea(i, j, k)+dt*a.w<W>(i, j, k, tke3d, tketen(i, j, k));
+    out(i, j, k) = t < 1.0e-10_r ? 0.0_r : t;
+  });
+}
+
+void copy(const Bounds& b, int k1, const FArray3& from, const FArray3& to) {
+  Kokkos::parallel_for("advance_copy", box3(1, b.ni, 1, b.nj, k1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+    to(i, j, k) = from(i, j, k);
   });
 }
 
 } // namespace
 
-void Advection::wsub(int ix, int jy, const FArray3& a, double weps) {
-  wsub_kernels(m_g, ix, jy, a, Real(weps), m_wprof, dumzs, subs);
+//------------------------------------------------------------------------------
+
+void Advection::velocities(int nrk, const MassFlux& f, const State& s, const Tendencies& t, const FArray3& buoy,
+                           const FArray3& uten, const FArray3& vten, const FArray3& wten) {
+  const auto a = velocity_transport(m_c, m_g, m_wprof, f);
+  if (use_weno(m_c.advwenov, nrk)) velocity_kernels<true>(m_c, m_g.b, a, s, t, buoy, uten, vten, wten);
+  else                             velocity_kernels<false>(m_c, m_g.b, a, s, t, buoy, uten, vten, wten);
 }
 
-//------------------------------------------------------------------------------
-// advs
-//------------------------------------------------------------------------------
-
-void Advection::advs(int nrk, const ScalarOpts& o, Real dt, const MassFlux& f, const FArray3& s0, const FArray3& s,
-                     const FArray3& sten)
-{
+void Advection::theta(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t, const FArray3& thterm) {
+  const auto a = scalar_transport(m_c, m_g, m_wprof, f, false);
+  const double weps = double(10.0_r*phys::epsilon);
   const auto& b = m_g.b;
-  const int ni = b.ni, nj = b.nj, nk = b.nk;
-  const Real rdx = m_g.rdx, rdy = m_g.rdy, rdz = m_g.rdz;
-  const auto mh = m_g.mh, rho0 = m_g.rho0, rr0 = m_g.rr0;
-  const auto rru = f.rru, rrv = f.rrv, rrw = f.rrw, divx = f.divx;
-  const auto dumx = this->dumx, dumy = this->dumy, dumz = this->dumz;
-  const auto advx = this->advx, advy = this->advy, advz = this->advz;
-  const bool doweno = use_weno(m_c.advwenos, nrk);
-  const bool pdef = o.pdef;
-
-  if (doweno) flux_s_h<true>(b, pdef, o.weps, f, s, dumx, dumy);
-  else        flux_s_h<false>(b, pdef, o.weps, f, s, dumx, dumy);
-
-  Kokkos::parallel_for("advs_hadv", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    advx(i, j, k) = -(dumx(i + 1, j, k)-dumx(i, j, k))*rdx;
-    advy(i, j, k) = -(dumy(i, j + 1, k)-dumy(i, j, k))*rdy;
-  });
-
-  if (pdef) {
-    // pdefx1, pdefy1: mass after each directional update
-    Kokkos::parallel_for("pdefxy1", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-      dumx(i, j, k) = rho0(k)*s0(i, j, k)+dt*( advx(i, j, k)
-                     +s(i, j, k)*(rru(i + 1, j, k)-rru(i, j, k))*rdx );
-      dumy(i, j, k) = rho0(k)*s0(i, j, k)+dt*( advy(i, j, k)
-                     +s(i, j, k)*(rrv(i, j + 1, k)-rrv(i, j, k))*rdy );
-    });
-    m_pdhalo.start();
-  }
-
-  if (doweno) flux_s_v<true>(m_g, o.pdefweno, o.weps, f, s, dumz);
-  else        flux_s_v<false>(m_g, o.pdefweno, o.weps, f, s, dumz);
-
-  Kokkos::parallel_for("advs_vadv", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    if (k == 1)       advz(i, j, k) = -dumz(i, j, 2)*rdz*mh(1);
-    else if (k == nk) advz(i, j, k) = +dumz(i, j, nk)*rdz*mh(nk);
-    else              advz(i, j, k) = -(dumz(i, j, k + 1)-dumz(i, j, k))*rdz*mh(k);
-  });
-
-  // large-scale subsidence: added to advz so that pdefz includes it
-  if (m_c.dolsw) {
-    wsub(ni, nj, s, o.weps);
-    const auto subs = this->subs;
-    Kokkos::parallel_for("advs_subs", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-      advz(i, j, k) = advz(i, j, k)+subs(i, j, k)*rho0(k);
-    });
-  }
-
-  if (pdef) {
-    const Real rdt = 1.0_r/dt;
-    // pdefz; dum(0) = dum(nk+1) = 0 are never sources
-    Kokkos::parallel_for("pdefz1", box3(1, ni, 1, nj, 0, nk + 1), KOKKOS_LAMBDA(int i, int j, int k) {
-      if (k == 0 || k == nk + 1) dumz(i, j, k) = 0.0_r;
-      else dumz(i, j, k) = rho0(k)*s0(i, j, k)+dt*( advz(i, j, k)
-                          +s(i, j, k)*(rrw(i, j, k + 1)-rrw(i, j, k))*rdz*mh(k) );
-    });
-    Kokkos::parallel_for("pdefz2", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-      Real mass;
-      if (pdef_gather(Line{dumz, i, j, k, 0, 0, 1}, mass))
-        advz(i, j, k) = (dumz(i, j, k)+mass-rho0(k)*s0(i, j, k))*rdt
-                       -s(i, j, k)*(rrw(i, j, k + 1)-rrw(i, j, k))*rdz*mh(k);
-    });
-    m_pdhalo.end();
-    // pdefx2, pdefy2
-    Kokkos::parallel_for("pdefxy2", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-      Real mass;
-      if (pdef_gather(Line{dumx, i, j, k, 1, 0, 0}, mass))
-        advx(i, j, k) = (dumx(i, j, k)+mass-rho0(k)*s0(i, j, k))*rdt
-                       -s(i, j, k)*(rru(i + 1, j, k)-rru(i, j, k))*rdx;
-      if (pdef_gather(Line{dumy, i, j, k, 0, 1, 0}, mass))
-        advy(i, j, k) = (dumy(i, j, k)+mass-rho0(k)*s0(i, j, k))*rdt
-                       -s(i, j, k)*(rrv(i, j + 1, k)-rrv(i, j, k))*rdy;
-    });
-  }
-
-  Kokkos::parallel_for("advs_sten", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    sten(i, j, k) = sten(i, j, k)+( (advx(i, j, k)+advy(i, j, k))+advz(i, j, k)
-                                   +s(i, j, k)*divx(i, j, k) )*rr0(k);
-  });
+  if (use_weno(m_c.advwenos, nrk)) theta_kernel<true>(b, a, dt, weps, m_thoff, s.th3d, s.tha, t.thten1, thterm, m_w.w1);
+  else                             theta_kernel<false>(b, a, dt, weps, m_thoff, s.th3d, s.tha, t.thten1, thterm, m_w.w1);
+  copy(b, 1, m_w.w1, s.th3d);
 }
 
-//------------------------------------------------------------------------------
-// advu, advv, advw
-//------------------------------------------------------------------------------
-
-void Advection::advu(int nrk, const MassFlux& f, const FArray3& u3d, const FArray3& uten)
-{
-  const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
-  const Real rdx = m_g.rdx, rdy = m_g.rdy, rdz = m_g.rdz;
-  const auto mh = m_g.mh, rr0 = m_g.rr0;
-  const auto divx = f.divx;
-  const auto dumx = this->dumx, dumy = this->dumy, dumz = this->dumz;
-  const double weps = double(100.0_r*phys::epsilon);
-
-  if (use_weno(m_c.advwenov, nrk)) flux_u<true>(m_g, weps, f, u3d, dumx, dumy, dumz);
-  else                             flux_u<false>(m_g, weps, f, u3d, dumx, dumy, dumz);
-
-  Kokkos::parallel_for("advu_ten", box3(1, ni + 1, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    const Real ax = -(dumx(i, j, k)-dumx(i - 1, j, k))*rdx;
-    const Real ay = -(dumy(i, j + 1, k)-dumy(i, j, k))*rdy;
-    Real az;
-    if (k == 1)       az = -dumz(i, j, k + 1)*rdz*mh(k);
-    else if (k == nk) az = +dumz(i, j, k)*rdz*mh(k);
-    else              az = -(dumz(i, j, k + 1)-dumz(i, j, k))*rdz*mh(k);
-    uten(i, j, k) = uten(i, j, k)+( (ax+ay)+az
-                   +u3d(i, j, k)*0.5_r*(divx(i, j, k)+divx(i - 1, j, k)) )*rr0(k);
-  });
-  if (m_c.dolsw) {
-    wsub(ni + 1, nj, u3d, weps);
-    const auto subs = this->subs;
-    Kokkos::parallel_for("advu_subs", box3(1, ni + 1, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-      uten(i, j, k) = uten(i, j, k)+subs(i, j, k);
-    });
+void Advection::moisture(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t) {
+  const bool weno = use_weno(m_c.advwenos, nrk), pdef = (nrk == phys::nrkmax);
+  const auto a = scalar_transport(m_c, m_g, m_wprof, f, pdef);
+  const auto& b = m_g.b;
+  // a work array holds the list, with one int per owned point
+  static_assert(sizeof(Real) >= sizeof(int));
+  const Kokkos::View<int*, Device> list(reinterpret_cast<int*>(m_w.w5.data()), size_t(b.ni)*b.nj*b.nk);
+  for (int n = 1; n <= m_c.numq; ++n) {
+    const Species q{species(s.q3d, n), species(s.qa, n), species(t.qten, n), double(m_c.qmag[n - 1]*phys::epsilon), n != m_c.nqv,
+                    m_w.w1, m_w.w2, m_w.w3, m_w.w4, list};
+    if (weno && pdef) species_kernel<true, true>(b, a, dt, q);
+    else if (weno)    species_kernel<true, false>(b, a, dt, q);
+    else if (pdef)    species_kernel<false, true>(b, a, dt, q);
+    else              species_kernel<false, false>(b, a, dt, q);
+    if (pdef) {
+      m_pdhalo.exchange();
+      if (weno) limiter_kernels<true>(b, a, dt, q);
+      else      limiter_kernels<false>(b, a, dt, q);
+    }
+    copy(b, 1, q.out, q.q3d);
   }
 }
 
-void Advection::advv(int nrk, const MassFlux& f, const FArray3& v3d, const FArray3& vten)
-{
-  const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
-  const Real rdx = m_g.rdx, rdy = m_g.rdy, rdz = m_g.rdz;
-  const auto mh = m_g.mh, rr0 = m_g.rr0;
-  const auto divx = f.divx;
-  const auto dumx = this->dumx, dumy = this->dumy, dumz = this->dumz;
-  const double weps = double(100.0_r*phys::epsilon);
-
-  if (use_weno(m_c.advwenov, nrk)) flux_v<true>(m_g, weps, f, v3d, dumx, dumy, dumz);
-  else                             flux_v<false>(m_g, weps, f, v3d, dumx, dumy, dumz);
-
-  Kokkos::parallel_for("advv_ten", box3(1, ni, 1, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    const Real ax = -(dumx(i + 1, j, k)-dumx(i, j, k))*rdx;
-    const Real ay = -(dumy(i, j, k)-dumy(i, j - 1, k))*rdy;
-    Real az;
-    if (k == 1)       az = -dumz(i, j, k + 1)*rdz*mh(k);
-    else if (k == nk) az = +dumz(i, j, k)*rdz*mh(k);
-    else              az = -(dumz(i, j, k + 1)-dumz(i, j, k))*rdz*mh(k);
-    vten(i, j, k) = vten(i, j, k)+( (ax+ay)+az
-                   +v3d(i, j, k)*0.5_r*(divx(i, j, k)+divx(i, j - 1, k)) )*rr0(k);
-  });
-  if (m_c.dolsw) {
-    wsub(ni, nj + 1, v3d, weps);
-    const auto subs = this->subs;
-    Kokkos::parallel_for("advv_subs", box3(1, ni, 1, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-      vten(i, j, k) = vten(i, j, k)+subs(i, j, k);
-    });
-  }
-}
-
-void Advection::advw(int nrk, const MassFlux& f, const FArray3& w3d, const FArray3& wten, int advweno)
-{
-  const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
-  const Real rdx = m_g.rdx, rdy = m_g.rdy, rdz = m_g.rdz;
-  const auto mf = m_g.mf, c1 = m_g.c1, c2 = m_g.c2, rrf0 = m_g.rrf0;
-  const auto divx = f.divx;
-  const auto dumx = this->dumx, dumy = this->dumy, dumz = this->dumz;
-  const double weps = double(100.0_r*phys::epsilon);
-
-  if (use_weno(advweno, nrk)) flux_w<true>(m_g, weps, f, w3d, dumx, dumy, dumz);
-  else                        flux_w<false>(m_g, weps, f, w3d, dumx, dumy, dumz);
-
-  Kokkos::parallel_for("advw_ten", box3(1, ni, 1, nj, 2, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    const Real ax = -(dumx(i + 1, j, k)-dumx(i, j, k))*rdx;
-    const Real ay = -(dumy(i, j + 1, k)-dumy(i, j, k))*rdy;
-    const Real az = -(dumz(i, j, k)-dumz(i, j, k - 1))*rdz*mf(k);
-    wten(i, j, k) = wten(i, j, k)+( (ax+ay)+az
-                   +w3d(i, j, k)*(c2(k)*divx(i, j, k)+c1(k)*divx(i, j, k - 1)) )*rrf0(k);
-  });
+void Advection::tke(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t) {
+  const auto a = velocity_transport(m_c, m_g, m_wprof, f);
+  const auto& b = m_g.b;
+  if (use_weno(m_c.advwenos, nrk)) tke_kernel<true>(b, a, dt, s.tke3d, s.tkea, t.tketen, m_w.w1);
+  else                             tke_kernel<false>(b, a, dt, s.tke3d, s.tkea, t.tketen, m_w.w1);
+  copy(b, 2, m_w.w1, s.tke3d);
 }
 
 } // namespace cm1k

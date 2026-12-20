@@ -44,6 +44,8 @@ inline Policy3 box3(int i1, int i2, int j1, int j2, int k1, int k2) {
 #ifdef KOKKOS_ENABLE_HIP
   // long in i: faster on an MI250X than Kokkos' own 32 x 2 x 4 (docs/reports/09_frontier.md)
   return Policy3({i1, j1, k1}, {i2 + 1, j2 + 1, k2 + 1}, {128, 2, 1});
+#elif defined(KOKKOS_ENABLE_CUDA)
+  return Policy3({i1, j1, k1}, {i2 + 1, j2 + 1, k2 + 1}, {64, 4, 1});   // A100; docs/reports/11_a100_speed.md
 #else
   return Policy3({i1, j1, k1}, {i2 + 1, j2 + 1, k2 + 1});
 #endif
@@ -55,6 +57,8 @@ inline Policy3 slab3(int i1, int i2, int j1, int j2, int k1, int k2) {
 inline Policy2 box2(int i1, int i2, int j1, int j2) {
 #ifdef KOKKOS_ENABLE_HIP
   return Policy2({i1, j1}, {i2 + 1, j2 + 1}, {256, 1});   // as above; Kokkos: 64 x 4
+#elif defined(KOKKOS_ENABLE_CUDA)
+  return Policy2({i1, j1}, {i2 + 1, j2 + 1}, {64, 2});
 #else
   return Policy2({i1, j1}, {i2 + 1, j2 + 1});
 #endif

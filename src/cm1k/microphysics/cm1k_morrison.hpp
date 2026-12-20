@@ -94,6 +94,8 @@ private:
   Options m_o;
   Params m_p;
   int m_ni, m_nj, m_nk, m_njb;
+  static void check(int nerr);
+  Kokkos::View<int*, Device> m_list;          // which columns are not clear: a flag each, then their numbers
   Kokkos::View<Real***, Device> m_wk;         // (column, variable, level)
 };
 

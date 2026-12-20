@@ -51,11 +51,6 @@ public:
   // The RK-stage pieces below are public only because nvcc requires it of
   // functions that contain device lambdas.
   void thermo_coefficients();
-  void mass_fluxes();
-  void averaged_mass_fluxes();
-  void buoyancy_coriolis();
-  void advance_theta(int nrk, Real dttmp);
-  void advance_moisture(int nrk, Real dttmp);
   void advance_tke(int nrk, Real dttmp);
   void pressure_density();
   void hold_out_diabatic(Real dt);
@@ -72,8 +67,8 @@ private:
   State m_s;
   Tendencies m_t;
   DynScratch m_w;
-  MassFlux m_flux;
-  FArray3 uten, vten, wten, thten, sadv, t11, t22, thterm, buoy;
+  MassFlux m_stage, m_mean;
+  FArray3 uten, vten, wten, sadv, t11, t22, thterm, buoy;
   Advection m_adv;
   Sound m_sound;
   HaloExchange h_thv, h_uvw, h_pp, h_scal, h_tke, h_rho, h_ppx;
