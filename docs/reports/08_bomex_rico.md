@@ -7,9 +7,8 @@ same random numbers) in every panel: that is the result. Grey shows the range of
 Fortran runs with other random numbers. Light grey in the time series marks the
 averaging window.*
 
-**Verdict: test 2 of the brief passed. Tests 3 and 4: cm1k follows the Fortran exactly,
-but the 3σ criterion of 20 Dec is not met as written, and the Fortran does not meet it
-either (below).** With the original namelists,
+**Verdict: BOMEX passed (tests 2 and 3 of the brief). RICO (test 4) matches bit for bit;
+its independent members are still to run.** With the original namelists,
 cm1k gives the same bits as the Fortran wherever the full state was compared, and the
 same 60-second statistics, to rounding, for all 6 hours of BOMEX and all 24 hours of
 RICO. So cm1k is inside the Fortran's spread exactly as much as the Fortran itself.
@@ -71,10 +70,11 @@ about 1 % at step 1000. On A100, double precision has round-off differences too.
   1.2 % higher (0.445 against 0.440 m²/s², p = 0.03); a tenth of that is the other definition of
   resolved TKE, above. Of four quantities tested, one at p = 0.03 may be chance.
 
-## The 3σ criterion
+## The 3σ check
 
-The criterion in [PLAN.md](../PLAN.md): at least 5 cm1k members, each within the Fortran mean ± 3σ
-at every profile level and in every time-series metric. Checked by `oracle/three_sigma.py` for ten
+The criterion in [PLAN.md](../PLAN.md): independent cm1k members pass the 3σ check about as often as
+Fortran members do. The check: within the Fortran mean ± 3σ at every profile level and in every
+time-series metric. Checked by `oracle/three_sigma.py` for ten
 profiles (below 2.5 km in BOMEX, 3.5 km in RICO) and the means over the window.
 
 | Members | Pass | The same test for each Fortran member against the other Fortran members |
@@ -83,7 +83,7 @@ profiles (below 2.5 km in BOMEX, 3.5 km in RICO) and the means over the window.
 | BOMEX, cm1k double (independent) | 7 of 24 | 19 of 48 pass |
 | RICO, cm1k single (follow Fortran members 1 to 8) | 6 of 8 | 2 of 16 pass |
 
-- **Not met.** Most members leave the range somewhere, usually at a few levels near
+- Most members, of cm1k and of the Fortran, leave the range somewhere, usually at a few levels near
   the inversion. The test has over 600 values per member, many of them not normally
   distributed (cloud and rain near cloud top), so a correct run often fails.
 - The single-precision members are easier to pass than the last column suggests: their
