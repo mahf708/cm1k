@@ -28,6 +28,7 @@
 #include "init/cm1k_init.hpp"
 #include "io/cm1k_output.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -159,11 +160,21 @@ int run(int argc, char** argv) {
       std::printf("\n");
     }
   }
+  // wall time of each kind of output, for the last line
+  struct Cost { double seconds = 0; int n = 0; } cost_stat, cost_prof, cost_snap;
+  auto timed = [](Cost& c, const auto& write) {
+    Kokkos::fence();
+    Kokkos::Timer t;
+    write();
+    c.seconds += t.seconds();
+    ++c.n;
+  };
   auto snapshot = [&] {
-    const std::string f = nc->write_snapshot();
+    std::string f;
+    timed(cost_snap, [&] { f = nc->write_snapshot(); });
     if (root) std::printf("wrote %s: %.3f GB in %.2f s (%.2f GB/s)\n", f.c_str(), nc->bytes() / 1e9, nc->seconds(), nc->bytes() / 1e9 / nc->seconds());
   };
-  auto profiles = [&] { if (nc) nc->write_profiles(); else write_profiles(m, out); };
+  auto profiles = [&] { timed(cost_prof, [&] { if (nc) nc->write_profiles(); else write_profiles(m, out); }); };
 
   if (root && (restart.empty() || !std::filesystem::exists(out + "/stats.txt"))) {
     File f(out + "/stats.txt", "w");
@@ -189,7 +200,7 @@ int run(int argc, char** argv) {
       std::printf("\n");
       std::fflush(stdout);
     }
-    if (nc) nc->write_statistics();
+    if (nc) timed(cost_stat, [&] { nc->write_statistics(); });
     total += step_seconds; total_steps += steps;
     step_seconds = 0; steps = 0;
     check_courant(m, s.cflmax);
@@ -221,6 +232,9 @@ int run(int argc, char** argv) {
   }
   if (!fresh) statistics();
   if (dump && last_dump != m.nstep()) write_dump();
+  if (root && nc)
+    std::printf("netCDF output: statistics %d x %.3f s, profiles %d x %.3f s, snapshots %d x %.3f s\n", cost_stat.n, cost_stat.seconds / std::max(cost_stat.n, 1),
+                cost_prof.n, cost_prof.seconds / std::max(cost_prof.n, 1), cost_snap.n, cost_snap.seconds / std::max(cost_snap.n, 1));
   if (root)
     std::printf("cm1k: finished at step %d, %.2f s; %lld steps in %.2f s (%.4f s/step, %.3e point-steps/s), %.2f s in all\n", m.nstep(), m.mtime(),
                 total_steps, total, total_steps ? total / double(total_steps) : 0.0,

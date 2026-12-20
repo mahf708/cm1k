@@ -64,9 +64,10 @@ public:
   double seconds() const { return m_seconds; }
   double bytes() const { return m_bytes; }
 
+  void choose_variables();   // for the constructor only; public because nvcc wants that around device lambdas
+
 private:
   struct Var;
-  void choose_variables();
   void put_config(NcFile& f) const;
   Model& m_m;
   const Namelist m_nl;

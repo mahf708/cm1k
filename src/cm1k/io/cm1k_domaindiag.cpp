@@ -26,6 +26,11 @@ KOKKOS_INLINE_FUNCTION Real upwind(bool weno, Real w, const FArray3& a, int i, i
   return one*(weno ? flux::vface_weno5(one, l, k - 1, 1, nk, one*lin, weps, skip_zero) : flux::vface_flx5(one, l, k - 1, 1, nk, one*lin));
 }
 
+// x = f at all points of levels k1..k2
+template <typename F> void fill_levels(const Decomp& d, const FArray3& x, int k1, int k2, const F& f) {
+  Kokkos::parallel_for("output_scalar", box3(1, d.ni, 1, d.nj, k1, k2), KOKKOS_LAMBDA(int i, int j, int k) { x(i, j, k) = f(i, j, k); });
+}
+
 } // namespace
 
 SeriesList domain_diagnostics(Model& m) {
@@ -437,7 +442,7 @@ SeriesList domain_diagnostics(Model& m) {
   {
     // derived scalars need a 3-d array (with ghost levels): one at a time
     const FArray3 x("output_scalar", {1, 1, 0}, {d.ni, d.nj, nk + 1});
-    auto fill = [&](const auto& f) { Kokkos::parallel_for("output_scalar", box3(1, d.ni, 1, d.nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) { x(i, j, k) = f(i, j, k); }); };
+    auto fill = [&](const auto& f) { fill_levels(d, x, 1, nk, f); };
     fill(KOKKOS_LAMBDA(int i, int j, int k) { return (th0(k)-phys::th0r)+tha(i, j, k); });
     flux_of("thf", "theta", "K m/s", x, weno_s, 10.0 * eps18, false, 0, 0, diffusive(x, sfc_th));
     fill(theta_v);
@@ -467,8 +472,7 @@ SeriesList domain_diagnostics(Model& m) {
   {
     std::vector<double> wmax, wmin, smax, smin, zmax, zmin;
     auto level = [&](int k, const auto& f, std::vector<double>& hi, std::vector<double>& lo) {
-      Extremes e{};
-      Kokkos::parallel_reduce("level_extremes", box2(1, d.ni, 1, d.nj), KOKKOS_LAMBDA(int i, int j, Extremes& r) { r.add(double(f(i, j, k)), k); }, ExtremesReducer<HostSpace>(e));
+      const Extremes e = local_extremes(d, k, k, f);
       hi.push_back(e.max); lo.push_back(-e.min);
     };
     const auto speed = KOKKOS_LAMBDA(int i, int j, int k) {

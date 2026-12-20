@@ -8,6 +8,8 @@ cm1out_diag.nc). NEW may also be a quoted pattern of the parts of one snapshot
 (cm1k_run --files). Times present in both files are compared, or only T.
 The error of a variable is the largest difference over the largest magnitude
 of REF at that time (for a constant offset such as theta, over the range).
+CM1 rounds some variables when it writes them and records the largest error in
+attributes; differences within that are not counted.
 Prints the variables above --tol (default 1e-5; all with --all), and those that
 only one file has. Exit status 1 if a shared variable is above the tolerance.
 """
@@ -17,8 +19,8 @@ from netCDF4 import Dataset
 
 
 def read(files):
-    """{name: array}, with parts joined along y; and attributes."""
-    out, atts = {}, {}
+    """{name: array}, with parts joined along y; attributes; rounding errors."""
+    out, atts, rounding = {}, {}, {}
     for f in sorted(files, key=lambda f: getattr(Dataset(f), "part", 0)):
         d = Dataset(f)
         d.set_auto_mask(False)
@@ -28,8 +30,9 @@ def read(files):
                 out[n] = np.concatenate([out[n], v[...]], axis=y[0])
             else:
                 out[n] = np.asarray(v[...])
+            rounding[n] = (getattr(v, "quantization_maximum_error", 0.0), getattr(v, "quantization_maximum_relative_error", 0.0))
             atts[n] = (v.dimensions, getattr(v, "units", ""), getattr(v, "long_name", ""))
-    return out, atts
+    return out, atts, rounding
 
 
 def main():
@@ -38,7 +41,7 @@ def main():
     p.add_argument("--time", type=float); p.add_argument("--tol", type=float, default=1e-5)
     p.add_argument("--all", action="store_true")
     a = p.parse_args()
-    (r, ra), (n, na) = read([a.ref]), read(glob.glob(a.new))
+    (r, ra, rounding), (n, na, _) = read([a.ref]), read(glob.glob(a.new))
     times = [t for t in r["time"] if np.any(np.abs(n["time"] - t) < 1e-3 * max(1, t)) and (a.time is None or abs(t - a.time) < 1e-3)]
     if not times:
         sys.exit("no common time")
@@ -60,7 +63,11 @@ def main():
         for k in range(x.shape[0]):
             b, c = x[k].astype(float).ravel(), y[k].astype(float).ravel()
             scale = np.ptp(b) if b.size > 1 and np.ptp(b) > 0 else np.abs(b).max()
-            diff = np.abs(b - c).max()
+            step, relative = (float(q) for q in rounding[v])
+            diff = np.maximum(np.abs(b - c) - 1.001 * np.maximum(step, relative * np.abs(b)), 0.0)
+            if step > 0 or relative > 0:
+                diff = np.where(diff < 1e-6 * np.abs(b), 0.0, diff)
+            diff = diff.max()
             if diff > 0:
                 q = diff / scale if scale > 0 else np.inf
                 if not q <= e:
