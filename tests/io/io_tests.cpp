@@ -389,6 +389,7 @@ TEST_CASE("Averages over cloud classes and boundary-layer heights", "[io]") {
   for (const char* n : {"zinv", "zi", "zimin", "zimax", "ziq", "zitb"}) { INFO(n); REQUIRE(profile(n, 1) == Approx(ktop * 40.0)); }
   REQUIRE(profile("zivar", 1) == Approx(0.0).margin(1e-3));
   for (const char* n : {"zinv", "zi"}) for (double x : read(snap, n)) REQUIRE(x == Approx(ktop * 40.0));
+  MPI_Barrier(d.comm);   // the other ranks may still be reading
   if (d.myid == 0) std::filesystem::remove_all(dir);
   MPI_Barrier(d.comm);
 }
