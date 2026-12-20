@@ -269,46 +269,26 @@ void NcBand::free() {
 #endif
 }
 
-void FieldWriter::gather(const FArray3& a, int ni, int nj, int k1, int k2) {
-  // through a device buffer of a few levels, so that output needs little GPU memory
-  const size_t nij = size_t(ni) * nj, n = nij * (k2 - k1 + 1);
-  const int per = int(std::min<size_t>(k2 - k1 + 1, std::max<size_t>(1, buffer_points / nij)));
-  if (m_dev.extent(0) < nij * per) {
+void FieldWriter::reserve(size_t device_points, size_t host_points) {
+  if (m_dev.extent(0) < device_points) {
     m_dev = {};   // free the old one first
-    m_dev = Kokkos::View<Real*, Device>(Kokkos::view_alloc("output_buffer", Kokkos::WithoutInitializing), nij * per);
+    m_dev = Kokkos::View<Real*, Device>(Kokkos::view_alloc("output_buffer", Kokkos::WithoutInitializing), device_points);
   }
-  if (m_host.extent(0) < n) {
+  if (m_host.extent(0) < host_points) {
     m_host = {};
-    m_host = decltype(m_host)(Kokkos::view_alloc("output_host", Kokkos::WithoutInitializing), n);
-  }
-  const auto buf = m_dev;
-  for (int ka = k1; ka <= k2; ka += per) {
-    const int kb = std::min(k2, ka + per - 1);
-    Kokkos::parallel_for("output_gather", box3(1, ni, 1, nj, ka, kb), KOKKOS_LAMBDA(int i, int j, int k) {
-      buf((i - 1) + ni * ((j - 1) + nj * (k - ka))) = a(i, j, k);
-    });
-    const size_t o = nij * (ka - k1), m = nij * (kb - ka + 1);
-    Kokkos::deep_copy(Kokkos::subview(m_host, Kokkos::make_pair(o, o + m)), Kokkos::subview(m_dev, Kokkos::make_pair(size_t(0), m)));
+    m_host = decltype(m_host)(Kokkos::view_alloc("output_host", Kokkos::WithoutInitializing), host_points);
   }
 }
 
-void FieldWriter::put(NcFile& f, int var, int record, const FArray3& a, Stagger s, int k1, int k2) {
-  const int ni = m_d.ni + (s == Stagger::U && m_d.myi == m_d.nodex), nj = m_d.nj + (s == Stagger::V && m_d.myj == m_d.nodey);
-  gather(a, ni, nj, k1, k2);
-  std::vector<std::int64_t> start{0, m_d.myj1 - 1 - m_band.j0, m_d.myi1 - 1}, count{k2 - k1 + 1, nj, ni};
-  if (record >= 0) { start.insert(start.begin(), record); count.insert(count.begin(), 1); }
-  f.put(var, start, count, m_host.data());
+void FieldWriter::to_host(size_t offset, size_t n) {
+  Kokkos::deep_copy(Kokkos::subview(m_host, Kokkos::make_pair(offset, offset + n)), Kokkos::subview(m_dev, Kokkos::make_pair(size_t(0), n)));
 }
 
-void FieldWriter::put_level(NcFile& f, int var, int record, const FArray3& a, int k) {
-  gather(a, m_d.ni, m_d.nj, k, k);
-  std::vector<std::int64_t> start{m_d.myj1 - 1 - m_band.j0, m_d.myi1 - 1}, count{m_d.nj, m_d.ni};
+void FieldWriter::write(NcFile& f, int var, int record, int ni, int nj, int nk) {
+  std::vector<std::int64_t> start{m_d.myj1 - 1 - m_band.j0, m_d.myi1 - 1}, count{nj, ni};
+  if (nk > 0) { start.insert(start.begin(), 0); count.insert(count.begin(), nk); }
   if (record >= 0) { start.insert(start.begin(), record); count.insert(count.begin(), 1); }
   f.put(var, start, count, m_host.data());
-}
-
-void FieldWriter::put_level(NcFile& f, int var, int record, const FArray2& a) {
-  put_level(f, var, record, FArray3(FArray3::view_type(a.data(), a.extent(0), a.extent(1), 1), {a.lb(0), a.lb(1), 1}), 1);
 }
 
 } // namespace cm1k
