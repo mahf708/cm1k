@@ -7,8 +7,7 @@ same random numbers) in every panel: that is the result. Grey shows the range of
 Fortran runs with other random numbers. Light grey in the time series marks the
 averaging window.*
 
-**Verdict: BOMEX passed (tests 2 and 3 of the brief). RICO (test 4) matches bit for bit;
-its independent members are still to run.** With the original namelists,
+**Verdict: BOMEX and RICO passed (tests 2, 3 and 4 of the brief).** With the original namelists,
 cm1k gives the same bits as the Fortran wherever the full state was compared, and the
 same 60-second statistics, to rounding, for all 6 hours of BOMEX and all 24 hours of
 RICO. So cm1k is inside the Fortran's spread exactly as much as the Fortran itself.
@@ -50,6 +49,8 @@ All arrays of the state, from t = 0, with the adaptive time step.
 | RICO, single | 1 and 16 CPU ranks, 1 A100 | 1, 10, 100 (16 ranks and A100 also 300, 1000) | same bits |
 | BOMEX, double | 1 and 16 CPU ranks | 1, 10, 100 (16 ranks also 300, 1000, 2000, 3000, 4000) | same bits as the Fortran with an exact dry-mass sum |
 | RICO, double | 16 and 64 CPU ranks | 1, 10, 100, 300 (64 ranks also 1000, 2000) | same bits as the Fortran with an exact dry-mass sum |
+| RICO with RRTMG radiation every 45 s, single | 64 CPU ranks, 1 A100 | 1, 2, 10, 100, 300, 600 | same bits |
+| RICO with RRTMG radiation every 45 s, double | 64 CPU ranks | 1, 2, 10, 100, 300, 600 | same bits as the Fortran with an exact dry-mass sum |
 
 Against the unmodified Fortran, double precision starts with round-off differences in
 the dry-mass sum ([report 01](01_dynamics_core.md)), which turbulence amplifies to
@@ -70,6 +71,10 @@ about 1 % at step 1000. On A100, double precision has round-off differences too.
   1.2 % higher (0.445 against 0.440 m²/s², p = 0.03); a tenth of that is the other definition of
   resolved TKE, above. Of four quantities tested, one at p = 0.03 may be chance.
 
+- **Double precision, RICO, 16 members:** no difference from the 16 Fortran runs in cloud cover,
+  liquid water path, rain water path, rain rate, start of rain, peak cloud fraction and peak TKE
+  (t-tests, p = 0.33 to 0.96).
+
 ## The 3σ check
 
 The criterion in [PLAN.md](../PLAN.md): independent cm1k members pass the 3σ check about as often as
@@ -82,15 +87,18 @@ profiles (below 2.5 km in BOMEX, 3.5 km in RICO) and the means over the window.
 | BOMEX, cm1k single (follow Fortran members 1 to 12) | 5 of 12 | 19 of 48 pass |
 | BOMEX, cm1k double (independent) | 7 of 24 | 19 of 48 pass |
 | RICO, cm1k single (follow Fortran members 1 to 8) | 6 of 8 | 2 of 16 pass |
+| RICO, cm1k double (independent) | 5 of 16 | 2 of 16 pass |
 
 - Most members, of cm1k and of the Fortran, leave the range somewhere, usually at a few levels near
   the inversion. The test has over 600 values per member, many of them not normally
   distributed (cloud and rain near cloud top), so a correct run often fails.
 - The single-precision members are easier to pass than the last column suggests: their
   Fortran partner is part of the mean and σ.
-- The independent double-precision members pass about as often as Fortran members do
-  (29 % against 40 %; Fisher test, p = 0.44). That finds no difference, but 24 members
-  would miss a small one.
+- The independent double-precision members pass about as often as Fortran members do:
+  BOMEX 29 % against 40 % (Fisher test, p = 0.44), RICO 31 % against 12 % (p = 0.39).
+- For RICO this check is weak: when only 2 of 16 Fortran members pass, even 0 of 16 would not
+  differ significantly. The equal bits and the t-tests above are the stronger evidence. For BOMEX, 24
+  members would miss a small difference.
 
 ## What was added
 
