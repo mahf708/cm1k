@@ -5,6 +5,7 @@ films.py <run dir/out> <output prefix> <above|pair|winds> [--first N] [--last N]
   above  clouds from above, full frame
   pair   clouds from above, and the air at the surface below them
   winds  vertical velocity at the three heights map_z1..3
+--crop I J N draws the square of N x N columns from column I, row J (periodic). The shadows near its edge come from clouds inside it only.
 """
 import argparse, glob, os, re
 from concurrent.futures import ProcessPoolExecutor
@@ -15,9 +16,15 @@ import sky
 from sky import IVORY, PAPER, INK, MUTED, NAVY, DUST, SIENNA, font
 
 
+CROP = None   # (first column, first row, columns): a square part of the domain
+
+
 def load(path, names):
     with nc.Dataset(path) as d:
         out = {n: np.ma.filled(d[n][0], 0).astype(np.float32) for n in names}
+        if CROP:
+            i, j, n = CROP
+            out = {k: np.roll(v, (-j, -i), (0, 1))[:n, :n] for k, v in out.items()}
         km = 1000.0 if d["xh"].units.startswith("k") else 1.0
         out["dx"] = float(d["xh"][1] - d["xh"][0]) * km
         out["time"] = float(d["time"][0])
@@ -49,6 +56,8 @@ def legend(dr, x, y, w, table, left, right, label):
 
 def frame(job):
     kind, path, o = job
+    global CROP
+    CROP = o.crop
     n = o.size
     if kind == "above":
         f = load(path, ["cwp", "ctop", "cbase"])
@@ -87,7 +96,7 @@ def frame(job):
         dr.text((50, 1034), "Cloud brightness: two-stream albedo of the cloud water. Shadows: sun at 38\N{DEGREE SIGN}.", font=font(22), fill=MUTED, anchor="lt")
         legend(dr, 1120, 992, 300, sky.DIVERGE, f"\N{MINUS SIGN}{o.range:g}", f"+{o.range:g} K", "surface air: heavier | lighter than the mean")
         dr.ellipse((1560, 1000, 1584, 1024), fill=tuple(int(0.25 * a + 0.75 * b) for a, b in zip(PAPER, INK)))
-        dr.text((1596, 1012), f"rain in the column ({1000 * o.rain:g} g/m\N{SUPERSCRIPT TWO})", font=font(24), fill=MUTED, anchor="lm")
+        dr.text((1596, 1012), f"rain overhead ({1000 * o.rain:g} g/m\N{SUPERSCRIPT TWO})", font=font(24), fill=MUTED, anchor="lm")
         return im
     if kind == "winds":
         with nc.Dataset(path) as d:
@@ -117,6 +126,7 @@ def main():
     a.add_argument("--range", type=float, default=0.25, help="colour range: K for pair, m/s for winds"); a.add_argument("--fps", type=int, default=24); a.add_argument("--crf", type=int, default=20)
     a.add_argument("--rain", type=float, default=0.5, help="rain water path drawn darkest, kg/m2")
     a.add_argument("--note", default="brightness: albedo of the cloud water; shadows: sun at 38\N{DEGREE SIGN}")
+    a.add_argument("--crop", type=int, nargs=3, help="first column, first row, columns: draw only this square")
     a.add_argument("--workers", type=int, default=32)
     o = a.parse_args()
     path = lambda n: f"{o.run}/cm1out_{n:06d}.nc"
