@@ -252,7 +252,7 @@ double ExactSum::value() const {
 }
 
 void allreduce(const Decomp& d, std::vector<ExactSum>& s) {
-  // After this no sum over up to 2^31 ranks can overflow: |lo| < 2^36, 0 <= hi < 2^32, |top| < 2^31.
+  // After this no sum over up to 2^27 ranks can overflow: 0 <= lo < 2^36, 0 <= hi < 2^32, |top| < 2^31.
   for (auto& x : s) {
     x.carry();
     const std::int64_t c = x.hi >> 32;
@@ -279,7 +279,7 @@ double allreduce_max(const Decomp& d, double v) {
 
 void allreduce_max(const Decomp& d, std::vector<int>& v) {
 #ifdef CM1K_HAVE_MPI
-  if (d.numprocs > 1) MPI_Allreduce(MPI_IN_PLACE, v.data(), int(v.size()), MPI_INT, MPI_MAX, d.comm);
+  if (d.numprocs > 1 && !v.empty()) MPI_Allreduce(MPI_IN_PLACE, v.data(), int(v.size()), MPI_INT, MPI_MAX, d.comm);
 #else
   (void)d; (void)v;
 #endif

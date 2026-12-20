@@ -51,7 +51,8 @@ Dyncore::Dyncore(const Config& c, const Constants& k, const Decomp& d, const Gri
 //===========================================================================
 // Clouds, rain and ice fill a part of the levels, often none. Transport moves a field by at most three
 // levels in an RK stage, so it skips the others, and so do the halo messages. The result has the same bits:
-// advanced() gives +0 there, the value that is stored already.
+// advanced() gives +0 there, the value that is stored already. (Except with a velocity that is not a number:
+// vapour and theta, which are never skipped, then show it.)
 
 std::vector<Levels> Dyncore::occupied_levels(Real dt) const {
   const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk, numq = m_c.numq, nqv = m_c.nqv;
@@ -64,7 +65,7 @@ std::vector<Levels> Dyncore::occupied_levels(Real dt) const {
       bool some = q != 0.0_r || Kokkos::signbit(q);   // advection makes +0 of a -0
       // advanced() turns a result below smeps into zero (and a NaN must not be lost)
       if (dt > 0.0_r) some = some || !(Kokkos::fabs(dt*qten(i, j, k, n)) < 0.5_r*smeps);
-      if (some && occ(k - 1, n - 1) == 0) Kokkos::atomic_store(&occ(k - 1, n - 1), 1);
+      if (some && Kokkos::atomic_load(&occ(k - 1, n - 1)) == 0) Kokkos::atomic_store(&occ(k - 1, n - 1), 1);
     }
   });
   const auto h = Kokkos::create_mirror_view_and_copy(HostSpace(), occ);
