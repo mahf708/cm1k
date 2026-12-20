@@ -73,7 +73,7 @@ Peak device memory of the giga-LES case on one GPU, from `nvidia-smi`:
 | 750 x 750, 40 GB A100 | 92 million | 38.9 GiB of 40; fits |
 | 775 x 775, 40 GB A100 | 98 million | fits, but the radiation has less room and takes 1.4 times as long per column |
 
-800 x 800 starts on a 40 GB A100, but the radiation is then about ten times slower. These are one-GPU runs; with several GPUs the halo buffers need a little more.
+800 x 800 starts on a 40 GB A100, but the radiation is then about twelve times slower per column. These are one-GPU runs; with several GPUs the halo buffers need a little more.
 
 ## Checks
 
