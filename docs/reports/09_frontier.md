@@ -1,12 +1,13 @@
 # cm1k on Frontier (AMD MI250X)
 
-19 December 2026. Code: cm1k `5acdd72` (before PR 11 and PR 12). Oracle: cm1-ucla `78c10fc`, rebuilt and rerun on Frontier.
+19 December 2026. Code: cm1k `5acdd72` for the comparison tables and "before"; the tuned version for "now". Oracle: cm1-ucla `78c10fc`, rebuilt and rerun on Frontier.
 
 **Result: cm1k builds with Kokkos' HIP backend without changes to its source, and in single precision it has the
-Fortran's bits** for BOMEX, RICO and the ice supercell. One GCD (half an MI250X, one GPU to the program) runs the
-dynamics at 0.6 of the speed of an A100. With fixed work per GCD, 64 GCDs keep 93% of the speed of one.
+Fortran's bits** for BOMEX, RICO and the ice supercell. After tuning, one GCD (half an MI250X, one GPU to the program) runs the
+dynamics at 0.7 of the speed of an A100 (0.6 before), and 64 GCDs keep 97% of the speed of one at fixed work per GCD.
 
-Two limits: Cray MPI's GPU-to-GPU IPC must be off for now (below), and long double-precision runs do not stay with the Fortran.
+Set `GTL_ENABLE_HSA_IPC_SIGNAL_CACHE=1` in every run (`scripts/frontier/env.sh` does): without it Cray MPI can crash the
+GPU. Long double-precision runs do not stay with the Fortran.
 
 ## Build
 
@@ -45,77 +46,101 @@ of it on Frontier is likely, but was not tested: that needs the oracle with `exa
 Full BOMEX (steps 400 to 800) and RICO (600 to 900), written on 4 GCDs and continued on 1, 3 and 8, in both precisions:
 all 12 final files have the checksums of the straight run (87 arrays and the header).
 
-## Unit tests, and the fault with GPU IPC
+## The GPU fault in Cray MPI, and its cure
 
-With `MPICH_GPU_IPC_ENABLED=0`, all 16 ctest entries pass, three times in each precision.
+With the modules' default settings, `restart_tests` on 4 ranks mostly dies with a GPU memory access fault. Ranks on one node
+pass GPU buffers to each other through IPC: the receiver maps the sender's buffer and keeps that mapping in a cache. By
+default nobody tells the receiver when the sender frees the buffer, so it can use a dead mapping. The test frees and
+allocates halo buffers all the time. `GTL_ENABLE_HSA_IPC_SIGNAL_CACHE=1` (cray-mpich 9.1 with ROCm 6.4 or later) adds that message. OLCF's Frontier
+guide recommends it, against a memory leak. Job 6204833, 8 runs per line, `HSA_ENABLE_IPC_MODE_LEGACY=1` (set by the cray-mpich module) unless stated:
 
-With Cray MPI's default (IPC on), `restart_tests` on 4 ranks fails:
+| Setting | Runs passed | GPU faults | s/step, 8 GCDs | s/step, 32 GCDs |
+|---|---|---|---|---|
+| default | 3 of 8 SP, 4 of 8 DP | 5, 3 | 0.628, 0.641 | |
+| **`GTL_ENABLE_HSA_IPC_SIGNAL_CACHE=1`** | **8 of 8 SP, 8 of 8 DP** | 0 | 0.637, 0.647 | 0.643 |
+| `GTL_DISABLE_HSA_CACHE=1` (no cache at all) | 8 of 8 | 0 | | |
+| `MPICH_GPU_IPC_ENABLED=0` | 8 of 8 | 0 | 0.717, 0.717 | 0.681 |
+| `HSA_ENABLE_IPC_MODE_LEGACY=0`, also with `GTL_HSA_VSMSG_CUTOFF_SIZE=0` | 0 of 8 | 0; fail otherwise | | |
 
-| Setting | Ranks passing, 4 runs of 4 ranks | GPU memory access faults |
-|---|---|---|
-| default | 0 of 16 | 5 |
-| `MPICH_GPU_IPC_ENABLED=0` | 12 of 16 (the third run was killed at its 60 s limit), then 16 of 16 | 0 |
-| `MPICH_SMP_SINGLE_COPY_MODE=NONE`; `HSA_ENABLE_SDMA=0`; `HIP_LAUNCH_BLOCKING=1`; serialized kernels and copies | 0 of 16 each | 4 to 8 |
-| `MPICH_GPU_IPC_CACHE_MAX_SIZE=1` | 0 of 16 (killed at 120 s) | 0 |
-| `MPICH_GPU_IPC_THRESHOLD=100000000` | 8 of 16 | 0 |
-| All GPUs visible to each rank | 0 of 16 (`hipErrorIllegalAddress`) | 0 |
+That both the message and no cache cure it is strong evidence for the cause. The guide describes a leak, not a crash; we have not
+asked OLCF. `MPICH_SMP_SINGLE_COPY_MODE=NONE`, `HSA_ENABLE_SDMA=0`, `HIP_LAUNCH_BLOCKING=1` and serialized kernels did not help.
+Runs that keep their halo plans did not fail with the default: BOMEX on 4 GCDs for 1300 steps and RICO for 2980.
 
-These ran next to the validation runs, so run times do not count. The fault goes with IPC. The test frees and allocates
-halo buffers all the time, so stale IPC handles of freed memory are a likely cause, not a proven one. Runs that keep their
-halo plans did not fail with IPC on: BOMEX on 4 GCDs for 1300 steps and RICO for 2980 have the right bits. Until it is
-understood, `env.sh` turns IPC off.
+## Tuning
+
+Kernel times (kokkos-tools, jobs 6204884 and 6204895): the five loops of the acoustic step take 74% of the dynamics, the vertical solver alone 27 to 30%.
+Three changes, all with the same bits:
+
+| Change | Effect on one GCD |
+|---|---|
+| `box3` tiles 128 x 2 x 1 on HIP (Kokkos: 32 x 2 x 4); best of 19 tried | dynamics and RICO +12% |
+| Halo loops keep Kokkos' tiles (`slab3`) | halo loops take half the time they take with the long tiles |
+| Vertical solver keeps level k-1 in registers, and `box2` tiles 256 x 1 on HIP | solver 8.5 to 6.9 s of a 29 s run |
+
+On other backends only the solver changes. Its speed on an A100 was not measured.
 
 ## Speed
 
 Dynamics with one water species, 75 levels, as in report 01 (`cm1k_validate ... time`). Nothing else ran on the nodes.
+"Before" is `5acdd72` with IPC off (job 6204663), "now" is this version (job 6204911, other nodes).
 
-| Precision | Points per GPU | s/step, 1 GCD | Point-steps/s, 1 GCD | A100 (report 01) | Ratio |
-|---|---|---|---|---|---|
-| single | 19.7 million | 0.281 | 0.70e8 | 1.19e8 | 0.59 |
-| single | 44.2 million | 0.614 | 0.72e8 | 1.20e8 | 0.60 |
-| single | 78.6 million | 1.135 | 0.69e8 | | |
-| double | 19.7 million | 0.550 | 0.36e8 | 0.68e8 | 0.53 |
-| double | 44.2 million | 1.217 | 0.36e8 | | |
+| Precision | Points per GPU | s/step before | now | Point-steps/s now | A100 (report 01) | Ratio |
+|---|---|---|---|---|---|---|
+| single | 19.7 million | 0.281 | 0.229 | 0.86e8 | 1.19e8 | 0.72 |
+| single | 44.2 million | 0.614 | 0.531 | 0.83e8 | 1.20e8 | 0.69 |
+| single | 78.6 million | 1.135 | 0.899 | 0.87e8 | | |
+| double | 19.7 million | 0.550 | 0.430 | 0.46e8 | 0.68e8 | 0.67 |
+| double | 44.2 million | 1.217 | 0.954 | 0.46e8 | | |
 
-A whole MI250X (two GCDs) is therefore about 1.2 A100s in single precision. The code was tuned on neither GPU. Why a GCD is slower has
-not been measured yet.
+A whole MI250X (two GCDs) is about 1.4 A100s in single precision.
 
-Weak scaling, 768 x 768 x 75 per GCD, 50 steps, IPC off:
+Weak scaling, 768 x 768 x 75 per GCD, 50 steps:
 
-| GCDs | Nodes | s/step | Efficiency against 1 GCD |
-|---|---|---|---|
-| 1 | 1 | 0.637 | 100% |
-| 2 | 1 | 0.650 | 98% |
-| 4 | 1 | 0.717 | 89% |
-| 8 | 1 | 0.714 | 89% |
-| 16 | 2 | 0.708 | 90% |
-| 32 | 4 | 0.685 | 93% |
-| 64 | 8 | 0.684 | 93% |
+| GCDs | Nodes | s/step before | now | Efficiency now |
+|---|---|---|---|---|
+| 1 | 1 | 0.637 | 0.518 | 100% |
+| 2 | 1 | 0.650 | 0.532 | 97% |
+| 4 | 1 | 0.717 | 0.533 | 97% |
+| 8 | 1 | 0.714 | 0.537 | 96% |
+| 16 | 2 | 0.708 | 0.531 | 98% |
+| 32 | 4 | 0.685 | 0.534 | 97% |
+| 64 | 8 | 0.684 | 0.536 | 97% |
 
-- One run per row. The same 1-GCD case took 0.614 and 0.637 s in two runs (60 and 50 steps), so differences of 4% mean little.
-- On one full node, IPC on takes 0.631 and 0.638 s/step, IPC off 0.719 and 0.717: turning it off costs 12% of the speed. Checksums are equal.
+One run per row. Repeated runs of one case differ by up to 4%. All checksums are the same before and after.
 
 All physics of RICO (Morrison, turbulence, surface), 512 x 512 x 100 per GCD, first 50 steps from the start, so without clouds:
 
-| GCDs | Nodes | s/step | Point-steps/s per GCD |
-|---|---|---|---|
-| 1 | 1 | 0.796 | 3.3e7 |
-| 8 | 1 | 1.047 | 2.5e7 |
-| 64 | 8 | 0.938 | 2.8e7 |
+| GCDs | Nodes | s/step before | now | Point-steps/s per GCD now |
+|---|---|---|---|---|
+| 1 | 1 | 0.796 | 0.681 | 3.8e7 |
+| 8 | 1 | 1.047 | 0.694 | 3.8e7 |
+| 64 | 8 | 0.938 | 0.695 | 3.8e7 |
 
 The largest run had 2.8e9 points. The full case has about 1e10.
 
+## Tests of the tuned version
+
+Job 6204909, with the signal cache on: all 18 ctest entries three times in each precision; BOMEX, RICO, supercell and dynz stages in single
+precision 351/351, 351/351, 348/348, 99/99 identical, in double within 2e-10; BOMEX on 1 GCD and RICO on 4 from cm1k's own initial state
+36/36 identical each; the 12 restarts above identical.
+
 ## Open
 
-- Where the time goes on a GCD, and whether other loop tile sizes help.
-- The cause of the IPC fault; a small reproducer for OLCF.
-- Full physics loses more speed than the dynamics from 1 to 8 GCDs (16 to 25%).
-- Not run on Frontier: radiation (PR 12), the moving grid, output speed on Orion, more than 8 nodes.
+- The vertical solver is still the largest kernel.
+- Other subdomain shapes may like other tiles.
+- Not run on Frontier: radiation in a full run (its unit tests pass), the moving grid, output speed on Orion. Larger runs: report 10.
 
 ## Where it is
 
-`F = /lustre/orion/cli115/proj-shared/mahf708/cm1k`. Job scripts as run: `scripts/frontier/validate_job.sh` and `perf_job.sh`
-(copies of `F/tools/job1.sh`, `job2.sh`). Validation: job 6204496 (4 nodes, 45 min), `F/runs/val_6204496`, log
-`F/logs/cm1k-val.6204496.log` (its `rc=` is always 0: read PASS or FAIL). Restart and speed: job 6204663 (8 nodes, 17 min),
-`F/runs/perf_6204663`, `F/logs/cm1k-perf.6204663.log`. IPC tests: `F/runs/flaky`. Fortran cases: `F/runs/routine`, `F/runs/cloudy_ref`.
-About 5.2 node-hours of cli115, debug queue.
+`F = /lustre/orion/cli115/proj-shared/mahf708/cm1k`; logs in `F/logs/<name>.<job>.log`, results in `F/runs`. Scripts in `scripts/frontier`.
+
+| Job | What | Results | Script |
+|---|---|---|---|
+| 6204496 | First validation, Fortran cases | `val_6204496`, `routine`, `cloudy_ref`; `rc=` in the log is always 0: read PASS or FAIL | `validate_job.sh` |
+| 6204663 | Speed before, restarts | `perf_6204663` | `F/tools/job2.sh` |
+| 6204774, 6204884, 6204895 | Tiles, kernel times, solver; tests of main at `dcbb821` | `prof_*`, `tri_*` | `F/tools/job3.sh`, `job5.sh`, `job6.sh` |
+| 6204833 | IPC settings | `ipc_6204833`; first tests in `flaky` | `ipc_job.sh` |
+| 6204909 | Tests of the tuned version | `val_6204909` | `validate_build_job.sh` |
+| 6204911 | Speed now | `perf_6204911` | `perf_job.sh` |
+
+The `debug` QOS took one submitted job at a time; small jobs with `-q normal` also started within about a minute (evening of 19 Dec).
