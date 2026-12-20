@@ -173,7 +173,7 @@ In double precision \cmk\ agrees with the stock Fortran within $2\times10^{-10}$
 The cause is the dry-mass sum.
 With the same exact sum patched into the Fortran (\texttt{oracle/exact\_mass.patch}), \cmk\ is bit-identical in double precision on CPUs too: 126 of 126 fields over 400 steps of that case, 72 of 72 for the supercell.
 The flow amplifies the initial last-bit difference by more than $10^6$ between steps 100 and 400, and the Fortran does the same between two of its own rank counts ($2$--$9\times10^{-4}$ in vapour after 400 steps).
-On GPUs there was a second cause, the device's \texttt{pow}, \texttt{exp} and \texttt{log}, which changed RRTMG by up to $2\times10^{-11}$ of the largest value for equal inputs. \cmk\ now evaluates glibc's algorithms in double precision too, and an A100 gives the bits of the Fortran with the exact sum, for BOMEX and RICO, with radiation and with a moving grid, in free runs of up to 600 steps (report 12). MI250X was not retested.
+On GPUs there was a second cause, the device's \texttt{pow}, \texttt{exp} and \texttt{log}, which changed RRTMG by up to $2\times10^{-11}$ of the largest value for equal inputs. \cmk\ now evaluates glibc's algorithms in double precision too, and an A100 gives the bits of the Fortran with the exact sum, for BOMEX and RICO, with radiation and with a moving grid, in free runs of up to 600 steps (report 12). An MI250X gives the same bits: every part of a cloudy BOMEX, RICO and supercell step, and free runs of up to 100 steps from \cmk's own start and from cloudy states on 1 and 4 GCDs, including RICO with radiation across sunset (report 09).
 
 \subsection{Full BOMEX and RICO}
 
@@ -321,7 +321,7 @@ The grids, the forcing and the hardware differ, so we draw no speed-up factor fr
 \begin{itemize}
 \item \textbf{The MAGPIE case has not been run.} Its time-varying forcing, nudging and SST code (\texttt{testcase=17}) and its input files are not yet in the reference model. All large runs here use RICO forcing.
 \item \textbf{Clouds at scale.} Only 6~h of grid A were run with clouds; B and C were timed for 60 clear steps. Load imbalance from organised convection is unmeasured.
-\item \textbf{Double precision} has not been run at full size, and not on MI250X with the new math functions.
+\item \textbf{Double precision} has not been run at full size.
 \item \textbf{Missing diagnostics:} budgets in the profile file, Cn$^2$, spectra.
 \item \textbf{Speed at small subdomains:} efficiency falls to 77--78\% at 4 to 10 million points per GCD on 512 nodes; overlapping halo exchange with computation has not been tried. On A100s the acoustic sub-steps are now 45--48\% of a step and close to memory speed.
 \item \textbf{No production-size comparison with the Fortran} on the same hardware and node count.
@@ -337,7 +337,7 @@ The point count \texttt{nx*ny*nz} in the dry-mass correction is a default intege
 \section{Summary}
 
 \cmk\ is CM1 on GPUs, verified against CM1 itself.
-In single precision it reproduces the Fortran bit for bit for every component the MAGPIE configuration uses, on CPUs, NVIDIA and AMD GPUs, and on any decomposition; in double precision it does so too, on CPUs and an A100, once the Fortran's dry-mass sum is made independent of the order.
+In single precision it reproduces the Fortran bit for bit for every component the MAGPIE configuration uses, on CPUs, NVIDIA and AMD GPUs, and on any decomposition; in double precision it does so too, on CPUs, an A100 and an MI250X, once the Fortran's dry-mass sum is made independent of the order.
 Over the BOMEX and RICO intercomparison cases its statistics are those of the Fortran.
 On Frontier it scales from one GPU die to 4096 within 4\% at fixed work per die, and a day of a $200\times200$~km trade-cumulus LES costs an estimated 190 node-hours at 40~m and 1,500--3,600 node-hours at 20~m.
 The next test is the MAGPIE case itself, first on a small domain against a Fortran seed ensemble, then at 200~km.
