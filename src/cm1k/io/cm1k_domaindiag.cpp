@@ -4,7 +4,10 @@
 
 #include "io/cm1k_output.hpp"
 #include "io/cm1k_output_impl.hpp"
+#include "driver/cm1k_budget.hpp"
 #include "dynamics/cm1k_flux.hpp"
+#include "io/cm1k_cape.hpp"
+#include "radiation/cm1k_radiation.hpp"
 #include "share/cm1k_libm.hpp"
 #include "share/cm1k_saturation.hpp"
 
@@ -68,7 +71,7 @@ Parcel adiabatic_parcel(double low, double high, const FArray<1, HostSpace>& zh,
 
 } // namespace
 
-SeriesList domain_diagnostics(Model& m) {
+SeriesList domain_diagnostics(Model& m, const Namelist& nl) {
   SeriesList out;
   const Config& c = m.config();
   const Decomp& d = m.decomp();
@@ -94,9 +97,6 @@ SeriesList domain_diagnostics(Model& m) {
     std::vector<double> v;
     for (const auto& x : s) v.push_back(x.v[n] / points);
     return v;
-  };
-  auto mean2 = [&](const FArray2& a) {
-    return domain_sums<1>(d, 1, 1, KOKKOS_LAMBDA(int i, int j, int, double* t) { t[0] += a(i, j); }).v[0] / points;
   };
   auto mean3 = [&](const FArray3& a, int k1, int k2) {
     return unpack(level_sums<1>(d, k1, k2, KOKKOS_LAMBDA(int i, int j, int k, double* t) { t[0] += a(i, j, k); }), 0);
@@ -201,6 +201,7 @@ SeriesList domain_diagnostics(Model& m) {
       {"fm", "fm", "integrated similarity function for momentum, lowest level", "nondimensional", ""}, {"fh", "fh", "integrated similarity function for heat, lowest level", "nondimensional", ""},
       {"rain", "rain", "surface precip. accumulated since model start, all species (liquid equiv.)", "cm", ""},
       {"prate", "prate", "sfc precip. rate, last time step only (ptype=2,4: last fallout species only)", "kg/m^2/s", ""},
+      {"lwcf", "lwcf", "longwave cloud forcing at top of atmosphere", "W/m^2", ""}, {"swcf", "swcf", "shortwave cloud forcing at top of atmosphere", "W/m^2", ""},
       {"lwupt", "lwupt", "longwave flux, upward, top of atmosphere (OLR)", "W/m^2", ""}, {"lwdnt", "lwdnt", "longwave flux, downward, top of atmosphere", "W/m^2", ""},
       {"lwupb", "lwupb", "longwave flux, upward, surface", "W/m^2", ""}, {"lwdnb", "lwdnb", "longwave flux, downward, surface", "W/m^2", ""},
       {"swupt", "swupt", "shortwave flux, upward, top of atmosphere", "W/m^2", ""}, {"swdnt", "swdnt", "shortwave flux, downward, top of atmosphere", "W/m^2", ""},
@@ -209,7 +210,19 @@ SeriesList domain_diagnostics(Model& m) {
       {"lwupbc", "lwupbc", "longwave flux, upward, surface, clear sky", "W/m^2", ""}, {"lwdnbc", "lwdnbc", "longwave flux, downward, surface, clear sky", "W/m^2", ""},
       {"swuptc", "swuptc", "shortwave flux, upward, top of atmosphere, clear sky", "W/m^2", ""}, {"swdntc", "swdntc", "shortwave flux, downward, top of atmosphere, clear sky", "W/m^2", ""},
       {"swupbc", "swupbc", "shortwave flux, upward, surface, clear sky", "W/m^2", ""}, {"swdnbc", "swdnbc", "shortwave flux, downward, surface, clear sky", "W/m^2", ""}};
-  for (const auto& x : surface) if (f2.count(x.field)) scalar(x.name, x.long_name, x.units, mean2(f2.at(x.field)), x.former);
+  {
+    const Results<SumsOf<1>> r(std::size(surface));
+    for (size_t n = 0; n < std::size(surface); ++n) {
+      if (!f2.count(surface[n].field)) continue;
+      const auto a = f2.at(surface[n].field);
+      Kokkos::parallel_reduce("surface_mean", box2(1, d.ni, 1, d.nj), KOKKOS_LAMBDA(int i, int j, SumsOf<1>& t) { t.v[0] += a(i, j); },
+                              Kokkos::Sum<SumsOf<1>, MemSpace>(r.at(n)));
+    }
+    auto sum = r.get();
+    sum_over_ranks(d, sum);
+    for (size_t n = 0; n < std::size(surface); ++n)
+      if (const auto& x = surface[n]; f2.count(x.field)) scalar(x.name, x.long_name, x.units, sum[n].v[0] / points, x.former);
+  }
   if (SurfaceHeatFluxes::available(m.fields())) {
     const auto h = SurfaceHeatFluxes::of(m);
     const auto r = domain_sums<2>(d, 1, 1, KOKKOS_LAMBDA(int i, int j, int, double* t) { t[0] += h.sensible(i, j); t[1] += h.latent(i, j); });
@@ -220,6 +233,37 @@ SeriesList domain_diagnostics(Model& m) {
     const auto t13 = f3.at("t13").a, t23 = f3.at("t23").a;
     scalar("stau", "surface kinematic stress magnitude (tau/rho)", "m^2/s^2",
            domain_sums<1>(d, 1, 1, KOKKOS_LAMBDA(int i, int j, int, double* t) { t[0] += surface_stress(t13, t23, rf, i, j); }).v[0] / points);
+  }
+  {
+    const Real s1 = g.cgs1, s2 = g.cgs2, s3 = g.cgs3;
+    const auto air = KOKKOS_LAMBDA(int i, int j, int k, Real& p, Real& t, Real& q) {
+      p = prs(i, j, k); t = theta(i, j, k)*(pi0(k)+ppi(i, j, k)); q = qv(i, j, k);
+    };
+    const auto r = domain_sums<4>(d, 1, 1, KOKKOS_LAMBDA(int i, int j, int, double* x) {
+      const auto a = Parcel500::rise(nk + 1, [&](int k, Real& p, Real& t, Real& q) {
+        if (k > 1) { air(i, j, k - 1, p, t, q); return; }
+        Real pp[3], tt[3], qq[3];
+        for (int n = 0; n < 3; ++n) air(i, j, n + 1, pp[n], tt[n], qq[n]);
+        p = s1*pp[0]+s2*pp[1]+s3*pp[2]; t = s1*tt[0]+s2*tt[1]+s3*tt[2]; q = s1*qq[0]+s2*qq[1]+s3*qq[2];
+      });
+      x[0] += a.cape; x[1] += a.cin; x[2] += a.lcl; x[3] += a.lfc;
+    });
+    scalar("cape", "CAPE (500 m mixed-layer parcel)", "J/kg", r.v[0] / points);
+    scalar("cin", "CIN (500 m mixed-layer parcel)", "J/kg", r.v[1] / points);
+    scalar("lcl", "LCL height AGL (500 m mixed-layer parcel; -1 where none, kept in mean)", "m", r.v[2] / points);
+    scalar("lfc", "LFC height AGL (500 m mixed-layer parcel; -1 where none, kept in mean)", "m", r.v[3] / points);
+    const auto th0h = g.th0.to_host(), pi0h = g.pi0.to_host();
+    if (th0h(nk)*pi0h(nk) < phys::to) {
+      const auto z = domain_sums<2>(d, 1, 1, KOKKOS_LAMBDA(int i, int j, int, double* x) {
+        Real tx = 1.0e30_r, below = tx;
+        int k = 1;
+        while (tx > 273.15_r && k < nk) { below = tx; ++k; tx = theta(i, j, k)*(pi0(k)+ppi(i, j, k)); }
+        const Real w = (273.15_r-below)/(tx-below);
+        x[0] += zhd(k - 1)+(zhd(k)-zhd(k - 1))*w; x[1] += prs(i, j, k - 1)+(prs(i, j, k)-prs(i, j, k - 1))*w;
+      });
+      scalar("zmelt", "height of melting level", "m", z.v[0] / points);
+      scalar("pmelt", "pressure of melting level", "Pa", z.v[1] / points);
+    }
   }
   const auto zh = g.zh.to_host();
   {
@@ -321,6 +365,27 @@ SeriesList domain_diagnostics(Model& m) {
   column("qliq", "liquid water mixing ratio", "kg/kg", S, qlavg);
   column("qice", "ice mixing ratio (all ice species)", "kg/kg", S, qiavg);
   column("qt", "total water mixing ratio", "kg/kg", S, qtavg);
+  if (nl.geti("output_dbz", 0) >= 1) {
+    if (const auto z = ReflectivityField::of(m)) {
+      const auto ref = z->melting_levels(d);
+      const auto x = *z;
+      column("dbz", "reflectivity", "dBZ", S, unpack(level_sums<1>(d, 1, nk, KOKKOS_LAMBDA(int i, int j, int k, double* t) { t[0] += x(ref, i, j, k); }), 0));
+    }
+  }
+  if (f3.count("vtc")) {     // output_fallvel = 1: fall speeds in the last step
+    const char* q[5] = {"c", "r", "i", "s", "g"};
+    const int nq[5] = {nqc, nqr, nqi, nqs, nqg};
+    std::vector<double> flux[5], total(size_t(nk), 0.0);
+    for (int n = 0; n < 5; ++n) {
+      const auto vt = f3.at(std::string("vt") + q[n]).a, x = species(qa, nq[n]);
+      const auto r = level_sums<2>(d, 1, nk, KOKKOS_LAMBDA(int i, int j, int k, double* t) { t[0] += vt(i, j, k); t[1] += double(rho(i, j, k))*vt(i, j, k)*x(i, j, k); });
+      column(std::string("f") + q[n], std::string("fall velocity of q") + q[n], "m/s", S, unpack(r, 0));
+      flux[n] = unpack(r, 1);
+      for (size_t k = 0; k < total.size(); ++k) total[k] += flux[n][k];
+    }
+    for (int n = 0; n < 5; ++n) column(std::string("prec") + q[n], std::string("precip flux for q") + q[n], "kg/m^2/s", S, flux[n]);
+    column("prec", "total precip flux", "kg/m^2/s", S, total);
+  }
   column("qcrit", "cloud threshold mixing ratio: min(1e-5, 1% of saturation over liquid)", "kg/kg", S, qcrit);
 
   const Parcel mixed = adiabatic_parcel(100.0, 300.0, zh, thavg, qvavg, pavg, K), surface_air = adiabatic_parcel(-1.0e30, 50.0, zh, thavg, qvavg, pavg, K);
@@ -346,11 +411,7 @@ SeriesList domain_diagnostics(Model& m) {
   if (nqc > 0) {
     std::vector<double> qcmax;
     const auto qc = species(qa, nqc);
-    for (int k = 1; k <= nk; ++k) {
-      double x = 0;
-      Kokkos::parallel_reduce("qcmax", box2(1, d.ni, 1, d.nj), KOKKOS_LAMBDA(int i, int j, double& r) { if (qc(i, j, k) > r) r = qc(i, j, k); }, Kokkos::Max<double>(x));
-      qcmax.push_back(std::max(0.0, x));
-    }
+    for (const auto& e : local_level_extremes(d, 1, nk, qc)) qcmax.push_back(std::max(0.0, e.max));
     max_over_ranks(d, qcmax.data(), nk);
     column("qcmax", "maximum cloud-water mixing ratio qc in the level", "kg/kg", S, qcmax);
   }
@@ -393,6 +454,16 @@ SeriesList domain_diagnostics(Model& m) {
   if (f3.count("swten") && f3.count("lwten")) {
     column("swten", "temperature tendency, shortwave radiation", "K/s", S, mean3(f3.at("swten").a, 1, nk));
     column("lwten", "temperature tendency, longwave radiation", "K/s", S, mean3(f3.at("lwten").a, 1, nk));
+    const struct { const char *name, *field, *long_name, *units; } last_call[] = {
+        {"swtenc", "swtenc_mean", "temperature tendency, shortwave radiation, clear sky", "K/s"},
+        {"lwtenc", "lwtenc_mean", "temperature tendency, longwave radiation, clear sky", "K/s"}, {"cldfra", "cldfra_mean", "cloud fraction from radiation scheme", "nondimensional"}};
+    for (const auto& x : last_call) {
+      if (!m.fields().f1.count(x.field)) continue;
+      const auto h = m.fields().f1.at(x.field).to_host();
+      std::vector<double> v;
+      for (int k = 1; k <= nk; ++k) v.push_back(h(k));
+      column(x.name, x.long_name, x.units, S, v);
+    }
   }
 
   auto base = [&](const char* n, const char* l, const char* u, const FArray1& x, Series::Kind kind = Series::AtS) {
@@ -482,7 +553,7 @@ SeriesList domain_diagnostics(Model& m) {
         {"afundsl", "fraction of the class with qc/qc_ad_sl >= 0.9", "nondimensional", CAFUSL},
         {"mse", "moist static energy /cp, (cp T + g z + Lv qv)/cp", "K", CMSE}, {"msef", "frozen MSE /cp, (cp T + g z + Lv qv - Lf qice)/cp", "K", CMSEF}};
     // all classes in one sum over the ranks; a level without points on this rank costs nothing
-    std::vector<SumsOf<NC>> sums(size_t(nclass * nk));
+    const Results<SumsOf<NC>> results(size_t(nclass * nk));
     for (int n = 0; n < nclass; ++n) {
       for (int k = 1; k <= nk; ++k) {
         if (here[size_t(k - 1)].v[n] == 0) continue;
@@ -501,9 +572,10 @@ SeriesList domain_diagnostics(Model& m) {
           if (qa2 >= 1.0e-6_r) { t[CAFSL] += qc/qa2; t[CAFUSL] += qc >= 0.9_r*qa2; }
           const Real temp = th*(pi0(k)+ppi(i, j, k)), e = K.g*zhd(k)+K.xlv*q;
           t[CMSE] += temp+e/K.cp; t[CMSEF] += temp+(e-(K.xls-K.xlv)*qi)/K.cp;
-        }, Kokkos::Sum<SumsOf<NC>>(sums[size_t(n * nk + k - 1)]));
+        }, Kokkos::Sum<SumsOf<NC>, MemSpace>(results.at(size_t(n * nk + k - 1))));
       }
     }
+    auto sums = results.get();
     sum_over_ranks(d, sums);
     for (int n = 0; n < nclass; ++n) {
       const auto& x = classes[n];
@@ -665,17 +737,17 @@ SeriesList domain_diagnostics(Model& m) {
   base("wprof", "large-scale vertical velocity profile", "m/s", fc.wprof, W);
   {
     std::vector<double> wmax, wmin, smax, smin, zmax, zmin;
-    auto level = [&](int k, const auto& f, std::vector<double>& hi, std::vector<double>& lo) {
-      const Extremes e = local_extremes(d, k, k, f);
-      hi.push_back(e.max); lo.push_back(-e.min);
+    auto levels = [&](int k2, const auto& f, std::vector<double>& hi, std::vector<double>& lo) {
+      for (const Extremes& e : local_level_extremes(d, 1, k2, f)) { hi.push_back(e.max); lo.push_back(-e.min); }
     };
     const auto speed = KOKKOS_LAMBDA(int i, int j, int k) {
       const Real u = umove+0.5_r*(ua(i, j, k)+ua(i + 1, j, k)), v = vmove+0.5_r*(va(i, j, k)+va(i, j + 1, k));
       return Kokkos::sqrt(u*u+v*v);
     };
     const auto vorticity = KOKKOS_LAMBDA(int i, int j, int k) { return (va(i, j, k)-va(i - 1, j, k))*rdx-(ua(i, j, k)-ua(i, j - 1, k))*rdy; };
-    for (int k = 1; k <= nk + 1; ++k) level(k, wa, wmax, wmin);
-    for (int k = 1; k <= nk; ++k) { level(k, speed, smax, smin); level(k, vorticity, zmax, zmin); }
+    levels(nk + 1, wa, wmax, wmin);
+    levels(nk, speed, smax, smin);
+    levels(nk, vorticity, zmax, zmin);
     for (auto* v : {&wmax, &wmin, &smax, &smin, &zmax, &zmin}) max_over_ranks(d, v->data(), int(v->size()));
     for (auto* v : {&wmin, &smin, &zmin}) for (double& x : *v) x = 0.0-x;
     column("wmax", "maximum vertical velocity at each level", "m/s", W, wmax);
@@ -703,6 +775,7 @@ SeriesList domain_diagnostics(Model& m) {
     scalar("int_tke_res", "vertically integrated resolved tke", "kg/s^2", ir);
     scalar("int_tke_tot", "vertically integrated total tke", "kg/s^2", is + ir);
   }
+  if (auto* b = m.budget()) for (auto& x : b->profiles(m)) out.push_back(std::move(x));
   return out;
 }
 

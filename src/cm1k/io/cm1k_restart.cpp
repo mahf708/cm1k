@@ -157,7 +157,8 @@ Numbers options(const Config& c) {
           {"viscosity", c.viscosity}, {"pr_num", c.pr_num}, {"output_rain", c.output_rain},
           {"adapt_dt", c.adapt_dt}, {"tapfrq", c.tapfrq}, {"rstfrq", c.rstfrq}, {"statfrq", c.statfrq}, {"diagfrq", c.diagfrq},
           {"dtrad", r.dtrad}, {"ctrlat", r.ctrlat}, {"ctrlon", r.ctrlon}, {"year", r.year}, {"month", r.month}, {"day", r.day},
-          {"hour", r.hour}, {"minute", r.minute}, {"second", r.second}, {"rad_full_sun", r.full_sun}};
+          {"hour", r.hour}, {"minute", r.minute}, {"second", r.second}, {"rad_full_sun", r.full_sun},
+          {"rad_index_seeds", r.index_seeds}, {"fix_wdiff", c.fix_wdiff}, {"fix_free_slip", c.fix_free_slip}, {"fix_calm_znt", c.fix_calm_znt}};
 }
 
 void put_checksum(NcFile& f, int var, std::uint64_t sum) {
@@ -236,6 +237,7 @@ struct Contents {
   std::vector<std::pair<std::string, FArray1>> columns;
   std::vector<Item> items;
   Numbers scalars;
+  std::set<std::string> optional;              // names of fields that a run can do without
 };
 
 // An array must hold the points that the file and the halo exchange touch.
@@ -297,6 +299,7 @@ Contents process_contents(Process& p, const std::vector<std::string>& owned, con
                                "' is carried or derived (Process::restart_fields)");
   Contents out;
   for (const auto& x : r.carried()) {
+    if (r.optional(x.name)) out.optional.insert(x.name);
     if (const auto c = f.f1.find(x.name); c != f.f1.end()) {
       if (!c->second.is_allocated()) throw std::runtime_error("cm1k restart: column '" + x.name + "' is not allocated");
       out.columns.emplace_back(x.name, c->second);
@@ -327,6 +330,7 @@ Contents local_contents(const Config& c, const Decomp& d, const FieldRegistry& f
     out.columns.insert(out.columns.end(), x.columns.begin(), x.columns.end());
     out.items.insert(out.items.end(), x.items.begin(), x.items.end());
     out.scalars.insert(out.scalars.end(), x.scalars.begin(), x.scalars.end());
+    out.optional.insert(x.optional.begin(), x.optional.end());
   }
   for (const auto& [name, v] : out.scalars)
     if (!scalars.insert(name).second) throw std::runtime_error("cm1k restart: two scalars are called '" + name + "'");
@@ -370,7 +374,7 @@ struct RestartReader {
 };
 
 std::map<std::string, std::uint64_t> Model::restart_checksums() {
-  const auto [columns, items, scalars] = agreed(m_d, true, [&] { return local_contents(m_c, m_d, m_fields, m_core, m_proc, m_owned); });
+  const auto [columns, items, scalars, optional] = agreed(m_d, true, [&] { return local_contents(m_c, m_d, m_fields, m_core, m_proc, m_owned); });
   const auto s = checksums(m_d, items);
   std::map<std::string, std::uint64_t> out;
   for (const auto& [name, a] : columns) out["column " + name] = column_checksum(a.to_host());
@@ -390,7 +394,7 @@ RestartStats Model::write_restart(const std::string& path, const IoHints& hints)
   const double t0 = MPI_Wtime();
   RestartStats st;
 
-  auto [columns, items, scalars] = agreed(m_d, true, [&] { return local_contents(m_c, m_d, m_fields, m_core, m_proc, m_owned); });
+  auto [columns, items, scalars, optional] = agreed(m_d, true, [&] { return local_contents(m_c, m_d, m_fields, m_core, m_proc, m_owned); });
   {
     const auto s = checksums(m_d, items);      // attributes come before the data
     for (std::size_t n = 0; n < items.size(); ++n) items[n].sum = s[n];
@@ -426,12 +430,14 @@ RestartStats Model::write_restart(const std::string& path, const IoHints& hints)
     if (!dim_of_length.count(n)) dim_of_length[n] = f.def_dim("column" + std::to_string(n), n);
     column_id.push_back(f.def_var(name, nctype_of<Real>(), {dim_of_length[n]}));
     put_checksum(f, column_id.back(), column_checksum(a.to_host()));
+    if (optional.count(name)) f.att(column_id.back(), "optional", 1);
   }
   for (auto& x : items) {
     std::vector<int> dims{x.stag == Stagger::W ? dz1 : dz, x.stag == Stagger::V ? dy1 : dy, x.stag == Stagger::U ? dx1 : dx};
     if (x.flat) dims.erase(dims.begin());
     x.varid = f.def_var(x.name, nctype_of<Real>(), dims);
     put_checksum(f, x.varid, x.sum);
+    if (optional.count(x.name)) f.att(x.varid, "optional", 1);
   }
   f.enddef();
 
@@ -504,10 +510,10 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
 
   // A field that nobody reads means that the options differ.
   for (const auto& name : f.var_names())
-    if (!r->used.count(name))
+    if (!r->used.count(name) && !f.has_att(f.var(name), "optional"))
       throw std::runtime_error("cm1k restart: " + path + " holds '" + name + "', which no component of this run reads");
   for (const auto& [name, v] : r->numbers)
-    if (name.find('.') != std::string::npos && !r->used.count(name))
+    if (name.find('.') != std::string::npos && !r->used.count(name) && name.rfind("budget.", 0) != 0)   // budgets may be switched off
       throw std::runtime_error("cm1k restart: " + path + " holds '" + name + "', which no process of this run reads");
   m_from_restart = m_started = true;
   f.close();
@@ -522,9 +528,11 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
 void Model::restore_process(Process& p, const std::vector<std::string>& owned) {
   RestartFields r;
   auto c = agreed(m_d, false, [&] { return process_contents(p, owned, m_d, m_fields, m_c.nz, r); });
+  std::erase_if(c.columns, [&](const auto& x) { return c.optional.count(x.first) && !m_reader->file.has_var(x.first); });
+  std::erase_if(c.items, [&](const Item& x) { return c.optional.count(x.name) && !m_reader->file.has_var(x.name); });
   m_reader->read(m_d, c);
   for (const auto& [name, v] : r.scalars()) {
-    if (r.optional(name) && !m_reader->numbers.count(scalar_name(p, name))) continue;
+    if (r.optional_scalar(name) && !m_reader->numbers.count(scalar_name(p, name))) continue;
     *v = m_reader->number(scalar_name(p, name)); m_reader->used.insert(scalar_name(p, name));
   }
   fill_halos(m_d, c.items);

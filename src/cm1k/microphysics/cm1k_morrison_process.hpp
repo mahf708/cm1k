@@ -13,7 +13,8 @@ namespace cm1k {
 // and "prate" (kg/m2/s); on a moving grid (imove = 1, output_rain >= 1) also
 // "rain2", the rain that fell on the ground now below each column; and, when radiation is on, the effective radii "effc",
 // "effi", "effs" (micron for radopt = 1, metre for radopt = 2) and, for
-// radopt = 1, "effr", "effg", "effis".
+// radopt = 1, "effr", "effg", "effis". With output_fallvel = 1 the fall speeds of
+// the last step "vtc", "vtr", "vti", "vts", "vtg" (m/s).
 class MorrisonProcess : public Process {
 public:
   std::string name() const override { return "morrison"; }
@@ -23,6 +24,7 @@ public:
   void restart_fields(RestartFields& r) override;
 
   const morrison::Output& output() const { return m_out; }
+  const morrison::Params& params() const { return m_scheme->params(); }
 
 private:
   std::unique_ptr<morrison::Morrison> m_scheme;

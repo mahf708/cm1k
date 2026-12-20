@@ -32,6 +32,10 @@ public:
   // Stored in the file. `halo` (HaloFaces: kFaces, kAll) is the one-layer halo
   // that must be valid after a restart; 0 for none.
   void carry(const std::string& name, unsigned halo = 0) { m_carried.push_back({name, halo}); }
+  // The same for a field that the run can do without, such as an average for
+  // output. A file that lacks it leaves the field as initialize() set it, and a
+  // run without this field can read a file that has it.
+  void optional_carry(const std::string& name, unsigned halo = 0) { carry(name, halo); m_optional.insert(name); }
   // Not stored: recomputed in initialize(), or before its next use.
   void derived(const std::string& name) { m_derived.push_back(name); }
   // A number that is the same on all ranks, e.g. the time of the next
@@ -41,7 +45,8 @@ public:
   // a state dump (Model::write_dump), which holds no scalars, is then allowed
   void scalar_or_found(const std::string& name, double* value) { m_scalars.emplace_back(name, value); }
   // The same; a file that lacks it (from an older version) leaves `value` alone
-  void optional_scalar(const std::string& name, double* value) { scalar_or_found(name, value); m_optional.insert(name); }
+  void optional_scalar(const std::string& name, double* value) { scalar_or_found(name, value); m_optional_scalar.insert(name); }
+  bool optional_scalar(const std::string& name) const { return m_optional_scalar.count(name) > 0; }
   bool optional(const std::string& name) const { return m_optional.count(name) > 0; }
   bool dumpable() const { return m_dumpable; }
 
@@ -53,7 +58,7 @@ private:
   std::vector<Carried> m_carried;
   std::vector<std::string> m_derived;
   std::vector<std::pair<std::string, double*>> m_scalars;
-  std::set<std::string> m_optional;
+  std::set<std::string> m_optional, m_optional_scalar;
   bool m_dumpable = true;
 };
 

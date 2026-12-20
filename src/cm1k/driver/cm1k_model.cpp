@@ -1,5 +1,7 @@
 #include "driver/cm1k_model.hpp"
 
+#include "driver/cm1k_budget.hpp"
+#include "driver/cm1k_swaths.hpp"
 #include "microphysics/cm1k_morrison_process.hpp"
 #include "radiation/cm1k_radiation.hpp"
 #include "surface/cm1k_surface.hpp"
@@ -219,6 +221,7 @@ void Model::initialize_process(std::size_t n) {
     RestartFields r;
     m_proc[n]->restart_fields(r);
     for (const auto& x : r.carried()) {
+      if (r.optional(x.name) && !m_restart->has(x.name)) continue;
       if (m_fields.f1.count(x.name)) load_column(*m_restart, x.name, m_fields.f1.at(x.name));
       else if (m_fields.f2.count(x.name)) read_field(*m_restart, x.name, as_level(m_fields.f2.at(x.name)), Stagger::C);
       else read_field(*m_restart, x.name, m_fields.f3.at(x.name).a, m_fields.f3.at(x.name).stag);
@@ -243,6 +246,12 @@ void Model::add_default_processes(bool keep_sgs_terms) {
   if (m_c.radopt == 2) add(std::make_unique<Radiation>());
   if (m_c.use_tke()) add(std::make_unique<Sgs>(keep_sgs_terms));
   if (m_c.testcase >= 1) add(std::make_unique<LargeScaleForcing>());
+  if (!m_c.swaths.empty()) add(std::make_unique<Swaths>());
+  if (m_c.budgets) {
+    auto b = std::make_unique<Budget>();
+    m_budget = b.get();
+    add(std::move(b));
+  }
 }
 
 void Model::require_complete() const {
@@ -273,12 +282,19 @@ void Model::step() {
   m_nstep += 1;
   const Real dt = m_time.dt();
   m_time.begin_step(m_mtime);
+  if (m_budget) m_budget->begin(*this);
   { Region r("begin_tendencies");
     m_dyn->begin_tendencies();
     if (m_c.use_tke()) m_t.tketen.fill(0.0_r); }
-  for (auto& p : m_proc) { Region r(p->name() + ":tendencies"); p->add_tendencies(*this); }
+  if (m_budget) m_budget->tendencies(*this, "");
+  for (auto& p : m_proc) {
+    { Region r(p->name() + ":tendencies"); p->add_tendencies(*this); }
+    if (m_budget && p->role() != "microphysics" && p->role() != "surface" && p->role() != "output") m_budget->tendencies(*this, p->name());
+  }
   { Region r("dynamics"); m_dyn->end_tendencies(dt); m_dyn->advance(dt, m_time.nsound()); }
+  if (m_budget) m_budget->state(*this, Budget::Dyn);
   for (auto& p : m_proc) { Region r(p->name() + ":adjust"); p->adjust(*this); }
+  if (m_budget) { m_budget->state(*this, Budget::Mp); m_budget->end(*this); }
   { Region r("finish"); m_dyn->finish(dt); }
   m_mtime += m_time.dbldt();
   for (auto& p : m_proc) { Region r(p->name() + ":diagnose"); p->diagnose(*this); }
@@ -304,6 +320,30 @@ double Model::diffusion_number(Real dt) const {
     if (s > m) m = s;
   }, Kokkos::Max<double>(ks));
   return allreduce_max(m_d, ks);
+}
+
+std::string Model::nonfinite() const {
+  std::vector<std::string> names{"ua", "va", "wa", "ppi", "tha", "rho", "prs"};
+  for (const auto& q : m_c.qname) names.push_back("qa_" + q);
+  if (m_c.use_tke()) names.push_back("tkea");
+  const auto& b = m_g.b;
+  std::vector<double> bad;
+  for (const auto& n : names) {
+    const auto a = m_fields.f3.at(n).a;
+    double count = 0;
+    Kokkos::parallel_reduce("nonfinite", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k, double& c) {
+      const Real x = a(i, j, k);
+      if (!(x-x == 0.0_r)) c += 1;
+    }, count);
+    bad.push_back(count);
+  }
+#ifdef CM1K_HAVE_MPI
+  if (m_d.numprocs > 1) MPI_Allreduce(MPI_IN_PLACE, bad.data(), int(bad.size()), MPI_DOUBLE, MPI_SUM, m_d.comm);
+#endif
+  std::string out;
+  for (std::size_t n = 0; n < names.size(); ++n)
+    if (bad[n] > 0) out += (out.empty() ? "" : ", ") + names[n] + " (" + std::to_string((long long)bad[n]) + " points)";
+  return out;
 }
 
 std::uint64_t Model::checksum() const {

@@ -40,6 +40,11 @@ public:
 
   // Reads the tables, allocates and registers; initialize() also gets the heating
   void setup(Model& m);
+  // Horizontal means of the last call, by level, in the registered columns
+  // swtenc_mean, lwtenc_mean (clear-sky heating, K/s) and cldfra_mean; only if
+  // there is profile output (diagfrq > 0)
+  std::vector<std::pair<const char*, FArray1>> means() const { return {{"swtenc", m_mean[0]}, {"lwtenc", m_mean[1]}, {"cldfra", m_mean[2]}}; }
+
   // Calls RRTMG now
   void call(Model& m);
   // The inputs of RRTMG for a block of columns (but not x.coszen)
@@ -67,6 +72,8 @@ private:
   bool m_adaptive = false;
   double m_radtim = 0, m_seconds = 0;
   int m_calls = 0;
+  FArray3 m_cldfra;         // output_radten_cldfra = 1
+  FArray1 m_mean[3];
 };
 
 } // namespace cm1k

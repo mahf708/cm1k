@@ -232,7 +232,14 @@ int run(int argc, char** argv) {
   int steps = 0;
   double total = 0;
   long long total_steps = 0;
+  // A NaN in a water species can stay invisible: the solver's max(0, q) turns it into 0 next door
+  int checked = -1;
+  auto check_finite = [&] {
+    checked = m.nstep();
+    if (const auto bad = m.nonfinite(); !bad.empty()) throw std::runtime_error("cm1k_run: stopped at step " + std::to_string(m.nstep()) + ", NaN or infinite: " + bad);
+  };
   auto statistics = [&] {
+    check_finite();
     const Stats s = domain_stats(m);
     const std::uint64_t sum = sums ? m.checksum() : 0;
     if (root) {
@@ -256,6 +263,7 @@ int run(int argc, char** argv) {
 
   int last_restart = m.nstep();
   auto write_restart = [&] {
+    if (m.nstep() != checked) check_finite();
     char name[64];
     std::snprintf(name, sizeof name, "/restart_%08d.nc", m.nstep());
     const auto s = m.write_restart(out + name, hints);

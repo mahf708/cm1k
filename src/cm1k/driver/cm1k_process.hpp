@@ -39,7 +39,7 @@ class Process {
 public:
   virtual ~Process() = default;
   virtual std::string name() const = 0;
-  // the role it fills: "sgs", "surface", "microphysics", "radiation", or ""
+  // the role it fills: "sgs", "surface", "microphysics", "radiation", "output", or ""
   virtual std::string role() const { return ""; }
   virtual void initialize(Model&) {}
   virtual void add_tendencies(Model&) {}

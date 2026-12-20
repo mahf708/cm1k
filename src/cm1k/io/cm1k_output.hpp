@@ -36,7 +36,7 @@ constexpr float missing_value = -999999.9f;
 // What statpack.F and domaindiag.F compute, as far as it is available.
 // Collective; every rank gets the result.
 SeriesList statistics(Model& m, const Namelist& nl);
-SeriesList domain_diagnostics(Model& m);
+SeriesList domain_diagnostics(Model& m, const Namelist& nl);
 
 struct OutputOptions {
   int files = 1;      // files per snapshot: the domain is split into bands of rows

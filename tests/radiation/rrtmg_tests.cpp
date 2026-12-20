@@ -26,23 +26,6 @@ const std::string kData = CM1K_RRTMG_TEST_DATA_DIR;
 const std::vector<std::string> kCases{"supercell", "supercell_young", "rico_day", "rico_night"};
 std::string golden(const std::string& name) { return kData + "/" + name + (sizeof(Real) == 4 ? "_sp" : "_dp"); }
 
-// RICO on 18 x 16 x 60 points with the surface, turbulence, Morrison and RRTMG every 9 s (3 steps)
-Namelist rico(int nx, int ny) {
-  Namelist nl = testing::dry_case(nx, ny, 60);
-  const std::pair<const char*, const char*> kv[] = {
-    {"testcase", "7"}, {"isnd", "20"}, {"iwnd", "11"}, {"iinit", "0"}, {"irandp", "1"}, {"iorigin", "1"}, {"ibalance", "0"},
-    {"stretch_z", "0"}, {"icor", "1"}, {"lspgrad", "2"}, {"fcor", "0.449e-4"}, {"dz", "60.0"}, {"ptype", "5"}, {"ihail", "0"},
-    {"irain", "0"}, {"iautoc", "0"}, {"ndcnst", "70.0"}, {"efall", "0"}, {"cm1setup", "1"}, {"sgsmodel", "1"}, {"tconfig", "1"}, {"ramp_sgs", "0"},
-    {"ramp_time", "1800.0"}, {"doimpl", "1"}, {"bcturbs", "1"}, {"horizturb", "0"}, {"bbc", "3"}, {"sfcmodel", "1"},
-    {"isfcflx", "1"}, {"cecd", "3"}, {"set_flx", "0"}, {"set_znt", "0"}, {"set_ust", "0"}, {"cnstcd", "0.001229"},
-    {"cnstce", "0.001133"}, {"cnst_shflx", "0.0"}, {"cnst_lhflx", "0.0"}, {"cnst_znt", "0.0"}, {"cnst_ust", "0.0"},
-    {"isftcflx", "0"}, {"tsk0", "299.8"}, {"initsfc", "1"}, {"oceanmodel", "1"}, {"lu0", "16"}, {"pertflx", "0"}, {"xland0", "2.0"},
-    {"radopt", "2"}, {"dtrad", "9.0"}, {"ctrlat", "18.0"}, {"ctrlon", "-61.5"}, {"year", "2004"}, {"month", "12"}, {"day", "20"},
-    {"hour", "16"}, {"minute", "0"}, {"second", "0"}};
-  for (const auto& x : kv) nl.set(x.first, x.second);
-  return nl;
-}
-
 Radiation& radiation(Model& m) {
   for (const auto& p : m.processes())
     if (auto* r = dynamic_cast<Radiation*>(p.get())) return *r;
@@ -111,8 +94,43 @@ TEST_CASE("The size of the blocks does not matter", "[rrtmg]") {
   }
 }
 
+TEST_CASE("Clear-sky heating of each block, and the options of cm1k", "[rrtmg]") {
+  testing::RrtmgCase a(golden("rico_day")), b(golden("rico_day"));
+  a.run(a.make(kData));
+  b.opt.clear_sky = true;
+  const FArray3 lw("lw", {1, 1, 1}, {b.opt.ni, b.opt.nj, b.nk}), sw("sw", {1, 1, 1}, {b.opt.ni, b.opt.nj, b.nk});
+  b.run(b.make(kData, 5), [&](const rrtmg::Columns& x) {
+    Kokkos::parallel_for("keep", Kokkos::RangePolicy<ExeSpace>(0, x.n), KOKKOS_LAMBDA(int c) {
+      for (int k = 1; k <= x.nk; ++k) { lw(x.i(c), x.j(c), k) = x.lwtenc(c, k); sw(x.i(c), x.j(c), k) = x.swtenc(c, k); }
+    });
+  });
+  const std::pair<FArray3, FArray3> pairs[] = {{a.lw.lwten, b.lw.lwten}, {a.sw.swten, b.sw.swten}, {a.lw.lwtenc, lw}, {a.sw.swtenc, sw}};
+  for (const auto& [x, y] : pairs) {
+    const auto p = x.to_host(), q = y.to_host();
+    int bad = 0;
+    for (int k = 1; k <= b.nk; ++k) for (int j = 1; j <= b.opt.nj; ++j) for (int i = 1; i <= b.opt.ni; ++i) bad += p(i, j, k) != q(i, j, k);
+    REQUIRE(bad == 0);
+  }
+  // the sun at the horizon: the direct beam on a surface that faces it divides by coszen
+  for (const bool limit : {false, true}) {
+    testing::RrtmgCase h(golden("rico_day"));
+    h.get2("coszen").fill(1.0e-6_r);
+    h.opt.limit_direct = limit;
+    h.run(h.make(kData));
+    const auto ni = h.sw.swddni.to_host(), dir = h.sw.swddir.to_host();
+    REQUIRE(ni(1, 1) >= 0);
+    if (limit) REQUIRE(ni(1, 1) <= 41 * dir(1, 1));
+    else REQUIRE((ni(1, 1) > 1.0e5 * dir(1, 1) || dir(1, 1) == 0));
+  }
+  // a layer of stratospheric pressure below tropospheric ones
+  testing::RrtmgCase odd(golden("rico_day"));
+  const auto p = odd.get3("p3d");
+  Kokkos::parallel_for(Kokkos::RangePolicy<ExeSpace>(0, 1), KOKKOS_LAMBDA(int) { p(2, 2, 5) = 9000.0_r; });
+  REQUIRE_THROWS_WITH(odd.run(odd.make(kData)), Catch::Contains("96 hPa"));
+}
+
 TEST_CASE("Missing and damaged tables are refused on every rank", "[rrtmg]") {
-  const Config c = Config::from_namelist(rico(18, 16));
+  const Config c = Config::from_namelist(testing::rico_case(18, 16));
   const Decomp d = testing::decomp(c.nx, c.ny);
   testing::RrtmgCase x(golden("rico_night"));
   auto opt = x.opt;
@@ -142,7 +160,7 @@ TEST_CASE("Missing and damaged tables are refused on every rank", "[rrtmg]") {
 }
 
 TEST_CASE("The sun", "[radiation]") {
-  Config::Radiation o = Config::from_namelist(rico(18, 16)).radiation;
+  Config::Radiation o = Config::from_namelist(testing::rico_case(18, 16)).radiation;
   // 20 December, 18 N, 61.5 W: the sun is highest (48.6 degrees) at about 16:04 UTC and sets at about 21:37 UTC
   auto cosz = [&](double hour) { return double(sun_at(o, 7, (hour - 16.0)*3600.0, 0.0_r).coszen); };
   REQUIRE(sun_at(o, 7, 0.0, 0.0_r).declin == Approx(-23.4*M_PI/180.0).epsilon(0.01));
@@ -171,7 +189,7 @@ TEST_CASE("When radiation is called", "[radiation]") {
 
 TEST_CASE("Options of the radiation that are not ported are refused", "[radiation]") {
   auto fails = [](std::vector<std::pair<const char*, const char*>> kv) {
-    Namelist nl = rico(18, 16);
+    Namelist nl = testing::rico_case(18, 16);
     for (const auto& x : kv) nl.set(x.first, x.second);
     try { Config::from_namelist(nl); } catch (const std::exception&) { return true; }
     return false;
@@ -190,7 +208,7 @@ TEST_CASE("A model that asks for radiation needs the process", "[radiation]") {
     std::string role() const override { return r; }
     std::string r;
   };
-  const Config c = Config::from_namelist(rico(18, 16));
+  const Config c = Config::from_namelist(testing::rico_case(18, 16));
   Model m(c, testing::decomp(c.nx, c.ny));
   for (const char* r : {"sgs", "surface", "microphysics"}) m.add(std::make_unique<Other>(r));
   REQUIRE_THROWS_WITH(m.require_complete(), Catch::Contains("radiation"));
@@ -199,7 +217,7 @@ TEST_CASE("A model that asks for radiation needs the process", "[radiation]") {
 }
 
 TEST_CASE("Radiation in the time step: schedule, heating, any decomposition", "[radiation]") {
-  const Namelist nl = rico(18, 16);
+  const Namelist nl = testing::rico_case(18, 16);
   const Config c = Config::from_namelist(nl);
   const InitConfig ic = InitConfig::from_namelist(nl, c);
   Model m(c, testing::decomp(c.nx, c.ny)), one(c, Decomp::serial(c.nx, c.ny));
@@ -254,10 +272,12 @@ TEST_CASE("Radiation in the time step: schedule, heating, any decomposition", "[
 // What a production run switches on, together: radiation, Morrison with
 // Seifert-Beheng rain, adaptive step, moving grid, sfcmodel = 3, both totals of rain
 TEST_CASE("All physics on a moving grid with an adaptive step: restart files on any decomposition", "[radiation][restart]") {
-  Namelist nl = rico(18, 16);
+  Namelist nl = testing::rico_case(18, 16);
   const std::pair<const char*, const char*> kv[] = {{"adapt_dt", "1"}, {"dtrad", "2.0"}, {"irain", "1"}, {"sfcmodel", "3"}, {"tconfig", "2"},
     {"imove", "1"}, {"umove", "-6.0"}, {"vmove", "-3.8"}, {"output_rain", "1"}, {"rad_full_sun", "1"}, {"statfrq", "7.0"},
-    {"viscosity", "0.0"}, {"pr_num", "1.0"}};
+    {"viscosity", "0.0"}, {"pr_num", "1.0"},
+    {"budgets", "1"}, {"dodomaindiag", ".true."}, {"diagfrq", "60.0"}, {"output_sws", "1"}, {"output_sps", "1"}, {"output_shs", "1"}, {"output_fallvel", "1"},
+    {"output_radten", "1"}, {"output_radten_cldfra", "1"}, {"rad_index_seeds", "1"}};
   for (const auto& x : kv) nl.set(x.first, x.second);
   const Config c = Config::from_namelist(nl);
   const InitConfig ic = InitConfig::from_namelist(nl, c);
@@ -278,6 +298,7 @@ TEST_CASE("All physics on a moving grid with an adaptive step: restart files on 
   const auto end = m.restart_checksums();
   REQUIRE(end.count("rain2") == 1);
   REQUIRE(end.at("rain2") != end.at("rain"));
+  for (const char* n : {"sws2", "sps", "shs2", "vtr", "cldfra", "column budget_part1", "column swtenc_mean", "column cldfra_mean"}) { INFO(n); REQUIRE(end.count(n) == 1); }
   for (const Decomp& to : {d, s}) {
     Model again(c, to);
     again.add_default_processes();
@@ -286,7 +307,12 @@ TEST_CASE("All physics on a moving grid with an adaptive step: restart files on 
     for (int n = 0; n < 6; ++n) again.step();
     REQUIRE(again.mtime() == m.mtime());
     REQUIRE(radiation(again).next_call() == radiation(m).next_call());
-    REQUIRE(again.restart_checksums() == end);
+    // sums over the domain differ in the last bits with the number of ranks
+    auto sums = again.restart_checksums(), expect = end;
+    if (to.numprocs != d.numprocs)
+      for (auto* x : {&sums, &expect}) std::erase_if(*x, [](const auto& e) { return e.first.find("budget") != std::string::npos || e.first.find("_mean") != std::string::npos; });
+    for (const auto& [n, v] : expect) { INFO(n); REQUIRE(sums[n] == v); }
+    REQUIRE(sums.size() == expect.size());
   }
   MPI_Barrier(MPI_COMM_WORLD);
   if (d.myid == 0) std::remove(path.c_str());

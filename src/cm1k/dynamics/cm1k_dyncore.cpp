@@ -195,18 +195,33 @@ void Dyncore::hold_out_diabatic(Real dt) {
   });
 }
 
+namespace {
+// ExactSum holds terms from 0 to 128 only. Anything else, and a NaN, is counted
+// in s.back() and left out of the sum, whose value would be undefined.
+KOKKOS_INLINE_FUNCTION double summable(double v, std::int64_t& bad) {
+  if (v >= 0.0 && v < 128.0) return v;
+  ++bad;
+  return 0.0;
+}
+void require_summable(const std::vector<ExactSum>& s, const char* what) {
+  if (s.back().hi != 0)
+    throw std::runtime_error("cm1k: " + std::string(what) + " is NaN, negative or too large at " + std::to_string((long long)s.back().hi) + " points; the run has failed");
+}
+} // namespace
+
 double Dyncore::dry_mass() const {
   const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
   const auto rho = m_s.rho;
   const auto rmh = m_g.rmh;
-  std::vector<ExactSum> s(1);
+  std::vector<ExactSum> s(2);
   sum_blocks(std::int64_t(ni)*nj, nk, s, [&](int k1, int k2, std::vector<ExactSum>& t) {
     Kokkos::parallel_reduce("dry_mass", box3(1, ni, 1, nj, k1, k2),
-      KOKKOS_LAMBDA(int i, int j, int k, std::int64_t& hi, std::int64_t& lo) {
-        ExactSum::add(double(rho(i, j, k)*rmh(k)), hi, lo);
-      }, t[0].hi, t[0].lo);
+      KOKKOS_LAMBDA(int i, int j, int k, std::int64_t& hi, std::int64_t& lo, std::int64_t& bad) {
+        ExactSum::add(summable(double(rho(i, j, k)*rmh(k)), bad), hi, lo);
+      }, t[0].hi, t[0].lo, t[1].hi);
   });
   allreduce(m_d, s);
+  require_summable(s, "the density");
   return s[0].value();
 }
 
@@ -215,15 +230,16 @@ void Dyncore::conserve_mass() {
   const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
   const auto rho = m_s.rho, pp3d = m_s.pp3d;
   const auto rmh = m_g.rmh, pi0 = m_g.pi0;
-  std::vector<ExactSum> s(2);
+  std::vector<ExactSum> s(3);
   sum_blocks(std::int64_t(ni)*nj, nk, s, [&](int k1, int k2, std::vector<ExactSum>& t) {
     Kokkos::parallel_reduce("apmasscon", box3(1, ni, 1, nj, k1, k2),
-      KOKKOS_LAMBDA(int i, int j, int k, std::int64_t& mh, std::int64_t& ml, std::int64_t& ph, std::int64_t& pl) {
-        ExactSum::add(double(rho(i, j, k)*rmh(k)), mh, ml);
-        ExactSum::add(double(pi0(k)+pp3d(i, j, k)), ph, pl);
-      }, t[0].hi, t[0].lo, t[1].hi, t[1].lo);
+      KOKKOS_LAMBDA(int i, int j, int k, std::int64_t& mh, std::int64_t& ml, std::int64_t& ph, std::int64_t& pl, std::int64_t& bad) {
+        ExactSum::add(summable(double(rho(i, j, k)*rmh(k)), bad), mh, ml);
+        ExactSum::add(summable(double(pi0(k)+pp3d(i, j, k)), bad), ph, pl);
+      }, t[0].hi, t[0].lo, t[1].hi, t[1].lo, t[2].hi);
   });
   allreduce(m_d, s);
+  require_summable(s, "the density or the pressure");
   m_mass2 = s[0].value();
   const double p2 = s[1].value();
   // (the Fortran forms nx*ny*nz in default integers, which overflow for

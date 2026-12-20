@@ -53,6 +53,23 @@ inline Namelist dry_case(int nx, int ny, int nz) {
   return nl;
 }
 
+// RICO on 18 x 16 x 60 points with the surface, turbulence, Morrison and RRTMG every 9 s (3 steps)
+inline Namelist rico_case(int nx, int ny) {
+  Namelist nl = dry_case(nx, ny, 60);
+  const std::pair<const char*, const char*> kv[] = {
+    {"testcase", "7"}, {"isnd", "20"}, {"iwnd", "11"}, {"iinit", "0"}, {"irandp", "1"}, {"iorigin", "1"}, {"ibalance", "0"},
+    {"stretch_z", "0"}, {"icor", "1"}, {"lspgrad", "2"}, {"fcor", "0.449e-4"}, {"dz", "60.0"}, {"ptype", "5"}, {"ihail", "0"},
+    {"irain", "0"}, {"iautoc", "0"}, {"ndcnst", "70.0"}, {"efall", "0"}, {"cm1setup", "1"}, {"sgsmodel", "1"}, {"tconfig", "1"}, {"ramp_sgs", "0"},
+    {"ramp_time", "1800.0"}, {"doimpl", "1"}, {"bcturbs", "1"}, {"horizturb", "0"}, {"bbc", "3"}, {"sfcmodel", "1"},
+    {"isfcflx", "1"}, {"cecd", "3"}, {"set_flx", "0"}, {"set_znt", "0"}, {"set_ust", "0"}, {"cnstcd", "0.001229"},
+    {"cnstce", "0.001133"}, {"cnst_shflx", "0.0"}, {"cnst_lhflx", "0.0"}, {"cnst_znt", "0.0"}, {"cnst_ust", "0.0"},
+    {"isftcflx", "0"}, {"tsk0", "299.8"}, {"initsfc", "1"}, {"oceanmodel", "1"}, {"lu0", "16"}, {"pertflx", "0"}, {"xland0", "2.0"},
+    {"radopt", "2"}, {"dtrad", "9.0"}, {"ctrlat", "18.0"}, {"ctrlon", "-61.5"}, {"year", "2004"}, {"month", "12"}, {"day", "20"},
+    {"hour", "16"}, {"minute", "0"}, {"second", "0"}};
+  for (const auto& x : kv) nl.set(x.first, x.second);
+  return nl;
+}
+
 } // namespace cm1k::testing
 
 #endif

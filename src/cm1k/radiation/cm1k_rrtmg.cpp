@@ -93,6 +93,7 @@ const char* error_message(int e) {
   case kIceRadius: return "effective radius of cloud ice outside 5-140 micron";
   case kSnowRadius: return "effective radius of snow outside 5-140 micron";
   case kLiquidRadius: return "effective radius of cloud droplets outside 2.5-60 micron";
+  case kTropopause: return "pressures above and below 96 hPa alternate with height";
   case kCloudOptics: return "cloud optical properties outside their physical range";
   default: return "no error";
   }
@@ -106,7 +107,7 @@ Rrtmg::Rrtmg(const Options& o, const Decomp& d) : m_o(o) {
   const Profiles none;
   const Real co2 = co2_vmr(o.year);
   m_lw = std::make_unique<LongwaveScheme>(m_lw_tables->dev, none, o.nk, m_nlayers, co2);
-  m_sw = std::make_unique<ShortwaveScheme>(m_sw_tables->dev, none, o.nk, co2, o.full_sun);
+  m_sw = std::make_unique<ShortwaveScheme>(m_sw_tables->dev, none, o.nk, co2, o.full_sun, o.limit_direct);
   m_rank = d.myid;
   set_background({}, {}, {});
 
@@ -121,6 +122,7 @@ Rrtmg::Rrtmg(const Options& o, const Decomp& d) : m_o(o) {
 size_t Rrtmg::scratch_bytes(int ncol) const {
   Columns x;
   x.nk = m_o.nk;
+  x.clear_sky = m_o.clear_sky;
   Clouds cld;
   ColumnPool count(ncol, nullptr);
   x.layout(count);
@@ -155,7 +157,7 @@ void Rrtmg::set_background(const std::vector<Real>& p, const std::vector<Real>& 
   m_sw->set_profiles(f);
 }
 
-void Rrtmg::run(Real solcon, const Loader& load, const LwOutput& lw, const SwOutput& sw) const {
+void Rrtmg::run(Real solcon, const Loader& load, const LwOutput& lw, const SwOutput& sw, const Loader& done, const Seeds& seeds) const {
   const int ncols = m_o.ni*m_o.nj;
   if (ncols == 0) return;
   // allocated for the call only: radiation runs once in hundreds of steps
@@ -172,6 +174,8 @@ void Rrtmg::run(Real solcon, const Loader& load, const LwOutput& lw, const SwOut
   Columns x;
   x.nk = m_o.nk;
   x.ni = m_o.ni;
+  x.clear_sky = m_o.clear_sky;
+  x.seeds = seeds;
   Clouds cld;
   ColumnPool pool(m_ncol, scratch.data());
   x.layout(pool);
@@ -190,6 +194,7 @@ void Rrtmg::run(Real solcon, const Loader& load, const LwOutput& lw, const SwOut
     if (error != kOk) throw std::runtime_error("cm1k: RRTMG: " + std::string(error_message(error)) + " (rank " + std::to_string(m_rank) +
                                                 ", columns " + std::to_string(x.first + 1) + " to " + std::to_string(x.first + x.n) + " of " +
                                                 std::to_string(ncols) + ", i fastest)");
+    if (done) done(x);
   }
 }
 

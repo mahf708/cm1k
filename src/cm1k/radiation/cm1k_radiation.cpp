@@ -1,6 +1,7 @@
 #include "radiation/cm1k_radiation.hpp"
 
 #include "driver/cm1k_model.hpp"
+#include "io/cm1k_output_impl.hpp"
 #include "share/cm1k_libm.hpp"
 #include "share/cm1k_math.hpp"
 
@@ -119,6 +120,8 @@ void Radiation::setup(Model& m) {
   o.p_top = g.cgt1*prs0(b.nk) + g.cgt2*prs0(b.nk - 1) + g.cgt3*prs0(b.nk - 2);
   o.year = c.radiation.year;
   o.full_sun = c.radiation.full_sun;
+  o.limit_direct = c.radiation.fix_swddni;
+  o.clear_sky = c.diagfrq > 0;
   o.scratch_bytes = size_t(c.radiation.scratch_gib*double(size_t(1) << 30));
   m_scheme = std::make_unique<rrtmg::Rrtmg>(o, m.decomp());
 
@@ -132,6 +135,17 @@ void Radiation::setup(Model& m) {
       *a = FArray2(n, {b.ib, b.jb}, {b.ie, b.je});
       m.fields().add(n, *a);
     }
+    if (c.radiation.keep_cldfra) {
+      m_cldfra = FArray3("cldfra", {1, 1, 1}, {b.ni, b.nj, b.nk});
+      m.fields().add("cldfra", m_cldfra);
+    }
+    if (c.diagfrq > 0)
+      for (int n = 0; n < 3; ++n) {
+        const char* names[3] = {"swtenc_mean", "lwtenc_mean", "cldfra_mean"};
+        m_mean[n] = FArray1(names[n], {1}, {b.nk});
+        m_mean[n].fill(-999999.9_r);             // missing, until the next call after a restart from a file without them
+        m.fields().add(names[n], m_mean[n]);
+      }
   }
 }
 
@@ -170,6 +184,8 @@ void Radiation::restart_fields(RestartFields& r) {
   r.carry("lwten");
   r.carry("swten");
   for (const auto& f : fluxes()) r.carry(f.first);
+  if (m_cldfra.is_allocated()) r.optional_carry("cldfra");
+  for (const auto& a : m_mean) if (a.is_allocated()) r.optional_carry(a.label());
   // next_call_after() needs a constant step
   if (m_adaptive) r.optional_scalar("longest", &m_longest);
   if (m_adaptive) r.scalar("radtim", &m_radtim);
@@ -210,6 +226,8 @@ void Radiation::load(const Model& m, const rrtmg::Columns& x) const {
   const auto th0 = gr.th0, pi0 = gr.pi0, rmh = gr.rmh, c1 = gr.c1, c2 = gr.c2;
   const Real dz = gr.dz, g = m.constants().g;
   const Real cgs1 = gr.cgs1, cgs2 = gr.cgs2, cgs3 = gr.cgs3, cgt1 = gr.cgt1, cgt2 = gr.cgt2, cgt3 = gr.cgt3;
+  const auto cldfra = m_cldfra;
+  const bool keep = cldfra.is_allocated();
   const int nk = x.nk, nqv = m.config().nqv, nqc = m.config().nqc, nqi = m.config().nqs1, nqs = nqi + 1;
   Kokkos::parallel_for("rad_load", Kokkos::RangePolicy<ExeSpace, Kokkos::IndexType<int>>(0, x.n), KOKKOS_LAMBDA(int c) {
     const int i = x.i(c), j = x.j(c);
@@ -230,6 +248,7 @@ void Radiation::load(const Model& m, const rrtmg::Columns& x) const {
       x.effi(c, k) = effi(i, j, k);
       x.effs(c, k) = effs(i, j, k);
       x.cldfra(c, k) = cloud_fraction(t, p, qv, qc, qi, qs);
+      if (keep) cldfra(i, j, k) = x.cldfra(c, k);
     }
     // interfaces: temperature interpolated, pressure from the weight of the
     // moist air, so that it always decreases with height
@@ -246,26 +265,53 @@ void Radiation::call(Model& m) {
   Kokkos::fence();
   Kokkos::Timer timer;
   const Sun sun = sun_at(m.config().radiation, m.config().testcase, m.mtime(), m_dtrad);
-  m_scheme->run(sun.solcon, [&](const rrtmg::Columns& x) {
-    load(m, x);
-    Kokkos::deep_copy(Kokkos::View<Real*, Device, Kokkos::MemoryTraits<Kokkos::Unmanaged>>(x.coszen.p, x.n), sun.coszen);
-  }, m_lw, m_sw);
-
-  // heating at constant pressure to the temperature tendency of eqtset = 2
   const auto& k = m.constants();
   const auto& cf = m.config();
   const auto& b = m.grid().b;
   const auto qa = m.state().qa;
-  const auto lwten = m_lw.lwten, swten = m_sw.swten;
   const Real cp = k.cp, cv = k.cv, cvv = k.cvv, cpl = k.cpl, cpi = k.cpi;
   const int nqv = cf.nqv, nqc = cf.nqc, nqi = cf.nqs1;      // then qr; qs, qg
+  // heating at constant pressure to the temperature tendency of eqtset = 2
+  const auto rcvm = KOKKOS_LAMBDA(int i, int j, int k) {
+    return cp/( cv+cvv*Kokkos::max(0.0_r, qa(i, j, k, nqv))
+                  +cpl*Kokkos::max(0.0_r, (qa(i, j, k, nqc)+qa(i, j, k, nqc + 1)))
+                  +cpi*Kokkos::max(0.0_r, (qa(i, j, k, nqi)+qa(i, j, k, nqi + 1)+qa(i, j, k, nqi + 2))) );
+  };
+  const bool means = m_mean[0].is_allocated();
+  std::vector<SumsOf<3>> sums(std::size_t(b.nk));
+  rrtmg::Rrtmg::Loader done;
+  if (means) done = [&](const rrtmg::Columns& x) {
+    const Results<SumsOf<3>> r{std::size_t(b.nk)};
+    for (int kk = 1; kk <= b.nk; ++kk)
+      Kokkos::parallel_reduce("rad_means", Kokkos::RangePolicy<ExeSpace, Kokkos::IndexType<int>>(0, x.n), KOKKOS_LAMBDA(int c, SumsOf<3>& t) {
+        const double f = rcvm(x.i(c), x.j(c), kk);
+        t.v[0] += f*x.swtenc(c, kk); t.v[1] += f*x.lwtenc(c, kk); t.v[2] += x.cldfra(c, kk);
+      }, Kokkos::Sum<SumsOf<3>, MemSpace>(r.at(std::size_t(kk - 1))));
+    const auto part = r.get();
+    for (std::size_t n = 0; n < sums.size(); ++n) sums[n] += part[n];
+  };
+  rrtmg::Rrtmg::Seeds seeds;
+  seeds.by_index = cf.radiation.index_seeds;
+  seeds.i0 = m.decomp().myi1 - 1; seeds.j0 = m.decomp().myj1 - 1; seeds.nx = cf.nx; seeds.step = m.nstep();
+  m_scheme->run(sun.solcon, [&](const rrtmg::Columns& x) {
+    load(m, x);
+    Kokkos::deep_copy(Kokkos::View<Real*, Device, Kokkos::MemoryTraits<Kokkos::Unmanaged>>(x.coszen.p, x.n), sun.coszen);
+  }, m_lw, m_sw, done, seeds);
+
+  const auto lwten = m_lw.lwten, swten = m_sw.swten;
   Kokkos::parallel_for("rad_rcvm", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    const Real rcvm = cp/( cv+cvv*Kokkos::max(0.0_r, qa(i, j, k, nqv))
-                             +cpl*Kokkos::max(0.0_r, (qa(i, j, k, nqc)+qa(i, j, k, nqc + 1)))
-                             +cpi*Kokkos::max(0.0_r, (qa(i, j, k, nqi)+qa(i, j, k, nqi + 1)+qa(i, j, k, nqi + 2))) );
-    lwten(i, j, k) = lwten(i, j, k)*rcvm;
-    swten(i, j, k) = swten(i, j, k)*rcvm;
+    const Real f = rcvm(i, j, k);
+    lwten(i, j, k) = lwten(i, j, k)*f;
+    swten(i, j, k) = swten(i, j, k)*f;
   });
+  if (means) {
+    sum_over_ranks(m.decomp(), sums);
+    for (int n = 0; n < 3; ++n) {
+      auto h = m_mean[n].to_host();
+      for (int kk = 1; kk <= b.nk; ++kk) h(kk) = Real(sums[std::size_t(kk - 1)].v[n]/(double(cf.nx)*cf.ny));
+      m_mean[n].deep_copy_from(h);
+    }
+  }
   Kokkos::fence();
   m_seconds += timer.seconds();
   ++m_calls;

@@ -3,6 +3,7 @@
 
 #include "io/cm1k_output.hpp"
 #include "io/cm1k_output_impl.hpp"
+#include "driver/cm1k_budget.hpp"
 #include "share/cm1k_libm.hpp"
 #include "share/cm1k_saturation.hpp"
 
@@ -249,6 +250,7 @@ SeriesList statistics(Model& m, const Namelist& nl) {
   }
   // not in CM1: the relative change of the dry mass since t = 0
   add("dry_mass_error", "dry mass over dry mass at t = 0, minus 1 (cm1k)", "nondimensional", m.dyn().dry_mass() / m.dyn().mass1() - 1.0);
+  if (const auto* b = m.budget()) for (auto& x : b->totals(m)) out.push_back(std::move(x));
   return out;
 }
 

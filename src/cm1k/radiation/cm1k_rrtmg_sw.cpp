@@ -47,7 +47,7 @@ struct Shortwave : SwTables {
   SwOutput out;
   int nk = 0, nlayers = 0;
   Real co2 = 0, solcon = 0;
-  bool full_sun = false;                                        // Rrtmg::Options
+  bool full_sun = false, limit_direct = false;                  // Rrtmg::Options
 
   CI0 ierr;
   // gas state: rrtmg_sw's inatm_sw and setcoef_sw
@@ -123,6 +123,7 @@ struct Shortwave : SwTables {
 
     const Real stpfac = 296.0_r/1013.0_r;
     int laytrop = 0;
+    bool broken = false;
     Real pm[4] = {};
     for (int lay = 1; lay <= nlayers; ++lay) {
       const bool model = lay <= kte;
@@ -157,6 +158,8 @@ struct Shortwave : SwTables {
 
       forfac(c, lay) = scalefac/(1.0_r + water);
       if (plog > 4.56_r) {
+        // the gas tables are chosen by the number of these layers: they must be the lowest ones
+        if (laytrop != lay - 1) broken = true;
         laytrop = laytrop + 1;
         Real factor = (332.0_r - t)/36.0_r;
         const int ifor = Kokkos::min(2, Kokkos::max(1, int(factor)));
@@ -182,8 +185,9 @@ struct Shortwave : SwTables {
     }
     ntrop(c) = laytrop;
 
+    if (broken) ierr(c) = kTropopause;
     if (pm[0] < pm[1]) ierr(c) = kPressure;
-    sub.generate(cld.cldf, nk, nlayers, Kiss(pm[0], pm[1], pm[2], pm[3]), 1, c);
+    sub.generate(cld.cldf, nk, nlayers, x.seeds.by_index ? Kiss(x, c) : Kiss(pm[0], pm[1], pm[2], pm[3]), 1, c);
   }
 
   //-------------------------------------------------------------------------
@@ -485,6 +489,7 @@ struct Shortwave : SwTables {
     for (int k = 1; k <= nk; ++k) {
       out.swten(i, j, k) = 0.0_r;
       if (out.swtenc.is_allocated()) out.swtenc(i, j, k) = 0.0_r;
+      if (x.clear_sky) x.swtenc(c, k) = 0.0_r;
     }
     for (const FArray2* a : {&out.swupt, &out.swuptc, &out.swdnt, &out.swdntc, &out.swupb, &out.swupbc, &out.swdnb,
                              &out.swdnbc, &out.gsw, &out.swcf, &out.swddir, &out.swddni, &out.swddif, &out.swdownc,
@@ -499,15 +504,18 @@ struct Shortwave : SwTables {
     if (!(x.coszen(c) > 0.0_r)) { zero(c); return; }
     if (ierr(c) != kOk) return;
     const int i = x.i(c), j = x.j(c), nt = nlayers + 1;
-    auto heating = [&](const C1& up, const C1& down, const FArray3& ten) {
+    auto heating = [&](const C1& up, const C1& down, const auto& set) {
       for (int k = 1; k <= nk; ++k) {
         const Real zdpgcp = heatfac/(pz(c, k - 1) - pz(c, k));
-        ten(i, j, k) = ((down(c, k + 1) - up(c, k + 1)) - (down(c, k) - up(c, k)))*zdpgcp/86400.0_r;
+        set(k, ((down(c, k + 1) - up(c, k + 1)) - (down(c, k) - up(c, k)))*zdpgcp/86400.0_r);
       }
     };
-    heating(zbbfu, zbbfd, out.swten);
-    if (out.swtenc.is_allocated()) heating(zbbcu, zbbcd, out.swtenc);
-    const Real cosz = x.coszen(c);
+    heating(zbbfu, zbbfd, [&](int k, Real v) { out.swten(i, j, k) = v; });
+    if (out.swtenc.is_allocated()) heating(zbbcu, zbbcd, [&](int k, Real v) { out.swtenc(i, j, k) = v; });
+    if (x.clear_sky) heating(zbbcu, zbbcd, [&](int k, Real v) { x.swtenc(c, k) = v; });
+    // With the sun at the horizon CM1 divides by almost 0. The path through the
+    // curved atmosphere is at most about 40 times the vertical one.
+    const Real cosz = limit_direct ? Kokkos::max(x.coszen(c), 0.025_r) : x.coszen(c);
     out.swupt(i, j) = zbbfu(c, nt);
     out.swuptc(i, j) = zbbcu(c, nt);
     out.swdnt(i, j) = zbbfd(c, nt);
@@ -556,6 +564,7 @@ int ShortwaveScheme::run(const Columns& x, const Clouds& clouds, Real solcon, ch
   f.nlayers = m_nk + 1;
   f.co2 = m_co2;
   f.full_sun = m_full_sun;
+  f.limit_direct = m_limit_direct;
   f.solcon = solcon;
   const auto coszen = x.coszen;
   Real highest = 0.0_r;

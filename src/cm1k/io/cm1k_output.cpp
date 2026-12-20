@@ -41,6 +41,20 @@ const Surface2 surface_fields[] = {
      "liquid-water depth (1 cm = 10 kg m-2); mean surface precipitation rate between two outputs = 10*(rain(t2)-rain(t1))/(t2-t1) in kg m-2 s-1"},
     {"rain2", "rain2", "output_rain", 1, "translated accum. surface precip, all species", "cm", "", ""},
     {"prate", "prate", "output_rain", 2, "sfc precip. rate, last time step only (ptype=2,4: last fallout species only)", "kg/m^2/s", "", ""},
+    {"sws", "sws", "output_sws", 1, "swath (running max) of lowest-level wind speed (ground-rel.)", "m/s", "", ""},
+    {"svs", "svs", "output_svs", 1, "swath (running max) of vertical vorticity at lowest level", "1/s", "", ""},
+    {"sps", "sps", "output_sps", 1, "swath (running min) of pressure perturbation at lowest level", "Pa", "", ""},
+    {"srs", "srs", "output_srs", 1, "swath (running max) of qr at lowest level", "kg/kg", "", ""},
+    {"sgs", "sgs", "output_sgs", 1, "swath (running max) of qg at lowest level", "kg/kg", "", ""},
+    {"sus", "sus", "output_sus", 1, "swath (running max) of w at 5 km AGL", "m/s", "", ""},
+    {"shs", "shs", "output_shs", 1, "swath (running max) of 2-5 km AGL updraft helicity", "m^2/s^2", "", ""},
+    {"sws2", "sws2", "output_sws", 1, "translated max horizontal wspd at lowest level (ground-rel.)", "m/s", "", ""},
+    {"svs2", "svs2", "output_svs", 1, "translated max vertical vort at lowest model level", "1/s", "", ""},
+    {"sps2", "sps2", "output_sps", 1, "translated min pressure perturbation at lowest level", "Pa", "", ""},
+    {"srs2", "srs2", "output_srs", 1, "translated max qr at lowest model level", "kg/kg", "", ""},
+    {"sgs2", "sgs2", "output_sgs", 1, "translated max qg at lowest model level", "kg/kg", "", ""},
+    {"sus2", "sus2", "output_sus", 1, "translated max w at 5 km AGL", "m/s", "", ""},
+    {"shs2", "shs2", "output_shs", 1, "translated max integrated updraft helicity", "m^2/s^2", "", ""},
     {"thflux", "thflux", "output_sfcflx", 1, "surface potential temperature flux", "K m/s", "", ""},
     {"qvflux", "qvflux", "output_sfcflx", 1, "surface water vapor mixing ratio flux", "kg/kg m/s", "", ""},
     {"shf", "hfx", "output_sfcflx", 2, "surface sensible heat flux, rho*cpm*thflux", "W/m^2", "hfx", ""},
@@ -138,7 +152,21 @@ void Output::choose_variables() {
   for (const auto& s : surface_fields) {
     const std::string f = s.field, sw = s.sw;
     if (!on(s.sw, s.level) || (!moist && sw == "output_rain") || (!radiation && sw == "output_radten")) continue;
-    if (f == "rain2" && m.config().imove != 1) continue;
+    if (f.back() == '2' && m.config().imove != 1 && (f == "rain2" || f.size() == 4)) continue;      // translated with the ground
+    if (f == "cref") {
+      const auto z = ReflectivityField::of(m);
+      if (!z) { missing(s.name); continue; }
+      m_vars.push_back({s.name, s.long_name, s.units, Var::D2, [=, this](NcFile& nc, int v) {
+        const auto ref = z->melting_levels(m_m.decomp());
+        const auto x = *z;
+        m_w.put_level(nc, v, 0, KOKKOS_LAMBDA(int i, int j, int) {
+          Real most = -1000.0_r;
+          for (int k = 1; k <= nk; ++k) most = Kokkos::fmax(most, x(ref, i, j, k));
+          return most;
+        }, 1);
+      }, "", ""});
+      continue;
+    }
     if (f == "stau" && reg.f3.count("t13")) {   // turb.F, sfcstress
       const auto t13 = reg.f3.at("t13").a, t23 = reg.f3.at("t23").a, rf = m.state().rf;
       m_vars.push_back({s.name, s.long_name, s.units, Var::D2, [=, this](NcFile& nc, int v) {
@@ -166,11 +194,7 @@ void Output::choose_variables() {
     const auto a = reg.f2.at(f);
     m_vars.push_back({s.name, s.long_name, s.units, Var::D2, [=, this](NcFile& nc, int v) { m_w.put_level(nc, v, 0, a); }, s.former, s.comment});
   }
-  // running extremes of CM1 that are not ported
-  for (const char* n : {"sws", "svs", "sps", "srs", "sgs", "sus", "shs"})
-    if (on((std::string("output_") + n).c_str())) missing(n);
-
-  auto scalar = [&](const char* name, const char* longname, const char* units, auto f, const char* former = "") {
+  auto scalar = [&](const std::string& name, const std::string& longname, const char* units, auto f, const char* former = "") {
     m_vars.push_back({name, longname, units, Var::S, [=, this](NcFile& nc, int v) { m_w.put(nc, v, 0, f, Stagger::C, 1, nk); }, former, ""});
   };
   const auto& st = m.state();
@@ -229,21 +253,36 @@ void Output::choose_variables() {
       // the ice of the Morrison scheme has its own switch
       const bool ice_switch = c.ptype == 5 && ((n >= c.nqs1 && n <= c.nqs2) || q == "nci" || q == "ncs" || q == "ncg");
       if (n == c.nqv ? on("output_qv") : on("output_q") && (!ice_switch || on("output_q_ice")))
-        scalar(q.c_str(), species_long_name(q), species_units(q), species(st.qa, n));
+        scalar(q, species_long_name(q), species_units(q), species(st.qa, n));
       if (n == c.nqv && on("output_qvpert")) {
         const auto qv = species(st.qa, n);
         scalar("qvpert", "water vapor mixing ratio perturbation", "kg/kg", KOKKOS_LAMBDA(int i, int j, int k) { return qv(i, j, k)-qv0(k); });
       }
     }
     if (on("output_dbz", 2)) {
-      if (reg.f3.count("dbz")) scalar("dbz", "reflectivity", "dBZ", reg.f3.at("dbz").a);
-      else missing("dbz");
+      if (const auto z = ReflectivityField::of(m)) {
+        m_vars.push_back({"dbz", "reflectivity", "dBZ", Var::S, [=, this](NcFile& nc, int v) {
+          const auto ref = z->melting_levels(m_m.decomp());
+          const auto x = *z;
+          m_w.put(nc, v, 0, KOKKOS_LAMBDA(int i, int j, int k) { return x(ref, i, j, k); }, Stagger::C, 1, nk);
+        }, "", ""});
+      } else missing("dbz");
+    }
+    for (const char* q : {"c", "r", "i", "s", "g"}) {
+      const std::string vt = std::string("vt") + q;
+      if (!on("output_fallvel")) break;
+      if (reg.f3.count(vt)) {      // of the last step; 0 where there is nothing that falls
+        const int n = std::string(q) == "c" ? morrison::nqc : std::string(q) == "r" ? morrison::nqr : std::string(q) == "i" ? morrison::nqi : std::string(q) == "s" ? morrison::nqs : morrison::nqg;
+        const auto a = reg.f3.at(vt).a, x = species(qa, n);
+        scalar(vt, std::string("terminal fall velocity: q") + q, "m/s", KOKKOS_LAMBDA(int i, int j, int k) { return x(i, j, k) > 1.0e-14_r ? a(i, j, k) : 0.0_r; });
+      }
+      else missing(vt);
     }
   }
   if (radiation && on("output_radten")) {
     scalar("swten", "temperature tendency, shortwave radiation", "K/s", reg.f3.at("swten").a);
     scalar("lwten", "temperature tendency, longwave radiation", "K/s", reg.f3.at("lwten").a);
-    if (on("output_radten_cldfra")) missing("cldfra");
+    if (on("output_radten_cldfra")) scalar("cldfra", "cloud fraction from radiation scheme", "nondimensional", reg.f3.at("cldfra").a);
   }
   if (on("output_uinterp"))
     scalar("u_xh", "u interpolated to scalar points (grid-relative)", "m/s",
@@ -297,7 +336,7 @@ void Output::choose_variables() {
   }
   if (on("output_sfclayer")) missing("psiq");
   for (const char* sw : {"output_coldpool", "output_zs", "output_zh", "output_basestate", "output_buoyancy", "output_upert", "output_vpert", "output_vort",
-                         "output_pv", "output_uh", "output_pblten", "output_fallvel", "output_thbudget",
+                         "output_pv", "output_uh", "output_pblten", "output_thbudget",
                          "output_qvbudget", "output_ubudget", "output_vbudget", "output_wbudget", "output_albedo"})
     if (on(sw)) missing(std::string("all of ") + sw);
 }
@@ -316,6 +355,10 @@ void Output::put_config(NcFile& f) const {
       {"sgsmodel", c.sgsmodel}, {"ptype", c.ptype}, {"radopt", c.radopt}, {"bbc", c.bbc}, {"tbc", c.tbc}, {"numq", c.numq}, {"nql1", c.nql1},
       {"nql2", c.nql2}, {"nqs1", c.nqs1}, {"nqs2", c.nqs2}, {"dolsw", int(c.dolsw)}};
   if (c.radopt == 2) f.att(G, "rad_full_sun", int(c.radiation.full_sun));
+  // other settings that CM1 does not have, if on
+  for (const auto& [n, on] : {std::pair<const char*, bool>{"rad_index_seeds", c.radiation.index_seeds}, {"budgets", c.budgets}, {"fix_swddni", c.radiation.fix_swddni},
+                              {"fix_wdiff", c.fix_wdiff}, {"fix_free_slip", c.fix_free_slip}, {"fix_calm_znt", c.fix_calm_znt}})
+    if (on) f.att(G, n, 1);
   for (const char* n : {"nx", "ny", "nz", "imoist", "sgsmodel", "tconfig", "bcturbs", "ptype", "wbc", "ebc", "sbc", "nbc", "bbc", "tbc", "iorigin",
                         "axisymm", "iptra", "npt", "radopt", "eqtset", "isnd", "year", "month", "day", "hour", "minute", "second", "sfcmodel",
                         "oceanmodel", "ipbl", "iice", "numq", "nql1", "nql2", "nqs1", "nqs2", "testcase", "dolsw", "cm1setup", "stretch_z", "imove",
@@ -537,6 +580,6 @@ void Output::append(const std::string&, const SeriesList&) { throw std::runtime_
 #endif
 
 void Output::write_statistics() { append("cm1out_stats.nc", statistics(m_m, m_nl)); }
-void Output::write_profiles() { append("cm1out_diag.nc", domain_diagnostics(m_m)); }
+void Output::write_profiles() { append("cm1out_diag.nc", domain_diagnostics(m_m, m_nl)); }
 
 } // namespace cm1k

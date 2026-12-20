@@ -4,9 +4,12 @@
 // Reductions shared by the output files.
 
 #include "driver/cm1k_model.hpp"
+#include "microphysics/cm1k_morrison_process.hpp"
+#include "microphysics/cm1k_reflectivity.hpp"
 #include "share/cm1k_comm.hpp"
 #include "share/cm1k_farray.hpp"
 
+#include <optional>
 #include <vector>
 
 namespace cm1k {
@@ -113,6 +116,7 @@ template <class Space> struct ExtremesReducer {
   using value_type = Extremes;
   using result_view_type = Kokkos::View<value_type, Space, Kokkos::MemoryTraits<Kokkos::Unmanaged>>;
   KOKKOS_INLINE_FUNCTION ExtremesReducer(value_type& r) : m_r(&r) {}
+  KOKKOS_INLINE_FUNCTION ExtremesReducer(const Kokkos::View<value_type, Space>& r) : m_r(r), m_scalar(false) {}
   KOKKOS_INLINE_FUNCTION void join(value_type& a, const value_type& b) const {
     if (b.max > a.max || (b.max == a.max && b.kmax < a.kmax)) { a.max = b.max; a.kmax = b.kmax; }
     if (b.min < a.min || (b.min == a.min && b.kmin < a.kmin)) { a.min = b.min; a.kmin = b.kmin; }
@@ -122,9 +126,10 @@ template <class Space> struct ExtremesReducer {
   }
   KOKKOS_INLINE_FUNCTION value_type& reference() const { return *m_r.data(); }
   KOKKOS_INLINE_FUNCTION result_view_type view() const { return m_r; }
-  KOKKOS_INLINE_FUNCTION bool references_scalar() const { return true; }
+  KOKKOS_INLINE_FUNCTION bool references_scalar() const { return m_scalar; }
 private:
   result_view_type m_r;
+  bool m_scalar = true;
 };
 
 inline void sum_over_ranks(const Decomp& d, double* v, int n) {
@@ -172,15 +177,38 @@ Extremes extremes_of(const Decomp& d, int k1, int k2, const F& f) {
   return e;
 }
 
+// Results of many small reductions, in device memory: a reduction into host
+// memory waits for the device, one into at(n) does not. get() waits once.
+template <class T> struct Results {
+  using view_type = Kokkos::View<T, MemSpace>;
+  Kokkos::View<T*, MemSpace> v;
+  explicit Results(size_t n) : v("results", n) {}
+  view_type at(size_t n) const { return view_type(v.data() + n); }
+  std::vector<T> get() const {
+    std::vector<T> r(v.extent(0));
+    Kokkos::deep_copy(Kokkos::View<T*, HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>(r.data(), r.size()), v);
+    return r;
+  }
+};
+
 // Sums of N quantities over each level k1..k2: f(i, j, k, v) adds to v[0..N-1].
 // Returns them level by level, for this rank or for all ranks.
 template <int N, typename F>
 std::vector<SumsOf<N>> local_level_sums(const Decomp& d, int k1, int k2, const F& f) {
-  std::vector<SumsOf<N>> s(size_t(k2 - k1 + 1));
+  const Results<SumsOf<N>> s(size_t(k2 - k1 + 1));
   for (int k = k1; k <= k2; ++k)
     Kokkos::parallel_reduce("level_sums", box2(1, d.ni, 1, d.nj),
-                            KOKKOS_LAMBDA(int i, int j, SumsOf<N>& t) { f(i, j, k, t.v); }, Kokkos::Sum<SumsOf<N>>(s[size_t(k - k1)]));
-  return s;
+                            KOKKOS_LAMBDA(int i, int j, SumsOf<N>& t) { f(i, j, k, t.v); }, Kokkos::Sum<SumsOf<N>, MemSpace>(s.at(size_t(k - k1))));
+  return s.get();
+}
+// extremes of f(i, j, k) at each level, this rank
+template <typename F>
+std::vector<Extremes> local_level_extremes(const Decomp& d, int k1, int k2, const F& f) {
+  const Results<Extremes> e(size_t(k2 - k1 + 1));
+  for (int k = k1; k <= k2; ++k)
+    Kokkos::parallel_reduce("level_extremes", box2(1, d.ni, 1, d.nj),
+                            KOKKOS_LAMBDA(int i, int j, Extremes& r) { r.add(double(f(i, j, k)), k); }, ExtremesReducer<MemSpace>(e.at(size_t(k - k1))));
+  return e.get();
 }
 template <int N> void sum_over_ranks(const Decomp& d, std::vector<SumsOf<N>>& s) { sum_over_ranks(d, s[0].v, int(s.size()) * N); }
 template <int N, typename F>
@@ -199,6 +227,37 @@ SumsOf<N> domain_sums(const Decomp& d, int k1, int k2, const F& f) {
   sum_over_ranks(d, s.v, N);
   return s;
 }
+
+// Radar reflectivity of the model's present state [dBZ]; needs the Morrison scheme.
+struct ReflectivityField {
+  morrison::Reflectivity scheme;
+  FArray3 tha, ppi, rho;
+  FArray1 th0, pi0;
+  FArray4 q;
+  int nk;
+  using Levels = Kokkos::View<morrison::Reflectivity::Reference**, Device>;
+  static std::optional<ReflectivityField> of(const Model& m) {
+    for (const auto& p : m.processes())
+      if (const auto* s = dynamic_cast<const MorrisonProcess*>(p.get())) {
+        const auto& st = m.state();
+        return ReflectivityField{morrison::Reflectivity(s->params()), st.tha, st.ppi, st.rho, m.grid().th0, m.grid().pi0, st.qa, m.config().nz};
+      }
+    return {};
+  }
+  KOKKOS_INLINE_FUNCTION morrison::Reflectivity::Point point(int i, int j, int k) const {
+    using namespace morrison;
+    return {(th0(k)+tha(i, j, k))*(pi0(k)+ppi(i, j, k)), rho(i, j, k), q(i, j, k, nqr), q(i, j, k, nqs), q(i, j, k, nqg), q(i, j, k, nncr), q(i, j, k, nncs), q(i, j, k, nncg)};
+  }
+  Levels melting_levels(const Decomp& d) const {
+    const Levels r("melting_levels", size_t(d.ni), size_t(d.nj));
+    const ReflectivityField x = *this;
+    Kokkos::parallel_for("melting_levels", box2(1, d.ni, 1, d.nj), KOKKOS_LAMBDA(int i, int j) {
+      r(i - 1, j - 1) = x.scheme.melting_level(x.nk, [&](int k) { return x.point(i, j, k); });
+    });
+    return r;
+  }
+  KOKKOS_INLINE_FUNCTION Real operator()(const Levels& r, int i, int j, int k) const { return scheme.dbz(point(i, j, k), k, r(i - 1, j - 1)); }
+};
 
 } // namespace cm1k
 

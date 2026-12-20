@@ -26,6 +26,17 @@ struct Config {
   int advwenos = 2, advwenov = 2;
   Real fcor = 0, kdiv = 0, alph = 0, rdalpha = 0, zd = 0, umove = 0, vmove = 0;
 
+  // Output that needs memory or work in every step
+  std::vector<std::string> swaths;    // running extremes: "sws" if output_sws = 1, ... (driver/cm1k_swaths.hpp)
+  bool fallvel = false;               // output_fallvel = 1: keep the fall speeds of the microphysics
+
+  // Not variables of CM1: namelist group &cm1k, all off by default
+  bool budgets = false;               // driver/cm1k_budget.hpp; changes no results
+  // corrections of CM1's formulas (docs/reports/04_turbulence_surface.md)
+  bool fix_wdiff = false;             // vertical diffusion of w with the vertical viscosity (tconfig = 2)
+  bool fix_free_slip = false;         // no stress at a free-slip boundary, instead of that of the level next to it
+  bool fix_calm_znt = false;          // set_ust = 1: roughness at most the height of the lowest level
+
   // Morrison microphysics (ptype = 5): 0 graupel, 1 hail; warm rain of
   // 0 Khairoutdinov-Kogan, 1 Seifert-Beheng; droplet number (cm-3)
   int ihail = 1, irain = 0;
@@ -59,6 +70,9 @@ struct Config {
     int year = 2000, month = 1, day = 1, hour = 0, minute = 0, second = 0;   // UTC at t = 0
     // device memory for its work arrays; not a CM1 option (environment CM1K_RRTMG_SCRATCH_GIB)
     bool full_sun = false;       // rad_full_sun = 1, not a variable of CM1 (rrtmg::Rrtmg::Options)
+    bool fix_swddni = false;     // direct normal sunlight stays finite at sunrise (diagnostic only)
+    bool index_seeds = false;    // rad_index_seeds = 1: cloud samples from the column's number, not from its pressure
+    bool keep_cldfra = false;    // 3-d cloud fraction for the snapshots (output_radten_cldfra = 1)
     double scratch_gib = 4.0;
   } radiation;
 
