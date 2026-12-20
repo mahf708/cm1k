@@ -41,6 +41,8 @@ mass in the two files at the last step are equal.
 | Dry BOMEX; with Morrison | 4 A100 | 50, 100 | 1, 3, 4, 8 A100 | identical | identical |
 | Full BOMEX, 87 | 4 A100 | 400, 800 | 1, 3, 8 A100 | identical | identical |
 | Full RICO, 87 | 4 A100 | 600, 900 | 1, 3, 8 A100 | identical | identical |
+| RICO on a moving grid (`imove = 1`, `sfcmodel = 3`), 87 | 64 CPU ranks | 600, 900 | 48, 16 CPU ranks | identical | identical |
+| The same | 4 A100 | 600, 900 | 1, 3, 8 A100 | identical | identical |
 | Full RICO physics, 3584 x 3072 x 100 | 16 A100 | 2, 4 | 12 A100 | identical | not run |
 | Full BOMEX and RICO, CPU file continued on A100 | 64 CPU ranks | as above | 4 A100 | identical | differs |
 
@@ -99,5 +101,5 @@ freed while the GPU still read them, and a model could step after a failed resta
 
 `W = /pscratch/sd/m/mahf708/cm1port/restart`: `cases/` (scripts and runs), `bw/` (speed),
 `logs/` (builds, unit tests), `review/`. CPU: pool tasks 63 to 68 `-restart-` and debug jobs
-63505866, 63506187, 63506705, 63507000. GPU pool tasks: `78-cm1k-restart-bw4`,
+63505866, 63506187, 63506705, 63507000, 63507141, 63508847. GPU pool tasks: `78-cm1k-restart-bw4`,
 `79-cm1k-restart-*`, `80-cm1k-restart-hints`. That pool bills e3sm_g.

@@ -14,7 +14,14 @@ using namespace cm1k;
 namespace {
 KOKKOS_INLINE_FUNCTION Real tag(int ig, int jg, int k) { return Real(ig + 100 * (jg + 100 * k)); }
 // single and double precision tests may run side by side in one directory
-std::string file(const std::string& name) { return "io_tests_" + std::to_string(sizeof(Real)) + "_" + name + ".nc"; }
+// the runs on 1, 3 and 4 ranks may share a directory
+std::string file(const std::string& name) {
+  int np = 1;
+#ifdef CM1K_HAVE_MPI
+  MPI_Comm_size(MPI_COMM_WORLD, &np);
+#endif
+  return "io_tests_" + std::to_string(sizeof(Real)) + "_np" + std::to_string(np) + "_" + name + ".nc";
+}
 void remove_file(const Decomp& d, const std::string& p) {
 #ifdef CM1K_HAVE_MPI
   MPI_Barrier(d.comm);
