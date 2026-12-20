@@ -141,7 +141,8 @@ are identical, and so are the runs from cm1k's own initial state to step 900.
 ## Open problems and follow-ups
 
 - The work space of 1.5 GB is held for the whole run. Clear columns are skipped since report 11.
-- Clipping on a stretched grid (above) loses or gains a little water; how much over a long run is not measured.
+- Clipping makes water: 1.4% of the evaporated water in 24 h of shallow cumulus, a quarter to a third of the surface rain. It comes from columns whose total
+  cloud water is negative, not from the stretched grid ([report 06](06_io.md), "How well the model conserves").
 
 ## Where the files are
 

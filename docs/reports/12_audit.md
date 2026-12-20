@@ -179,11 +179,12 @@ ranks and through `cm1k_validate --tol 0` against the Fortran: single steps and 
 | [19](https://github.com/mahf708/cm1k/issues/19) Correct the 7.2% of sunlight that CM1 loses under a low model top? | waits for a decision by Naser and Maria |
 | [20](https://github.com/mahf708/cm1k/issues/20) MAGPIE case | waits for its input files |
 | [21](https://github.com/mahf708/cm1k/issues/21) Rehearse an interrupted full-size run | done at small size ([report 05](05_restart.md)); the first long run should do the rest |
-| [22](https://github.com/mahf708/cm1k/issues/22) Budget of water and energy | 24 h runs under way on 20 Dec |
+| [22](https://github.com/mahf708/cm1k/issues/22) Budget of water and energy | done: the budgets close; the microphysics makes 1.4% of the evaporated water ([report 06](06_io.md)) |
 | [26](https://github.com/mahf708/cm1k/issues/26) Why 77% efficiency on 512 Frontier nodes? | in work |
 | [27](https://github.com/mahf708/cm1k/issues/27) Faster halo exchange | in work |
 | [32](https://github.com/mahf708/cm1k/issues/32) Does rain depend on the time step? | ensembles under way on 20 Dec |
 | [36](https://github.com/mahf708/cm1k/issues/36) Licence | waits for Naser |
+| [41](https://github.com/mahf708/cm1k/issues/41) The microphysics makes water where advection leaves negative cloud water | found on 20 Dec; a correction needs a decision |
 
 Closed on 20 Dec: 23, 24, 25, 28 to 31 and 33 to 35. Each issue says what was found and where it is described. Two points of issue 29 stay open in reports 05 and 06: the slow
 write from 124 A100s and slow small snapshots.
