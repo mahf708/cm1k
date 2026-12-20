@@ -35,7 +35,11 @@ public:
   void derived(const std::string& name) { m_derived.push_back(name); }
   // A number that is the same on all ranks, e.g. the time of the next
   // radiation call. `value` is read when writing and set when restarting.
-  void scalar(const std::string& name, double* value) { m_scalars.emplace_back(name, value); }
+  void scalar(const std::string& name, double* value) { m_scalars.emplace_back(name, value); m_dumpable = false; }
+  // The same, if initialize() can also find the value without a restart file:
+  // a state dump (Model::write_dump), which holds no scalars, is then allowed
+  void scalar_or_found(const std::string& name, double* value) { m_scalars.emplace_back(name, value); }
+  bool dumpable() const { return m_dumpable; }
 
   const std::vector<Carried>& carried() const { return m_carried; }
   const std::vector<std::string>& derived() const { return m_derived; }
@@ -45,6 +49,7 @@ private:
   std::vector<Carried> m_carried;
   std::vector<std::string> m_derived;
   std::vector<std::pair<std::string, double*>> m_scalars;
+  bool m_dumpable = true;
 };
 
 struct RestartStats {

@@ -112,6 +112,25 @@ surface fields and K are one step old; cm1k's own dumps are written after it and
 say so (`#after_diagnose` in `index.txt`). `Surface::initialize` runs the scheme
 once for the first kind and not for the second.
 
+## Radiation
+
+`Radiation` (radopt = 2, RRTMG) runs in step 7 after `Surface` and before `Sgs`, at the
+start and then every `dtrad` seconds. Its heating is added in step 2 of every step until the
+next call. It reads `effc effi effs` of the microphysics and `tsk`. Registered fields,
+Fortran names, no valid halo, kept in the restart file:
+
+| Field | Meaning |
+|---|---|
+| `lwten swten` | heating, K/s, as `thten1` needs it (constant volume, before the Exner function) |
+| `lwupt lwdnt lwupb lwdnb`, `swupt swdnt swupb swdnb` (2-d) | fluxes up and down, at the top of the atmosphere (`t`) and the surface (`b`), W/m2; with a `c` at the end: without clouds |
+| `glw gsw olr lwcf swcf` (2-d) | longwave down and net shortwave at the surface, outgoing longwave, effect of clouds |
+| `swddir swddni swddif`, `swdownc swddnic swddirc` (2-d) | direct, direct normal, diffuse; without clouds |
+
+Settings that CM1 does not have: `rad_full_sun = 1` (`cm1k_run --set`) corrects the sunlight that CM1 loses
+under a low model top ([report 07](reports/07_rrtmg.md)); `CM1K_RRTMG_DATA_DIR` is where
+`RRTMG_LW_DATA` and `RRTMG_SW_DATA` are, if not in the working directory; `CM1K_RRTMG_SCRATCH_GIB`
+limits the memory of a call.
+
 ## Adding a component
 
 1. Derive from `Process`. `role()` is `"microphysics"`, `"sgs"`, `"surface"` or
@@ -208,7 +227,8 @@ They use the same declarations, but cannot hold scalars.
 ## Testing against the Fortran
 
 `cm1k_validate` (in `tests/validation/`) reads `cm1dump` directories:
-`stages N...` checks each part of a step from the Fortran's own input, `turb
+`stages N...` checks each part of a step from the Fortran's own input, `rad N...`
+a radiation call from the state of step N, `turb
 N...` only the surface layer and turbulence, `run N...` integrates from step 0
 (`--from M`: from the dump of step M), `init` compares cm1k's own initial state (`--init`
 starts `run` from it), `halos N...` compares halo points with a dump of the same

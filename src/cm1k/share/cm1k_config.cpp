@@ -1,5 +1,6 @@
 #include "cm1k_config.hpp"
 
+#include <cstdlib>
 #include <stdexcept>
 
 namespace cm1k {
@@ -61,6 +62,23 @@ Config::Surface read_surface(const Config& c, const Namelist& nl) {
     require(nl, "isftcflx", 0);
   }
   return s;
+}
+
+Config::Radiation read_radiation(const Config& c, const Namelist& nl) {
+  Config::Radiation r;
+  if (c.radopt != 2) unported("radopt = " + std::to_string(c.radopt) + " (only 0 and 2)");
+  if (c.ptype != 5) unported("radopt = 2 without ptype = 5");
+  if (c.bbc != 3) unported("radopt = 2 without a surface model (bbc = 3)");
+  r.dtrad = nl.getr("dtrad");
+  r.ctrlat = nl.getr("ctrlat"); r.ctrlon = nl.getr("ctrlon");
+  r.year = nl.geti("year"); r.month = nl.geti("month"); r.day = nl.geti("day");
+  r.hour = nl.geti("hour"); r.minute = nl.geti("minute"); r.second = nl.geti("second");
+  r.full_sun = nl.geti("rad_full_sun", 0) != 0;
+  if (!(r.dtrad > 0.0_r)) throw std::runtime_error("cm1k: dtrad must be positive");
+  if (r.month < 1 || r.month > 12) throw std::runtime_error("cm1k: month must be 1 to 12");
+  if (const char* e = std::getenv("CM1K_RRTMG_SCRATCH_GIB")) r.scratch_gib = std::atof(e);
+  if (!(r.scratch_gib > 0.0 && r.scratch_gib < 1.0e4)) throw std::runtime_error("cm1k: CM1K_RRTMG_SCRATCH_GIB must be a positive number");
+  return r;
 }
 } // namespace
 
@@ -143,6 +161,7 @@ Config Config::from_namelist(const Namelist& nl) {
     default:
       unported("ptype = " + std::to_string(c.ptype));
   }
+  if (c.radopt != 0) c.radiation = read_radiation(c, nl);
   return c;
 }
 
