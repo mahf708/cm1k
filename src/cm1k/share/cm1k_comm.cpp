@@ -212,7 +212,7 @@ std::size_t HaloExchange::bytes() const {
 // Reductions
 
 void ExactSum::check_terms(std::int64_t n) {
-  if (n > (std::int64_t(1) << 27)) throw std::runtime_error("cm1k: ExactSum over more than 2^27 points on one rank");
+  if (n > max_terms) throw std::runtime_error("cm1k: ExactSum over more than 2^27 points at once");
 }
 
 double ExactSum::value() const {
@@ -226,11 +226,7 @@ double ExactSum::value() const {
 }
 
 void allreduce(const Decomp& d, std::vector<ExactSum>& s) {
-  for (auto& x : s) {   // carry first, so that the sum over ranks cannot overflow
-    const std::int64_t carry = x.lo >> 36;
-    x.hi += carry;
-    x.lo -= carry << 36;
-  }
+  for (auto& x : s) x.carry();   // so that the sum over ranks cannot overflow
 #ifdef CM1K_HAVE_MPI
   if (d.numprocs > 1) {
     static_assert(sizeof(ExactSum) == 2 * sizeof(std::int64_t));

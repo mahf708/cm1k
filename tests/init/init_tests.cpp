@@ -1,9 +1,11 @@
 #include "cm1k_testing.hpp"
 
 #include "driver/cm1k_diag.hpp"
+#include "driver/cm1k_time_control.hpp"
 #include "init/cm1k_init.hpp"
 #include "init/cm1k_random.hpp"
 
+#include <limits>
 #include <catch2/catch.hpp>
 
 #include <cmath>
@@ -103,4 +105,112 @@ TEST_CASE("BOMEX dynamics: initial state and run do not depend on ranks; restart
   if (d.numprocs > 1) MPI_Barrier(d.comm);
 #endif
   if (d.myid == 0) std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("Adaptive time step: grows by 10%, lands on output times, restart is exact", "[init]") {
+  Namelist nl = bomex(18, 16, 60);
+  for (const auto& [k, v] : std::vector<std::pair<const char*, const char*>>{{"adapt_dt", "1"}, {"statfrq", "10.0"}, {"tapfrq", "25.0"}, {"rstfrq", "0.0"},
+                             {"viscosity", "25.0"}, {"pr_num", "0.72"}})
+    nl.set(k, v);
+  const Config c = Config::from_namelist(nl);
+  {
+    TimeControl t(c);
+    t.start(0.1);
+    REQUIRE(t.dt() == Approx(3.3));
+    REQUIRE(t.due(TimeControl::Stat));
+    REQUIRE(!t.due(TimeControl::Restart));
+    double time = 0;
+    int stats = 0, tapes = 0;
+    while (time < 50.0 - 1.0e-6) {
+      const double dt = t.dbldt();
+      t.begin_step(time);
+      time += dt;
+      REQUIRE(dt <= 6.0);
+      t.end_step(time, 0.1, 0.0);
+      REQUIRE(t.dbldt() <= 1.1001 * dt);
+      if (t.due(TimeControl::Stat)) REQUIRE(time == Approx(10.0 * ++stats));
+      if (t.due(TimeControl::Tape)) REQUIRE(time == Approx(25.0 * ++tapes));
+    }
+    REQUIRE(stats == 5);
+    REQUIRE(tapes == 2);
+    const double dt = t.dbldt();
+    t.begin_step(time);
+    t.end_step(time + dt, 2.0, 0.0);              // twice the Courant limit
+    REQUIRE(t.dbldt() <= 0.5001 * dt);
+    REQUIRE_THROWS(TimeControl(c).restart(50.0, {}));
+  }
+  const Decomp d = testing::decomp(c.nx, c.ny);
+  const InitConfig ic = InitConfig::from_namelist(nl, c);
+  Model m(c, d), one(c, Decomp::serial(c.nx, c.ny));
+  for (Model* x : {&m, &one}) { x->add_default_processes(); initialize_case(*x, ic); }
+  const std::string dir = "init_tests_adapt_real" + std::to_string(sizeof(Real)) + "_np" + std::to_string(d.numprocs);
+  for (int n = 1; n <= 8; ++n) {
+    m.step(); one.step();
+    if (n == 4) m.write_dump(dir);
+  }
+  REQUIRE(m.dt() == one.dt());
+  REQUIRE(m.mtime() == one.mtime());
+  REQUIRE(m.checksum() == one.checksum());
+#ifdef CM1K_HAVE_MPI
+  if (d.numprocs > 1) MPI_Barrier(d.comm);
+#endif
+  Model again(c, d);
+  again.add_default_processes();
+  again.load_dump(dir, 4);
+  for (int n = 5; n <= 8; ++n) again.step();
+  REQUIRE(again.mtime() == m.mtime());
+  REQUIRE(again.checksum() == m.checksum());
+
+  InitConfig other = ic;
+  other.member = 1;
+  Model second(c, d);
+  initialize_case(second, other);
+  Model first(c, d);
+  initialize_case(first, ic);
+  REQUIRE(first.checksum() != second.checksum());
+#ifdef CM1K_HAVE_MPI
+  if (d.numprocs > 1) MPI_Barrier(d.comm);
+#endif
+  if (d.myid == 0) std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("Time control: long first step, acoustic cap, restart at the cap, NaN", "[time]") {
+  Config c;
+  c.adapt_dt = 1; c.dx = c.dy = 125; c.dtl = 60; c.cm1setup = 0;
+  TimeControl t(c);          // too long for the acoustic steps: shortened, not refused
+  t.start(0.1);
+  REQUIRE(t.nsound() == 192);
+  REQUIRE(std::fabs(t.dbldt() - 40.0) < 1.0e-4);
+  TimeControl r(c);          // the cap may round up; a restart must take it as it is
+  r.restart(100.0, t.pack());
+  REQUIRE(r.nsound() == t.nsound());
+  REQUIRE(r.dbldt() == t.dbldt());
+
+  // the file number follows from the step that has just ended, not the next one
+  c.dx = c.dy = 1000; c.dtl = 1; c.tapfrq = 1.2; c.statfrq = 1.22;
+  TimeControl a(c);
+  a.start(0.01);
+  double time = 0;
+  a.begin_step(time); time += a.dbldt(); a.end_step(time, 0.01, 0.0);
+  REQUIRE(a.due(TimeControl::Tape));
+  REQUIRE(a.dbldt() < 0.5*a.last_dt());
+  REQUIRE(time + 0.1*a.last_dt() >= 1.2);
+
+  c.dtl = 10; c.tapfrq = 0; c.statfrq = 4;   // a step longer than the interval
+  TimeControl s(c);
+  s.start(0.01);
+  time = 0;
+  int landed = 0;
+  for (int n = 0; n < 40; ++n) {
+    s.begin_step(time); time += s.dbldt(); s.end_step(time, 0.01, 0.0);
+    REQUIRE(s.dbldt() > 0);
+    if (n > 0 && s.due(TimeControl::Stat)) { ++landed; REQUIRE(std::fabs(time/4 - std::round(time/4)) < 1.0e-9); }
+  }
+  REQUIRE(landed > 3);
+
+  c.cm1setup = 1; c.tapfrq = c.statfrq = 0;
+  TimeControl n(c);
+  n.start(0.01);
+  n.begin_step(0.0);
+  REQUIRE_THROWS(n.end_step(1.0, 0.01, std::numeric_limits<double>::infinity()));
 }

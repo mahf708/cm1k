@@ -77,7 +77,7 @@ Three changes, all with the same bits:
 | Halo loops keep Kokkos' tiles (`slab3`) | halo loops take half the time they take with the long tiles |
 | Vertical solver keeps level k-1 in registers, and `box2` tiles 256 x 1 on HIP | solver 8.5 to 6.9 s of a 29 s run |
 
-On other backends only the solver changes. Its speed on an A100 was not measured.
+On other backends only the solver changes. On an A100 it goes from 2.77 to 2.49 ms, with the same checksums (measured in the A100 speed work).
 
 ## Speed
 

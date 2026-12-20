@@ -2,6 +2,7 @@
 #define CM1K_MODEL_HPP
 
 #include "driver/cm1k_process.hpp"
+#include "driver/cm1k_time_control.hpp"
 #include "dynamics/cm1k_dyncore.hpp"
 #include "io/cm1k_restart.hpp"
 #include "share/cm1k_dump_io.hpp"
@@ -79,6 +80,9 @@ public:
   // and every point's global position, but not on the decomposition or the
   // execution space: equal checksums mean equal states. Collective.
   std::uint64_t checksum() const;
+  // CM1's ksmax for a step dt: horizontal diffusion number of the present eddy
+  // viscosities (misclibs.F, calcksquick); 0 without a sub-grid scheme. Collective.
+  double diffusion_number(Real dt) const;
 
   const Config& config() const { return m_c; }
   const Constants& constants() const { return m_k; }
@@ -93,8 +97,10 @@ public:
 
   int nstep() const { return m_nstep; }
   double mtime() const { return m_mtime; }
-  Real dt() const { return m_dt; }
-  int nsound() const { return m_nsound; }
+  // The next step's length; with adapt_dt = 1 it changes at the end of step().
+  Real dt() const { return m_time.dt(); }
+  int nsound() const { return m_time.nsound(); }
+  const TimeControl& time() const { return m_time; }
 
 private:
   void register_fields();
@@ -117,10 +123,11 @@ private:
   std::shared_ptr<RestartReader> m_reader;         // only inside load_restart
   bool m_from_restart = false;
   std::unique_ptr<DumpReader> m_restart;
-  int m_nstep = 0, m_nsound = 0;
+  TimeControl m_time;
+  std::vector<double> m_saved_time;   // of the run that start() continues
+  int m_nstep = 0;
   double m_mtime = 0;
   bool m_started = false, m_complete = false;
-  Real m_dt = 0;
 };
 
 // testcase_simple_phys.F: adds the prescribed large-scale tendencies ufrc,

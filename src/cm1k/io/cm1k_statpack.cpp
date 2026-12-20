@@ -49,6 +49,9 @@ SeriesList statistics(Model& m, const Namelist& nl) {
   };
 
   add("mtime", "model time since beginning of simulation", "s", m.mtime());
+  // with adaptive time steps, the Fortran writes averages since the last statistics output
+  const bool adaptive = m.config().adapt_dt == 1;
+  if (adaptive) add("dt", "average timestep dt", "s", m.time().mean_dt());
   if (on("stat_w")) {
     const Extremes e = both("wmax", "wmin", "vertical velocity", "m/s", 1, nk + 1, wa);
     add("zwmax", "z AGL of max vertical velocity", "m", zf(e.kmax));
@@ -166,7 +169,7 @@ SeriesList statistics(Model& m, const Namelist& nl) {
   }
   if (c.bbc == 3 && f2.count("hpbl")) both("hpblmax", "hpblmin", "diagnosed PBL depth", "m", 1, 1, as_level(f2.at("hpbl")));
   if (on("stat_cfl")) {
-    add("cflmax", "max Courant number", "nondimensional", m.dyn().courant(m.dt()));
+    add("cflmax", "max Courant number", "nondimensional", adaptive ? m.time().mean_cfl() : double(m.dyn().courant(m.dt())));
     if (f3.count("khh")) {
       const double h = dt * std::max(double(rdx) * rdx, double(rdy) * rdy), v = dt * double(rdz) * rdz;
       const auto khv = f3.at("khv").a;

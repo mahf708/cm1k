@@ -167,6 +167,7 @@ Numbers options(const Config& c) {
           {"isfcflx", f.isfcflx}, {"cecd", f.cecd}, {"set_flx", f.set_flx}, {"set_znt", f.set_znt}, {"set_ust", f.set_ust},
           {"cnstcd", f.cnstcd}, {"cnstce", f.cnstce}, {"cnst_shflx", f.cnst_shflx}, {"cnst_lhflx", f.cnst_lhflx},
           {"cnst_znt", f.cnst_znt}, {"cnst_ust", f.cnst_ust}, {"tsk0", f.tsk0},
+          {"adapt_dt", c.adapt_dt}, {"tapfrq", c.tapfrq}, {"rstfrq", c.rstfrq}, {"statfrq", c.statfrq}, {"diagfrq", c.diagfrq},
           {"dtrad", r.dtrad}, {"ctrlat", r.ctrlat}, {"ctrlon", r.ctrlon}, {"year", r.year}, {"month", r.month}, {"day", r.day},
           {"hour", r.hour}, {"minute", r.minute}, {"second", r.second}, {"rad_full_sun", r.full_sun}};
 }
@@ -413,6 +414,10 @@ RestartStats Model::write_restart(const std::string& path, const IoHints& hints)
   f.att(g, "written_by_ranks", m_d.numprocs);
   Numbers numbers{{"nstep", m_nstep}, {"mtime", m_mtime}, {"mass1", m_dyn->mass1()}};
   for (const auto& x : options(m_c)) numbers.push_back(x);
+  {
+    const auto t = m_time.pack();
+    for (std::size_t n = 0; n < t.size(); ++n) numbers.emplace_back("time_control_" + std::to_string(n), t[n]);
+  }
   for (const auto& x : scalars) numbers.push_back(x);
   std::string names;
   for (const auto& [name, v] : numbers) { f.att(g, name, v); names += (names.empty() ? "" : " ") + name; }
@@ -497,6 +502,8 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
   auto core = core_contents(m_c, m_d, m_fields, m_core);
   r->read(m_d, core);
   m_reader = r;                                // start() restores each process after initializing it
+  m_saved_time.clear();
+  for (int n = 0; r->numbers.count("time_control_" + std::to_string(n)); ++n) m_saved_time.push_back(r->number("time_control_" + std::to_string(n)));
   try { start(int(r->number("nstep")), r->number("mtime"), r->number("mass1")); }
   catch (...) { m_reader.reset(); m_started = false; throw; }
   m_reader.reset();

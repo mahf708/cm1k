@@ -29,6 +29,7 @@ W = `/pscratch/sd/m/mahf708/cm1port` (scratch), C = `/global/cfs/cdirs/m5451/mah
 | `W/micro/` | Morrison port: `build/` (`mkcpu.sh`, `mkgpu.sh`), synthetic ice columns `synth_{sp,dp}`, test logs `log2_*`, reviews in `t/` | a few GB | yes |
 | `W/sgs/` | Surface layer and turbulence port: `build/` (`mkcpu.sh`, `mkgpu.sh`), Fortran references for other options (`ref/` 16 ranks, `ref1/` one rank and ice columns), test logs `logs/`, `gpu3/`, reviews `review/` | 125 GB | yes |
 | `W/restart/` | Restart files ([report 05](reports/05_restart.md)): `cm1k/` (clone), `mkcpu.sh`, `mkgpu.sh`, `cases/` (test scripts and runs), `bw/` (speed; large files), `logs/`, `review/` | 1.5 TB of test files, deletable | yes |
+| `W/cases/` | Full BOMEX and RICO ([report 08](reports/08_bomex_rico.md)): `cm1k/` (clone), `ref/` (Fortran with `adapt_dt = 1`; `*_g` one-rank dumps; `*_dpx` with the exact dry-mass sum), `runs/` (step-by-step checks, A100 runs), `ens/` (cm1k members), `fig/` (scripts), `mkcpu.sh`, `mkgpu.sh` | 45 GB | yes |
 | `W/runs/stage_dump/` | Fortran dumps after each part of a step, used by `cm1k_validate`; `case.sh` makes them | 35 GB | yes |
 | `W/env_gpu.sh` | Modules for the CUDA builds | small | yes |
 | `W/cm1-ucla/` | Unmodified clone of cm1-ucla (78c10fc) | 162 MB | yes |
@@ -106,6 +107,7 @@ the log, all output and the restart files.
 | `F/cm1k/`, `F/build/{hip,main,tune}_{sp,dp}`, `F/build/oracle_{sp,dp}` | Clone, HIP builds (first, with PR 11 and 12, tuned), Fortran builds |
 | `F/cm1k-exp/`, `F/build/exp_sp`, `F/kt/` | Copy with run-time switches for tiles and solver; kokkos-tools |
 | `F/runs/routine/`, `F/runs/cloudy_ref/` | Fortran cases made on Frontier (196 GB); can be remade with `scripts/frontier/validate_job.sh` |
+| `F/scale/{jobs,logs,runs,bin,cm1k}` | Runs at full size, to 512 nodes: scripts, results, binaries, clone ([report 10](reports/10_scaling.md)) |
 | `F/runs/{val,perf,prof,tri,ipc}_<job>/`, `F/logs/`, `F/tools/` | Results, logs, job scripts ([report 09](reports/09_frontier.md)) |
 
 ## Other places

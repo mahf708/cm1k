@@ -90,3 +90,29 @@ TEST_CASE("ExactSum does not depend on order or ranks", "[comm]") {
   REQUIRE(t.value() == Approx(plain).epsilon(1.0e-14));
   REQUIRE_THROWS(ExactSum::check_terms(std::int64_t(1) << 28));
 }
+
+TEST_CASE("ExactSum in blocks of levels equals the sum at once", "[comm]") {
+  const int nx = 40, ny = 30, nk = 23;
+  const Decomp d = testing::decomp(nx, ny);
+  const int io = d.myi1 - 1, jo = d.myj1 - 1, ni = d.ni, nj = d.nj;
+  auto sum = [&](std::int64_t max_terms, int& blocks) {
+    std::vector<ExactSum> s(1);
+    blocks = 0;
+    sum_blocks(std::int64_t(ni)*nj, nk, s, [&](int k1, int k2, std::vector<ExactSum>& t) {
+      ++blocks;
+      Kokkos::parallel_reduce("block", box3(1, ni, 1, nj, k1, k2), KOKKOS_LAMBDA(int i, int j, int k, std::int64_t& hi, std::int64_t& lo) {
+        ExactSum::add(1.1 + 1.0e-3*(i + io)*(j + jo) + 1.0/(3.0*k + i + io), hi, lo);
+      }, t[0].hi, t[0].lo);
+    }, max_terms);
+    allreduce(d, s);
+    return s[0].value();
+  };
+  int one = 0, some = 0, all = 0;
+  const double x = sum(ExactSum::max_terms, one);
+  REQUIRE(x > 0);
+  REQUIRE(sum(std::int64_t(ni)*nj*5, some) == x);   // the last block is smaller
+  REQUIRE(sum(1, all) == x);                        // never less than a level
+  REQUIRE(one == 1);
+  REQUIRE(some == 5);
+  REQUIRE(all == nk);
+}

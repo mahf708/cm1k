@@ -23,6 +23,7 @@
 #include <mpi.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <string>
@@ -101,8 +102,9 @@ private:
 // 24-bit and a 36-bit fixed-point part and the parts are summed as integers,
 // so the result does not depend on the loop order, the number of ranks or the
 // execution space. Resolution 2^-60. The integers cannot overflow with up to
-// 2^27 terms per rank and a global sum below 2^39 (2e10 points of density or
-// Exner function are 2e10 < 5e11); check_terms enforces the first limit.
+// 2^27 terms between two calls of carry() and a global sum below 2^39 (4e10
+// points of density or Exner function are 4e10 < 5e11). sum_blocks() keeps the
+// first limit on ranks with more points.
 struct ExactSum {
   std::int64_t hi = 0, lo = 0;
   static constexpr double hi_scale = 16777216.0;        // 2^24
@@ -113,9 +115,23 @@ struct ExactSum {
     hi += std::int64_t(f);
     lo += std::int64_t((s - f) * lo_scale);
   }
+  void carry() { const std::int64_t c = lo >> 36; hi += c; lo -= c << 36; }
   double value() const;
-  static void check_terms(std::int64_t terms_on_this_rank);
+  static constexpr std::int64_t max_terms = std::int64_t(1) << 27;
+  static void check_terms(std::int64_t terms);
 };
+// Calls sum(k1, k2, part) for blocks of the levels 1..nk with at most
+// `max_terms` points each and adds the parts to s. One block if all fit.
+template <typename F>
+void sum_blocks(std::int64_t points_per_level, int nk, std::vector<ExactSum>& s, const F& sum, std::int64_t max_terms = ExactSum::max_terms) {
+  ExactSum::check_terms(points_per_level);
+  const int per = int(std::clamp<std::int64_t>(max_terms / std::max<std::int64_t>(points_per_level, 1), 1, std::max(nk, 1)));
+  for (int k1 = 1; k1 <= nk; k1 += per) {
+    std::vector<ExactSum> part(s.size());
+    sum(k1, std::min(nk, k1 + per - 1), part);
+    for (std::size_t n = 0; n < s.size(); ++n) { part[n].carry(); s[n].hi += part[n].hi; s[n].lo += part[n].lo; s[n].carry(); }
+  }
+}
 // Combine over ranks.
 void allreduce(const Decomp& d, std::vector<ExactSum>& s);
 // MPI_MAX over ranks

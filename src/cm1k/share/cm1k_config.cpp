@@ -89,6 +89,17 @@ Config Config::from_namelist(const Namelist& nl) {
   c.dtl = nl.getr("dtl");
   if (!(c.dx > 0 && c.dy > 0 && c.dz > 0 && c.dtl > 0)) throw std::runtime_error("cm1k: dx, dy, dz and dtl must be positive");
   c.cm1setup = nl.geti("cm1setup");
+  c.adapt_dt = nl.geti("adapt_dt");
+  require_01("adapt_dt", c.adapt_dt);
+  c.tapfrq = nl.getd("tapfrq", 0); c.rstfrq = nl.getd("rstfrq", 0); c.statfrq = nl.getd("statfrq", 0);
+  if (nl.getb("dodomaindiag", false)) c.diagfrq = nl.getd("diagfrq", 0);
+  if (c.adapt_dt == 1) {
+    c.viscosity = nl.getr("viscosity"); c.pr_num = nl.getr("pr_num");
+    if (!(c.pr_num > 0.0_r)) throw std::runtime_error("cm1k: pr_num must be positive");
+    if (c.nx <= 3 || c.ny <= 3) unported("adapt_dt = 1 with nx or ny <= 3");
+    // getnewdt shortens the step for these outputs too
+    for (const char* k : {"doazimavg", "dohifrq"}) if (nl.getb(k, false)) unported(std::string(k) + " = .true. with adapt_dt = 1");
+  }
   c.testcase = nl.geti("testcase");
   c.sgsmodel = nl.geti("sgsmodel");
   c.ptype = nl.geti("ptype");
@@ -110,7 +121,7 @@ Config Config::from_namelist(const Namelist& nl) {
     {"psolver", 3}, {"eqtset", 2}, {"imoist", 1}, {"idiff", 0}, {"hrdamp", 0}, {"axisymm", 0},
     {"wbc", 1}, {"ebc", 1}, {"sbc", 1}, {"nbc", 1}, {"stretch_x", 0}, {"stretch_y", 0}, {"iptra", 0},
     {"idiss", 0}, {"rterm", 0},
-    {"hadvordrs", 5}, {"vadvordrs", 5}, {"hadvordrv", 5}, {"vadvordrv", 5}, {"weno_order", 5}, {"adapt_dt", 0}};
+    {"hadvordrs", 5}, {"vadvordrs", 5}, {"hadvordrv", 5}, {"vadvordrv", 5}, {"weno_order", 5}};
   for (const auto& [k, v] : only)
     if (nl.geti(k) != v) unported(std::string(k) + " = " + std::to_string(nl.geti(k)) + " (only " + std::to_string(v) + ")");
   if (nl.getb("terrain_flag")) unported("terrain_flag = .true.");

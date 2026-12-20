@@ -25,7 +25,7 @@ def read(d, c):
     assert abs(t[0]) < 1 and abs(t[-1] - c["T1"]) < 1 and np.allclose(np.diff(t), 60, atol=.01), (d, t[-1], "incomplete or uneven output times")
     um, vm = g("umove"), g("vmove"); p = {}
     for k, v, s in (("thl", "thl", 1), ("qt", "qt", 1e3), ("cldfrac", "frac_c", 1), ("tke_res", "tke_res_zf", 1), ("tke_sgs", "tke_sgs", 1), ("qc", "qc", 1e3), ("qr", "qr", 1e3)):
-        p[k] = g(v)[w].mean(0) * s
+        p[k] = g(v if v in f.variables else "qcfrac")[w].mean(0) * s   # cm1k has no frac_c; without ice it equals qcfrac
     p["u"] = (g("u") + um.reshape(-1, 1))[w].mean(0); p["v"] = (g("v") + vm.reshape(-1, 1))[w].mean(0); p["tke_tot"] = p["tke_res"] + p["tke_sgs"]
     r = g("rain") * 10; rr = np.zeros_like(r); rr[10:] = (r[10:] - r[:-10]) / 600 * 86400
     s = dict(cldcover=g("qcfrac_col"), lwp=g("lwp") * 1e3, cwp=g("cwp") * 1e3, rwp=g("rwp") * 1e3, rain_acc=r, rain_rate=rr)

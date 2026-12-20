@@ -8,12 +8,16 @@
 
 namespace cm1k {
 
-int acoustic_steps(Real dx, Real dy, double dbldt) {
+int acoustic_steps(Real dx, Real dy, double dbldt, double* shortened) {
   constexpr int max_nsound = 192;
   const Real dtsm = 0.60_r * std::min(dx, dy) / 360.0_r;
   int nsound = std::max(int(std::lround(dbldt / dtsm)), 4);
   if (nsound % 2 != 0) nsound = nsound + 1;
   if (dbldt / Real(nsound) > dtsm) nsound = nsound + 2;
+  if (nsound > max_nsound && shortened) {
+    *shortened = double(Real(max_nsound)*dtsm);
+    return max_nsound;
+  }
   if (nsound > max_nsound)
     throw std::runtime_error("cm1k: too many acoustic steps (nsound = " + std::to_string(nsound) +
                              "); the time step (dtl) needs to be smaller");
