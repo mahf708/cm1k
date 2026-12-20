@@ -165,6 +165,23 @@ Hour by hour, cloud cover, cloud water path and the surface fluxes of the two ru
 up to 9%, surface rain by up to 20%, with either sign. It grows fast and comes from few clouds. Without an ensemble we cannot say whether that is the time step or chance. dt = 3 s was stable for these 6 h, with the Courant number still rising; it needs 16% less
 wall time. The run with dt = 2 s had a snapshot of 413 GB in 7.8 s and a restart file of 465 GB in 9.3 s (64 stripes, 50 GB/s).
 
+**It is chance (20 Dec, issue 32).** Ensembles on a smaller domain of the same spacing (320 x 320 x 164 points at 40 m, 12.8 km, 6 h, radiation every
+300 s, moving grid; one CPU node per run): 6 members with dt = 1 s, 8 with 2 s, 8 with 3 s. Means over hours 2 to 6, with the standard error of the mean:
+
+| | dt = 1 s | dt = 2 s | dt = 3 s |
+|---|---|---|---|
+| Cloud water path (g/m2) | 12.55 ± 1.4% | 12.54 ± 1.3% | 12.56 ± 0.6% |
+| Cloud cover (columns with liquid) | 0.160 ± 0.9% | 0.163 ± 0.6% | 0.164 ± 0.5% |
+| Rain water path (g/m2) | 0.38 ± 14% | 0.42 ± 31% | 0.30 ± 12% |
+| Surface rain at 6 h (mm) | 0.0021 ± 26% | 0.0031 ± 65% | 0.0015 ± 33% |
+| Latent heat flux (W/m2) | 153.5 | 153.7 | 153.7 |
+| Boundary layer depth (m) | 1426 | 1421 | 1429 |
+
+Rain varies by 30% to 100% from member to member, so the 9% and 20% of the single pair above are well inside chance. No difference from dt = 2 s
+reaches two standard errors; the largest are cloud cover with dt = 1 s (-1.9%, t = -1.8) and the boundary layer depth with dt = 3 s (+0.6%, t = 1.6).
+The time step does not change these statistics measurably. This small domain rains too little to say more about rain itself; a larger ensemble or a
+longer, rainier run would. Pool tasks `74-issues-dt-*`, runs in `/pscratch/sd/m/mahf708/cm1port/issues/dt/`, summary `dt.py`.
+
 ## Cost of a simulated day
 
 Computed by `scripts/scaling/estimate.py` from the runs above. Assumptions:

@@ -182,7 +182,7 @@ ranks and through `cm1k_validate --tol 0` against the Fortran: single steps and 
 | [22](https://github.com/mahf708/cm1k/issues/22) Budget of water and energy | done: the budgets close; the microphysics makes 1.4% of the evaporated water ([report 06](06_io.md)) |
 | [26](https://github.com/mahf708/cm1k/issues/26) Why 77% efficiency on 512 Frontier nodes? | in work |
 | [27](https://github.com/mahf708/cm1k/issues/27) Faster halo exchange | in work |
-| [32](https://github.com/mahf708/cm1k/issues/32) Does rain depend on the time step? | ensembles under way on 20 Dec |
+| [32](https://github.com/mahf708/cm1k/issues/32) Does rain depend on the time step? | done: chance ([report 10](10_scaling.md)) |
 | [36](https://github.com/mahf708/cm1k/issues/36) Licence | waits for Naser |
 | [41](https://github.com/mahf708/cm1k/issues/41) The microphysics makes water where advection leaves negative cloud water | found on 20 Dec; a correction needs a decision |
 
