@@ -98,6 +98,16 @@ the log, all output and the restart files.
 `W/io`: `cmp/` (netCDF files of cm1k on CPU), `gpu/` (on A100), `unit/`, `bench/` (PnetCDF, netCDF-4 and ADIOS2 write rates),
 `cls/` (full BOMEX and RICO runs with cloud averages), `mini/` (reproducer of the PnetCDF zero-writing bug), `review/`. Compare two files with `oracle/cmpcm1nc.py REF NEW`.
 
+## Frontier (OLCF)
+
+`F = /lustre/orion/cli115/proj-shared/mahf708/cm1k`, project `cli115`, debug queue. Members of cli115 can read it.
+
+| Path | What it holds |
+|---|---|
+| `F/cm1k/`, `F/build/{hip,main}_{sp,dp}`, `F/build/oracle_{sp,dp}` | Clone, HIP builds, Fortran builds |
+| `F/runs/routine/`, `F/runs/cloudy_ref/` | Fortran cases made on Frontier (196 GB); can be remade with `scripts/frontier/validate_job.sh` |
+| `F/runs/{val,perf}_<job>/`, `F/logs/`, `F/tools/` | Results, logs, job scripts ([report 09](reports/09_frontier.md)) |
+
 ## Other places
 
 - Plan (living doc): https://claude.ai/artifact/QnjrBvXM9nunYYHFhZSBQm
