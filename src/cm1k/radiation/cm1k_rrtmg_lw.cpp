@@ -26,10 +26,7 @@ template <int band> struct Band {
 // The kernels of a band: optical depths, then radiative transfer
 template <int band> struct Gas {};
 template <int band> struct Transfer {};
-#ifndef CM1K_PASS
-#define CM1K_PASS 4
-#endif
-constexpr int kPass = CM1K_PASS;        // g-points that the transfer takes together
+constexpr int kPass = 4;        // g-points that the transfer takes together
 
 struct Longwave : LwTables {
   Columns x;
@@ -361,7 +358,7 @@ struct Longwave : LwTables {
           tfac = rec_6*odepth;
         } else {
           const int it = int(tblint*(odepth/(bpade + odepth)) + 0.5_r);
-          od = tau_tbl(it);
+          if (overcast) od = tau_tbl(it);
           atr = 1.0_r - exp_tbl(it);
           tfac = tfn_tbl(it);
         }

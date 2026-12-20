@@ -27,10 +27,7 @@ template <int band> struct Band {
 // The kernels of a band: optical depths, then radiative transfer
 template <int band> struct Gas {};
 template <int band> struct Transfer {};
-#ifndef CM1K_PASS
-#define CM1K_PASS 4
-#endif
-constexpr int kPass = CM1K_PASS;        // g-points that the transfer takes together
+constexpr int kPass = 4;        // g-points that the transfer takes together
 
 // Reflectivity and transmissivity of a layer for direct (ref, tra) and diffuse
 // (refd, trad) light
