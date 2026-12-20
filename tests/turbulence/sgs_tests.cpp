@@ -58,6 +58,7 @@ double flux_sum(Model& m, const FArray2& flux) {
 void run_options(Namelist& nl, int option) {
   nl.set("sfcmodel", option & 1 ? "3" : "1");
   nl.set("tconfig", option & 2 ? "2" : "1");
+  if (option & 4) { nl.set("imove", "1"); nl.set("umove", "-9.9"); nl.set("vmove", "3.2"); }
 }
 
 } // namespace
@@ -91,7 +92,7 @@ TEST_CASE("Diffusion moves heat and vapour without creating any; the surface add
 }
 
 TEST_CASE("A run with surface layer and sub-grid turbulence does not depend on ranks", "[sgs]") {
-  const int option = GENERATE(0, 3);
+  const int option = GENERATE(0, 3, 5);
   CAPTURE(option);
   Namelist nl = les_case(16, 18, 16);
   run_options(nl, option);
@@ -118,7 +119,7 @@ TEST_CASE("A run with surface layer and sub-grid turbulence does not depend on r
 
 TEST_CASE("A restart continues with the same bits", "[sgs]") {
   // both surface schemes start from their previous roughness length
-  const int option = GENERATE(0, 3);
+  const int option = GENERATE(0, 3, 5);
   CAPTURE(option);
   Namelist nl = les_case(16, 18, 16);
   run_options(nl, option);
@@ -147,6 +148,47 @@ TEST_CASE("A restart continues with the same bits", "[sgs]") {
   barrier();
 }
 
+TEST_CASE("The surface moves with the grid", "[sgs]") {
+  // the ground-fixed pattern s(x) appears as s(x + umove*t), in one or several sub-steps
+  const int nsub = GENERATE(1, 3);
+  CAPTURE(nsub);
+  Namelist nl = les_case(32, 16, 12);
+  run_options(nl, 1);
+  Config c = Config::from_namelist(nl);
+  const double cells = 0.25*nsub;                      // per step in y, three times that in x
+  nl.set("imove", "1");
+  nl.set("umove", std::to_string(-3*cells*double(c.dx)/double(c.dtl)));
+  nl.set("vmove", std::to_string(cells*double(c.dy)/double(c.dtl)));
+  c = Config::from_namelist(nl);
+  Model m(c, testing::decomp(c.nx, c.ny));
+  isentropic(m, 5.0, 0.0, 0.0, false);
+  auto owned = std::make_unique<Surface>();
+  Surface* sfc = owned.get();
+  m.add(std::move(owned));
+  m.add(std::make_unique<Sgs>());
+  m.add(std::make_unique<PositiveVapor>());
+  const auto znt = sfc->fields().znt, ust = sfc->fields().ust;
+  const int i0 = m.decomp().myi1 - 1, j0 = m.decomp().myj1 - 1, nx = c.nx, ny = c.ny;
+  const auto& b = m.grid().b;
+  const double two_pi = 6.283185307179586;
+  auto error = [&](double ci, double cj, bool set) {  // pattern shifted by (ci, cj) cells
+    double worst = 0;
+    Kokkos::parallel_reduce(box2(1, b.ni, 1, b.nj), KOKKOS_LAMBDA(int i, int j, double& e) {
+      const double x = 1.0 + 0.5*Kokkos::sin(two_pi*(i + i0 + ci)/nx)*Kokkos::cos(two_pi*(j + j0 + cj)/ny);
+      if (set) { znt(i, j) = Real(x); ust(i, j) = Real(x); }
+      e = Kokkos::fmax(e, Kokkos::fmax(Kokkos::fabs(znt(i, j) - x), Kokkos::fabs(ust(i, j) - x)));
+    }, Kokkos::Max<double>(worst));
+    return allreduce_max(m.decomp(), worst);
+  };
+  error(0, 0, true);
+  const int steps = 8;
+  for (int n = 0; n < steps; ++n) sfc->translate(m);
+  const double ci = -3*cells*steps, cj = cells*steps;
+  REQUIRE(error(ci, cj, false) < 0.02);
+  REQUIRE(error(-ci, cj, false) > 0.2);
+  REQUIRE(error(ci, -cj, false) > 0.2);
+}
+
 TEST_CASE("No surface fluxes with isfcflx = 0", "[sgs]") {
   Namelist nl = les_case(16, 16, 12);
   nl.set("isfcflx", "0");
@@ -159,7 +201,8 @@ TEST_CASE("No surface fluxes with isfcflx = 0", "[sgs]") {
 
 TEST_CASE("Options that are not ported are refused", "[sgs]") {
   const char* bad[][2] = {{"tconfig", "3"}, {"doimpl", "0"}, {"sfcmodel", "2"}, {"xland0", "1.0"}, {"oceanmodel", "2"},
-                          {"cecd", "4"}, {"testcase", "13"}, {"sgsmodel", "0"}, {"sgsmodel", "2"}, {"horizturb", "1"}};
+                          {"cecd", "4"}, {"testcase", "13"}, {"sgsmodel", "0"}, {"sgsmodel", "2"}, {"horizturb", "1"},
+                          {"do_adapt_move", ".true."}};
   REQUIRE_NOTHROW(Config::from_namelist(les_case(16, 16, 12)));
   for (const auto& x : bad) {
     Namelist nl = les_case(16, 16, 12);
