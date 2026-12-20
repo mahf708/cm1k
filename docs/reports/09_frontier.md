@@ -54,7 +54,7 @@ With Cray MPI's default (IPC on), `restart_tests` on 4 ranks fails:
 | Setting | Ranks passing, 4 runs of 4 ranks | GPU memory access faults |
 |---|---|---|
 | default | 0 of 16 | 5 |
-| `MPICH_GPU_IPC_ENABLED=0` | 12 of 16 (the fourth run was not finished at 60 s), then 16 of 16 | 0 |
+| `MPICH_GPU_IPC_ENABLED=0` | 12 of 16 (the third run was killed at its 60 s limit), then 16 of 16 | 0 |
 | `MPICH_SMP_SINGLE_COPY_MODE=NONE`; `HSA_ENABLE_SDMA=0`; `HIP_LAUNCH_BLOCKING=1`; serialized kernels and copies | 0 of 16 each | 4 to 8 |
 | `MPICH_GPU_IPC_CACHE_MAX_SIZE=1` | 0 of 16 (killed at 120 s) | 0 |
 | `MPICH_GPU_IPC_THRESHOLD=100000000` | 8 of 16 | 0 |
