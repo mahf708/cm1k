@@ -77,7 +77,7 @@ MEM40
 
 | Check | CPU | A100 |
 |---|---|---|
-| Parts of a step from the Fortran's own input (`cm1k_validate stages`), 15 cases each in single and double precision: BOMEX, RICO, moving grid, other surface schemes, supercells with ice and with hail, radiation | single: same bits in all; double: same bits, except round-off in pressure and density in 4 cases (known from before, see report 01) | GPUSTAGES |
+| Parts of a step from the Fortran's own input (`cm1k_validate stages`), 15 cases each in single and double precision: BOMEX, RICO, moving grid, other surface schemes, supercells with ice and with hail, radiation | single: same bits in all; double: same bits, except round-off in pressure and density in 5 cases (known from before, see report 01) | GPUSTAGES |
 | Radiation routine dumps (`rrtmg_check`), 5 cases, and microphysics dumps (`morrison_check`), 4 cases | same bits, single and double | GPUROUT |
 | Unit tests on 1, 3 and 4 ranks | pass, single and double | GPUUNIT |
 | BOMEX (800 steps), RICO (900) and RICO on a moving grid (900), restarted on other rank counts | same bits on 64, 48 and 16 ranks, single and double; the state is also the one from before this work | GPUFULL |
