@@ -89,7 +89,7 @@ profiles (below 2.5 km in BOMEX, 3.5 km in RICO) and the means over the window.
 - The single-precision members are easier to pass than the last column suggests: their
   Fortran partner is part of the mean and σ.
 - The independent double-precision members pass about as often as Fortran members do
-  (29 % against 40 %; Fisher test, p = 0.45). That finds no difference, but 24 members
+  (29 % against 40 %; Fisher test, p = 0.44). That finds no difference, but 24 members
   would miss a small one.
 
 ## What was added
