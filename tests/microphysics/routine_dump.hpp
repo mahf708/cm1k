@@ -55,7 +55,8 @@ public:
     std::memcpy(&v, &s.second, sizeof v);      // low bytes, little endian
     return v;
   }
-  template <int R> FArray<R, HostSpace> read(const std::string& n) const {
+  // first_layer: accept more than one layer beyond dimension R and read the first (rain(:,:,1:2) with imove = 1)
+  template <int R> FArray<R, HostSpace> read(const std::string& n, bool first_layer = false) const {
     const auto it = m_arrays.find(n);
     if (it == m_arrays.end()) throw std::runtime_error(m_dir + ": no array " + n);
     const Array& a = it->second;
@@ -63,7 +64,7 @@ public:
     std::array<int, R> lb, ub;
     for (int d = 0; d < R; ++d) { lb[d] = a.lb[d]; ub[d] = a.ub[d]; }
     for (int d = R; d < 3; ++d)
-      if (a.lb[d] != a.ub[d]) throw std::runtime_error(n + ": not a 2-d array");
+      if (a.lb[d] != a.ub[d] && !first_layer) throw std::runtime_error(n + ": not a 2-d array");
     FArray<R, HostSpace> h(n, lb, ub);
     const std::string file = m_dir + "/" + (m_packed ? "data" : n) + ".bin";
     std::ifstream f(file, std::ios::binary);
