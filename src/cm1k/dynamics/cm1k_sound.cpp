@@ -49,14 +49,124 @@ struct PressureWeights {
       out(7, k) = k < top ? 1.0_r - c1(k + 1) : 0.0_r;
     });
   }
+  // the coefficients of level k
+  struct Level { Real c[7]; };
+  KOKKOS_FORCEINLINE_FUNCTION Level level(int k) const {
+    Level l;
+    const Real* const p = &col(1, k);
+    for (int n = 0; n < 7; ++n) l.c[n] = p[n];
+    return l;
+  }
   // pi below, at and above level k, and ppterm at k
-  KOKKOS_FORCEINLINE_FUNCTION Pair operator()(int k, Real pim, Real pic, Real pip, Real pt) const {
-    const Real qk = col(1, k) * pt;
-    const Real pk1 = (k == 1) ? 0.0_r : col(2, k) * (col(4, k) * pim + col(5, k) * pic);
-    const Real pk2 = (k == nk) ? 0.0_r : col(3, k) * (col(6, k) * pip + col(7, k) * pic);
+  KOKKOS_FORCEINLINE_FUNCTION Pair operator()(const Level& l, int k, Real pim, Real pic, Real pip, Real pt) const {
+    const Real qk = l.c[0] * pt;
+    const Real pk1 = (k == 1) ? 0.0_r : l.c[1] * (l.c[3] * pim + l.c[4] * pic);
+    const Real pk2 = (k == nk) ? 0.0_r : l.c[2] * (l.c[5] * pip + l.c[6] * pic);
     return {pk1 + qk, pk2 - qk};
   }
+  KOKKOS_FORCEINLINE_FUNCTION Pair operator()(int k, Real pim, Real pic, Real pip, Real pt) const {
+    return (*this)(level(k), k, pim, pic, pip, pt);
+  }
 };
+
+// The two sweeps of the vertical solver. Each reads all it needs of a level before it works on it, and the way down
+// reads two levels at a time: a column is one thread, and the fewer times it waits for memory the better. Measured on
+// an MI250X with 228 x 114 x 1170 points. More levels at once do not pay: the registers run out.
+struct Sweep {
+  int ni, nj, nk;
+  bool first, last, save_ppx;
+  Real dts, alph, beta, asq, kdiv, tavg, rdx, rdy, temx, temy;
+  PressureWeights weights;
+  FArray3 w, wa, pp, u3d, v3d, w3d, pp3d, ppx, piadv, thv, ppterm, ppten, wten, mm, gam, piv, fpk, ppd, rrw;
+
+  //  upwards: the explicit part of the pressure equation and the forward
+  //  elimination, which leaves its result in w3d
+  KOKKOS_FUNCTION void up(int i, int j) const {
+    const ColumnOf piadv_(piadv, i, j), w_(w, i, j), w3d_(w3d, i, j), ppterm_(ppterm, i, j), u3d_(u3d, i, j),
+                   v3d_(v3d, i, j), ppten_(ppten, i, j), fpk_(fpk, i, j), pp_(pp, i, j), mm_(mm, i, j), wten_(wten, i, j),
+                   piv_(piv, i, j), ue_(u3d, i + 1, j), vn_(v3d, i, j + 1), pw_(piadv, i - 1, j), pe_(piadv, i + 1, j),
+                   ps_(piadv, i, j - 1), pn_(piadv, i, j + 1);
+    struct In { Real pip, wp, pt, uw, ue, vs, vn, pw, pe, ps, pn, pten, ppc, m, wten, piv; PressureWeights::Level c; };
+    Real del = 0.0_r, pim = 0.0_r, pic = piadv_(1), wc = w_(1), lower = 0.0_r, ppb = 0.0_r, sumb = 0.0_r;
+    const Real wtop = w3d_(nk + 1);
+    auto read = [&](int k) {
+      const int above = Kokkos::min(k + 1, nk);
+      return In{piadv_(above), w_(above), ppterm_(k), u3d_(k), ue_(k), v3d_(k), vn_(k), pw_(k), pe_(k),
+                ps_(k), pn_(k), ppten_(k), pp_(k), mm_(k), wten_(k), piv_(k), weights.level(k)};
+    };
+    auto level = [&](int k, const In& x) {
+      const Real pip = k < nk ? x.pip : 0.0_r, wp = k < nk ? x.wp : wtop;
+      const Real pt = x.pt;
+      const auto q = weights(x.c, k, pim, pic, pip, pt);
+      const Real uw = x.uw, ue = x.ue, vs = x.vs, vn = x.vn;
+      Real div = (ue - uw) * rdx
+               + (vn - vs) * rdy;
+      if (Kokkos::fabs(div) < smeps) div = 0.0_r;
+      const Real f = dts * (x.pten - pt * div)
+                   + (-(uw * (pic - x.pw)
+                        + ue * (x.pe - pic)) * temx
+                      - (vs * (pic - x.ps)
+                        + vn * (x.pn - pic)) * temy)
+                   + beta * (wc * q.lower
+                           + wp * q.upper);
+      fpk_(k) = f;
+      const Real ppc = x.ppc, sum = ppc + f;
+      if (k >= 2) {
+        const Real m = x.m;
+        const Real fwk = dts * x.wten + beta * (-m * (ppc - ppb));
+        const Real dd = wc + fwk + alph * (
+                        -m * (sum - sumb));
+        const Real aa = -asq * (+m * lower);
+        del = (k == 2) ? dd * x.piv : (dd - aa * del) * x.piv;
+        w3d_(k) = del;
+      }
+      pim = pic; pic = pip; wc = wp; lower = q.lower; ppb = ppc; sumb = sum;
+    };
+    for (int k = 1; k <= nk; ++k) level(k, read(k));
+  }
+
+  //  downwards: new w and its average, new pressure, and the pressure with
+  //  divergence damping for the next step (or, saved in ppx, time step)
+  KOKKOS_FUNCTION void down(int i, int j) const {
+    const ColumnOf w3d_(w3d, i, j), piadv_(piadv, i, j), gam_(gam, i, j), wa_(wa, i, j), rrw_(rrw, i, j),
+                   ppterm_(ppterm, i, j), pp_(pp, i, j), fpk_(fpk, i, j), pp3d_(pp3d, i, j), ppd_(ppd, i, j),
+                   ppx_(ppx, i, j);
+    struct In { Real wc, pim, sum, gam, pt, pp, f; PressureWeights::Level c; };
+    const ColumnOf mean = first ? wa_ : rrw_;
+    Real wp = w3d_(nk + 1), pip = 0.0_r, pic = piadv_(nk);
+    auto read = [&](int k) {
+      return In{w3d_(k), piadv_(Kokkos::max(k - 1, 1)), mean(k), gam_(k), ppterm_(k), pp_(k), fpk_(k), weights.level(k)};
+    };
+    auto level = [&](int k, const In& y) {
+      Real wc = y.wc;
+      if (k >= 2) {
+        if (k < nk) { wc = y.gam * wp + wc; w3d_(k) = wc; }
+        const Real sum = first ? y.sum * beta : y.sum;
+        rrw_(k) = last ? (sum + wc * alph) * tavg : sum + wc;
+      }
+      const Real pim = k > 1 ? y.pim : 0.0_r;
+      const auto q = weights(y.c, k, pim, pic, pip, y.pt);
+      const Real old = y.pp;
+      Real x = old + y.f
+             + alph * (wc * q.lower
+                     + wp * q.upper);
+      if (Kokkos::fabs(x) < smeps) x = 0.0_r;
+      pp3d_(k) = x;
+      const Real damp = kdiv * (x - old);
+      if (!last) ppd_(k) = x + damp;
+      if (save_ppx) ppx_(k) = damp;
+      wp = wc; pip = pic; pic = pim;
+    };
+    int k = nk;
+    for (; k >= 2; k -= 2) {
+      const In here = read(k), below = read(k - 1);
+      level(k, here);
+      level(k - 1, below);
+    }
+    if (k == 1) level(1, read(1));
+  }
+};
+
 } // namespace
 
 Sound::Sound(const Decomp& d, const Grid& g, const DynScratch& w)
@@ -135,107 +245,35 @@ void Sound::run(const Args& a, const State& s, const MassFlux& avg) {
     const bool first = (n == 1), last = (n == nloop);
     const auto u = first ? s.ua : u3d, v = first ? s.va : v3d, w = first ? wa : w3d, pp = first ? s.ppi : pp3d;
     const auto pd = first ? ppx : ppd;
-    //  integrate u,v forward in time, and their averages. The points that need no
-    //  halo of pd go first, while its messages travel; then the four edges.
-    auto uv = [&](const char* name, const Policy3& points) {
-      Kokkos::parallel_for(name, points, KOKKOS_LAMBDA(int i, int j, int k) {
-        const Real pc = pd(i, j, k), tc = thv(i, j, k);
-        if (j <= nj) {
-          const Real x = u(i, j, k) + dts * (uten(i, j, k)
-                         - tem1 * (pc - pd(i - 1, j, k))
-                               * (tc + thv(i - 1, j, k)));
-          u3d(i, j, k) = x;
-          const Real sum = (first ? 0.0_r : rru(i, j, k)) + x;
-          rru(i, j, k) = last ? sum * tavg : sum;
-        }
-        if (i <= ni) {
-          const Real x = v(i, j, k) + dts * (vten(i, j, k)
-                         - tem2 * (pc - pd(i, j - 1, k))
-                               * (tc + thv(i, j - 1, k)));
-          v3d(i, j, k) = x;
-          const Real sum = (first ? 0.0_r : rrv(i, j, k)) + x;
-          rrv(i, j, k) = last ? sum * tavg : sum;
-        }
-      });
-    };
-    if (first) {
-      uv("sound_uv", box3(1, ni + 1, 1, nj + 1, 1, nk));
-    } else {
-      uv("sound_uv", box3(2, ni, 2, nj, 1, nk));
-      m_ppd.end();
-      uv("sound_uv_w", slab3(1, 1, 1, nj + 1, 1, nk));
-      uv("sound_uv_e", slab3(ni + 1, ni + 1, 1, nj, 1, nk));
-      uv("sound_uv_s", box3(2, ni, 1, 1, 1, nk));
-      uv("sound_uv_n", box3(2, ni, nj + 1, nj + 1, 1, nk));
-    }
+    if (!first) m_ppd.end();
 
-    //  upwards: the explicit part of the pressure equation and the forward
-    //  elimination, which leaves its result in w3d
-    Kokkos::parallel_for("sound_up", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) {
-      const ColumnOf piadv_(piadv, i, j), w_(w, i, j), w3d_(w3d, i, j), ppterm_(ppterm, i, j), u3d_(u3d, i, j),
-                     v3d_(v3d, i, j), ppten_(ppten, i, j), fpk_(fpk, i, j), pp_(pp, i, j), mm_(mm, i, j), wten_(wten, i, j),
-                     piv_(piv, i, j), ue_(u3d, i + 1, j), vn_(v3d, i, j + 1), pw_(piadv, i - 1, j), pe_(piadv, i + 1, j),
-                     ps_(piadv, i, j - 1), pn_(piadv, i, j + 1);
-      Real del = 0.0_r, pim = 0.0_r, pic = piadv_(1), wc = w_(1), lower = 0.0_r, ppb = 0.0_r, sumb = 0.0_r;
-      for (int k = 1; k <= nk; ++k) {
-        const Real pip = k < nk ? piadv_(k + 1) : 0.0_r, wp = k < nk ? w_(k + 1) : w3d_(nk + 1);
-        const Real pt = ppterm_(k);
-        const auto q = weights(k, pim, pic, pip, pt);
-        const Real uw = u3d_(k), ue = ue_(k), vs = v3d_(k), vn = vn_(k);
-        Real div = (ue - uw) * rdx
-                 + (vn - vs) * rdy;
-        if (Kokkos::fabs(div) < smeps) div = 0.0_r;
-        const Real f = dts * (ppten_(k) - pt * div)
-                     + (-(uw * (pic - pw_(k))
-                          + ue * (pe_(k) - pic)) * temx
-                        - (vs * (pic - ps_(k))
-                          + vn * (pn_(k) - pic)) * temy)
-                     + beta * (wc * q.lower
-                             + wp * q.upper);
-        fpk_(k) = f;
-        const Real ppc = pp_(k), sum = ppc + f;
-        if (k >= 2) {
-          const Real m = mm_(k);
-          const Real fwk = dts * wten_(k) + beta * (-m * (ppc - ppb));
-          const Real dd = wc + fwk + alph * (
-                          -m * (sum - sumb));
-          const Real aa = -asq * (+m * lower);
-          del = (k == 2) ? dd * piv_(k) : (dd - aa * del) * piv_(k);
-          w3d_(k) = del;
-        }
-        pim = pic; pic = pip; wc = wp; lower = q.lower; ppb = ppc; sumb = sum;
+    //  integrate u,v forward in time, and their averages. (Doing the inner points while the messages of m_ppd
+    //  travel and the edges after them is slower: an edge one point wide in i costs more than the wait.)
+    Kokkos::parallel_for("sound_uv", box3(1, ni + 1, 1, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+      const Real pc = pd(i, j, k), tc = thv(i, j, k);
+      if (j <= nj) {
+        const Real x = u(i, j, k) + dts * (uten(i, j, k)
+                       - tem1 * (pc - pd(i - 1, j, k))
+                             * (tc + thv(i - 1, j, k)));
+        u3d(i, j, k) = x;
+        const Real sum = (first ? 0.0_r : rru(i, j, k)) + x;
+        rru(i, j, k) = last ? sum * tavg : sum;
+      }
+      if (i <= ni) {
+        const Real x = v(i, j, k) + dts * (vten(i, j, k)
+                       - tem2 * (pc - pd(i, j - 1, k))
+                             * (tc + thv(i, j - 1, k)));
+        v3d(i, j, k) = x;
+        const Real sum = (first ? 0.0_r : rrv(i, j, k)) + x;
+        rrv(i, j, k) = last ? sum * tavg : sum;
       }
     });
 
-    //  downwards: new w and its average, new pressure, and the pressure with
-    //  divergence damping for the next step (or, saved in ppx, time step)
-    const bool save_ppx = last && a.nrk == 3;
-    Kokkos::parallel_for("sound_down", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) {
-      const ColumnOf w3d_(w3d, i, j), piadv_(piadv, i, j), gam_(gam, i, j), wa_(wa, i, j), rrw_(rrw, i, j),
-                     ppterm_(ppterm, i, j), pp_(pp, i, j), fpk_(fpk, i, j), pp3d_(pp3d, i, j), ppd_(ppd, i, j),
-                     ppx_(ppx, i, j);
-      Real wp = w3d_(nk + 1), pip = 0.0_r, pic = piadv_(nk);
-      for (int k = nk; k >= 1; --k) {
-        Real wc = w3d_(k);
-        if (k >= 2) {
-          if (k < nk) { wc = gam_(k) * wp + wc; w3d_(k) = wc; }
-          const Real sum = first ? wa_(k) * beta : rrw_(k);
-          rrw_(k) = last ? (sum + wc * alph) * tavg : sum + wc;
-        }
-        const Real pim = k > 1 ? piadv_(k - 1) : 0.0_r;
-        const auto q = weights(k, pim, pic, pip, ppterm_(k));
-        const Real old = pp_(k);
-        Real x = old + fpk_(k)
-               + alph * (wc * q.lower
-                       + wp * q.upper);
-        if (Kokkos::fabs(x) < smeps) x = 0.0_r;
-        pp3d_(k) = x;
-        const Real damp = kdiv * (x - old);
-        if (!last) ppd_(k) = x + damp;
-        if (save_ppx) ppx_(k) = damp;
-        wp = wc; pip = pic; pic = pim;
-      }
-    });
+    //  the vertical solver
+    const Sweep sweep{ni, nj, nk, first, last, last && a.nrk == 3, dts, alph, beta, asq, kdiv, tavg, rdx, rdy, temx, temy, weights,
+                      w, wa, pp, u3d, v3d, w3d, pp3d, ppx, piadv, thv, ppterm, ppten, wten, mm, gam, piv, fpk, ppd, rrw};
+    Kokkos::parallel_for("sound_up", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) { sweep.up(i, j); });
+    Kokkos::parallel_for("sound_down", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) { sweep.down(i, j); });
     if (!last) m_ppd.start();
   }
 }
