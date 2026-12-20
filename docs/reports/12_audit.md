@@ -160,9 +160,9 @@ ranks and through `cm1k_validate --tol 0` against the Fortran: single steps and 
 | shortwave heating missing in the restart file | found | not used | not used |
 | budget counts the tendencies twice | found | not used | not used |
 | surface layer ignores the moving grid (`sfcmodel = 3`) | **missed** | found | not in these cases |
-| large-scale cooling 1% too small | see below | found | found |
+| large-scale cooling 1% too small | **missed** | found | found in RICO |
 
-- The unit tests compared the model mostly with itself, so an error in both runs went unseen. CI does not have the Fortran's dumps.
+- The old unit tests missed 8 of the 16. They compared the model mostly with itself, so an error in both runs went unseen. CI does not have the Fortran's dumps.
 - **New:** `diagnostics_tests` runs twelve steps with all physics, rain, full and partial cloud, twice (both surface schemes and rain schemes), and compares
   the checksum of the state with a fixed number for each precision. It is the same on 1 to 4 ranks. Who changes results on purpose must show why and then update the number.
 - The tests of background output did nothing if MPI did not offer threads. Now they fail.
