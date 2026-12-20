@@ -79,6 +79,49 @@ TEST_CASE("Halo exchange fills exactly the requested points", "[comm]") {
   }
 }
 
+TEST_CASE("Halo exchange of a part of the levels", "[comm]") {
+  const int nx = 17, ny = 14, nk = 6;
+  const Decomp d = testing::decomp(nx, ny);
+  const int ni = d.ni, nj = d.nj, io = d.myi1 - 1, jo = d.myj1 - 1;
+  std::vector<FArray3> a;
+  std::vector<HaloField> fields;
+  for (int f = 0; f < 3; ++f) {
+    const FArray3 x("x", {-2, -2, 0}, {ni + 3, nj + 3, nk + 1});
+    x.fill(-1.0_r);
+    Kokkos::parallel_for(box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) { x(i, j, k) = tag(i + io, j + jo, k, nx, ny, f); });
+    a.push_back(x);
+    fields.push_back(HaloField{x, Stagger::C, 2, kFaces, 1, nk});
+  }
+  HaloExchange h("levels", d, fields);
+  auto wrong = [&](int f, int k1, int k2) {   // halo points that are not filled at k1..k2, or changed elsewhere
+    const auto x = a[f].to_host();
+    long bad = 0;
+    for (int k = 1; k <= nk; ++k)
+      for (int j = -1; j <= nj + 2; ++j)
+        for (int i = -1; i <= ni + 2; ++i) {
+          const bool in_i = i >= 1 && i <= ni, in_j = j >= 1 && j <= nj;
+          if (in_i == in_j) continue;         // owned, or a corner
+          bad += x(i, j, k) != (k >= k1 && k <= k2 ? tag(i + io, j + jo, k, nx, ny, f) : -1.0_r);
+        }
+    return bad;
+  };
+  h.set_levels(0, 2, 4);
+  h.set_levels(1, 1, 0);       // none
+  h.exchange();
+  REQUIRE(wrong(0, 2, 4) == 0);
+  REQUIRE(wrong(1, 1, 0) == 0);
+  REQUIRE(wrong(2, 1, nk) == 0);
+  h.set_levels(0, 1, nk);
+  h.set_levels(1, nk, nk);
+  h.set_levels(2, 1, 0);
+  h.exchange();
+  REQUIRE(wrong(0, 1, nk) == 0);
+  REQUIRE(wrong(1, nk, nk) == 0);
+  h.start();
+  REQUIRE_THROWS(h.set_levels(0, 1, 1));
+  h.end();
+}
+
 TEST_CASE("ExactSum does not depend on order or ranks", "[comm]") {
   const int nx = 40, ny = 30;
   const Decomp d = testing::decomp(nx, ny);

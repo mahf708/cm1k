@@ -4,6 +4,9 @@
 #include "share/cm1k_constants.hpp"
 #include "share/cm1k_state.hpp"
 
+#include <algorithm>
+#include <vector>
+
 namespace cm1k {
 
 // 3-d work arrays (ib:ie,jb:je,kb:ke+1), shared by advection, the acoustic
@@ -48,6 +51,16 @@ struct MassFlux {
   }
 };
 
+// Levels k1..k2; none if k2 < k1.
+struct Levels {
+  int k1 = 1, k2 = 0;
+  bool empty() const { return k2 < k1; }
+  Levels wider(int n, int nk) const { return empty() ? *this : Levels{std::max(k1 - n, 1), std::min(k2 + n, nk)}; }
+  Levels with(const Levels& o) const {
+    return empty() ? o : o.empty() ? *this : Levels{std::min(k1, o.k1), std::max(k2, o.k2)};
+  }
+};
+
 // Port of adv.F (advs, advu, advv, advw) and pdef.F for doubly periodic
 // domains without terrain: 5th-order upwind fluxes, or WENO5 on every RK stage
 // (advweno = 1) or on the last one (advweno = 2); positive-definite limiter
@@ -69,7 +82,9 @@ public:
 
   // New values of an RK stage in s.th3d, s.q3d and s.tke3d (levels 2 to nk).
   void theta(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t, const FArray3& thterm);
-  void moisture(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t);
+  // `levels[n-1]`: where species n can become different from zero in this stage, the same on
+  // all ranks. The other levels are zero before and after and are left alone.
+  void moisture(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t, const std::vector<Levels>& levels);
   void tke(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t);
 
 private:

@@ -77,12 +77,15 @@ public:
   void finish() { if (m_active) end(); }
   void exchange() { start(); end(); }
   bool active() const { return m_active; }
+  // From now on send only levels k1..k2 (within those given to the constructor; none if k2 < k1)
+  // of field number n. All ranks must set the same levels. Not between start() and end().
+  void set_levels(std::size_t n, int k1, int k2);
   // bytes sent to other ranks per exchange
   std::size_t bytes() const;
 
 private:
   struct Box { int i1, i2, j1, j2, k1, k2; int size() const { return (i2-i1+1)*(j2-j1+1)*(k2-k1+1); } };
-  struct Part { FArray3 a; Box send, recv; int offset; };
+  struct Part { FArray3 a; Box send, recv; int offset; std::size_t field; };
   struct Dir {
     int rank = -1; bool self = true; int size = 0;
     std::vector<Part> parts;
@@ -138,6 +141,7 @@ void sum_blocks(std::int64_t points_per_level, int nk, std::vector<ExactSum>& s,
 void allreduce(const Decomp& d, std::vector<ExactSum>& s);
 // MPI_MAX over ranks
 double allreduce_max(const Decomp& d, double v);
+void allreduce_max(const Decomp& d, std::vector<int>& v);
 
 } // namespace cm1k
 

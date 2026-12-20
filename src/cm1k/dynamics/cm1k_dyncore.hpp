@@ -44,6 +44,9 @@ public:
   // max over the domain of CM1's Courant number (cflmax) of the current state
   double courant(Real dt) const;
 
+  // Levels where species n (1..numq) of the "a" arrays is not zero on some rank
+  const Levels& species_levels(int n) const { return m_now[n - 1]; }
+
   // Work arrays that a Process may use inside add_tendencies and diagnose
   // (not in adjust). Their contents do not survive the call.
   const DynScratch& scratch() const { return m_w; }
@@ -57,6 +60,8 @@ public:
   void conserve_mass();
   void w_boundaries(const FArray3& w);
   void specific_volume();
+  // Levels with a q3d that is not zero or (dt > 0) a tendency that can make it so, on any rank
+  std::vector<Levels> occupied_levels(Real dt) const;
 
 private:
   Config m_c;
@@ -71,6 +76,9 @@ private:
   FArray3 uten, vten, wten, sadv, t11, t22, thterm, buoy;
   Advection m_adv;
   Sound m_sound;
+  void set_scalar_levels(const std::vector<Levels>& l);
+  std::vector<Levels> m_now;        // species_levels()
+  std::vector<Levels> m_advanced;   // of q3d after advance(), which finish() must exchange
   HaloExchange h_thv, h_uvw, h_pp, h_scal, h_tke, h_rho, h_ppx;
   double m_mass1 = 0, m_mass2 = 0;
 };

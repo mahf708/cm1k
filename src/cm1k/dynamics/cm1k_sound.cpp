@@ -135,28 +135,39 @@ void Sound::run(const Args& a, const State& s, const MassFlux& avg) {
     const bool first = (n == 1), last = (n == nloop);
     const auto u = first ? s.ua : u3d, v = first ? s.va : v3d, w = first ? wa : w3d, pp = first ? s.ppi : pp3d;
     const auto pd = first ? ppx : ppd;
-    if (!first) m_ppd.end();
-
-    //  integrate u,v forward in time, and their averages
-    Kokkos::parallel_for("sound_uv", box3(1, ni + 1, 1, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-      const Real pc = pd(i, j, k), tc = thv(i, j, k);
-      if (j <= nj) {
-        const Real x = u(i, j, k) + dts * (uten(i, j, k)
-                       - tem1 * (pc - pd(i - 1, j, k))
-                             * (tc + thv(i - 1, j, k)));
-        u3d(i, j, k) = x;
-        const Real sum = (first ? 0.0_r : rru(i, j, k)) + x;
-        rru(i, j, k) = last ? sum * tavg : sum;
-      }
-      if (i <= ni) {
-        const Real x = v(i, j, k) + dts * (vten(i, j, k)
-                       - tem2 * (pc - pd(i, j - 1, k))
-                             * (tc + thv(i, j - 1, k)));
-        v3d(i, j, k) = x;
-        const Real sum = (first ? 0.0_r : rrv(i, j, k)) + x;
-        rrv(i, j, k) = last ? sum * tavg : sum;
-      }
-    });
+    //  integrate u,v forward in time, and their averages. The points that need no
+    //  halo of pd go first, while its messages travel; then the four edges.
+    auto uv = [&](const char* name, const Policy3& points) {
+      Kokkos::parallel_for(name, points, KOKKOS_LAMBDA(int i, int j, int k) {
+        const Real pc = pd(i, j, k), tc = thv(i, j, k);
+        if (j <= nj) {
+          const Real x = u(i, j, k) + dts * (uten(i, j, k)
+                         - tem1 * (pc - pd(i - 1, j, k))
+                               * (tc + thv(i - 1, j, k)));
+          u3d(i, j, k) = x;
+          const Real sum = (first ? 0.0_r : rru(i, j, k)) + x;
+          rru(i, j, k) = last ? sum * tavg : sum;
+        }
+        if (i <= ni) {
+          const Real x = v(i, j, k) + dts * (vten(i, j, k)
+                         - tem2 * (pc - pd(i, j - 1, k))
+                               * (tc + thv(i, j - 1, k)));
+          v3d(i, j, k) = x;
+          const Real sum = (first ? 0.0_r : rrv(i, j, k)) + x;
+          rrv(i, j, k) = last ? sum * tavg : sum;
+        }
+      });
+    };
+    if (first) {
+      uv("sound_uv", box3(1, ni + 1, 1, nj + 1, 1, nk));
+    } else {
+      uv("sound_uv", box3(2, ni, 2, nj, 1, nk));
+      m_ppd.end();
+      uv("sound_uv_w", slab3(1, 1, 1, nj + 1, 1, nk));
+      uv("sound_uv_e", slab3(ni + 1, ni + 1, 1, nj, 1, nk));
+      uv("sound_uv_s", box3(2, ni, 1, 1, 1, nk));
+      uv("sound_uv_n", box3(2, ni, nj + 1, nj + 1, 1, nk));
+    }
 
     //  upwards: the explicit part of the pressure equation and the forward
     //  elimination, which leaves its result in w3d
