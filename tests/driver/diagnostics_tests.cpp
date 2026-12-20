@@ -218,6 +218,34 @@ TEST_CASE("A NaN is found on every rank", "[nan]") {
   REQUIRE_THROWS(m->dyn().dry_mass());
 }
 
+// The numbers themselves. The comparisons with the Fortran need its dumps, so CI does not run them; the other tests compare
+// the model with itself and miss an error that is in both runs. These sums hold for any number of ranks, on CPU and GPU. A change that is
+// meant to change results has to pass `cm1k_validate --tol 0` first (or say why not); then put the new sums here.
+TEST_CASE("Twelve steps with all physics give the known bits", "[bits]") {
+  const Decomp d = testing::decomp(18, 16);
+  auto sum = [&](Namelist nl, const char* seeds) {
+    nl.set("rad_index_seeds", seeds);
+    auto m = start(nl, d, true);
+    const auto qa = m->state().qa, q3d = m->state().q3d;
+    const int nqc = m->config().nqc, i0 = d.myi1 - 1;
+    // thin cloud in air that is not saturated: the radiation takes it for a partial cloud and draws random numbers
+    Kokkos::parallel_for(box3(m->grid().b.ib, m->grid().b.ie, m->grid().b.jb, m->grid().b.je, 14, 20), KOKKOS_LAMBDA(int i, int j, int k) {
+      if ((i + i0 + 17) % 18 < 12) q3d(i, j, k, nqc) = qa(i, j, k, nqc) = 3.0e-5_r;
+    });
+    for (int n = 0; n < 12; ++n) m->step();
+    REQUIRE(m->nonfinite().empty());
+    return m->checksum();
+  };
+  Namelist other = wet();
+  other.set("irain", "1");
+  const auto a = sum(testing::rico_case(18, 16), "0"), b = sum(other, "1");
+  REQUIRE(sum(other, "0") != b);                // the random numbers matter
+  if (d.myid == 0) std::printf("bits: 0x%016llxull, 0x%016llxull\n", (unsigned long long)a, (unsigned long long)b);
+  const bool sp = sizeof(Real) == 4;
+  CHECK(a == (sp ? 0x7c4512e5cc3126baull : 0x7702ec2b960a35b2ull));
+  CHECK(b == (sp ? 0x5af7a80db5df128bull : 0x5fe4a222b38f1c35ull));
+}
+
 #ifdef CM1K_HAVE_PNETCDF
 TEST_CASE("Restart files with and without the optional fields", "[restart]") {
   const Decomp d = testing::decomp(18, 16);
