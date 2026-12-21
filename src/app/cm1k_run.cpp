@@ -33,6 +33,7 @@
 //   DIR/restart_NNNNNNNN.nc     every rstfrq s and at the end if rstfrq > 0
 //                               (needs a build with CM1K_ENABLE_PNETCDF)
 //   DIR/dump/...                with --dump
+//   DIR/cm1k.lock               held while the run writes: a second run into DIR stops
 // The text files start with a header line that names the columns.
 
 #include "driver/cm1k_diag.hpp"
@@ -50,6 +51,10 @@
 #include <memory>
 #include <sstream>
 #include <stdexcept>
+
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
 
 using namespace cm1k;
 
@@ -159,6 +164,18 @@ int run(int argc, char** argv) {
                 double(cfg.dx), double(cfg.dy), double(cfg.dz), double(cfg.dtl), d.nodex, d.nodey, int(sizeof(Real)), ExeSpace::name());
     std::filesystem::create_directories(out);
   }
+  // One run per directory: two would write the same files at once and leave
+  // records of the other in them (issue 40). The lock goes with the process.
+  int locked = 1;
+  if (root) {
+    static int fd = -1;
+    fd = ::open((out + "/cm1k.lock").c_str(), O_RDWR | O_CREAT, 0644);
+    locked = fd >= 0 && ::flock(fd, LOCK_EX | LOCK_NB) == 0;
+  }
+#ifdef CM1K_HAVE_MPI
+  MPI_Bcast(&locked, 1, MPI_INT, 0, MPI_COMM_WORLD);
+#endif
+  if (!locked) throw std::runtime_error("cm1k_run: another run is writing to " + out + " (it holds " + out + "/cm1k.lock)");
 #ifdef CM1K_HAVE_MPI
   MPI_Barrier(MPI_COMM_WORLD);   // all may write to `out` from here on
 #endif
