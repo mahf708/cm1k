@@ -148,7 +148,6 @@ build with `oracle/exact_mass.patch`.
 
 ## Licence
 
-CM1 r21.0 is MIT (UCAR, 2022). Ported files keep the licence notices of their
-Fortran sources (`lfoice.F` is LGPL 2.1; the random-number generator in
-RRTMG's longwave code is BSD). The licence for this repository's own code is
-still to be chosen.
+MIT ([LICENSE](LICENSE)), like CM1. The port follows CM1 r21.0 (MIT, UCAR 2022) and the RRTMG radiation in it (AER), whose terms still
+apply to the parts translated from them. The math functions in `src/cm1k/share/cm1k_libm*` come from Arm Optimized Routines
+(MIT, Arm Limited). Submodules under `externals/` have their own licences.
