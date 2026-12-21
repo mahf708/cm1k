@@ -244,8 +244,10 @@ TEST_CASE("Twelve steps with all physics give the known bits", "[bits]") {
   REQUIRE(sum(other, "0") != b);                // the random numbers matter
   if (d.myid == 0) std::printf("bits: 0x%016llxull, 0x%016llxull\n", (unsigned long long)a, (unsigned long long)b);
   const bool sp = sizeof(Real) == 4;
-  CHECK(a == (sp ? 0x7c4512e5cc3126baull : 0x7702ec2b960a35b2ull));
-  CHECK(b == (sp ? 0x5af7a80db5df128bull : 0x5fe4a222b38f1c35ull));
+  // rad_full_sun = 1 since 21 Dec 2026 (cm1-ucla e640474); with 0 the sums were 0x7c4512e5cc3126ba, 0x5af7a80db5df128b (SP)
+  // and 0x7702ec2b960a35b2, 0x5fe4a222b38f1c35 (DP)
+  CHECK(a == (sp ? 0x3764274f51378f47ull : 0x199a53b593159fa5ull));
+  CHECK(b == (sp ? 0x626aa28b3677bf5cull : 0xd52f2df96ae3130full));
 }
 
 #ifdef CM1K_HAVE_PNETCDF

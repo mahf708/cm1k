@@ -23,8 +23,9 @@ from a CM1 namelist, on CPUs, NVIDIA GPUs and AMD GPUs.
 interrupted run at full size. What is open is in the
 [issues](https://github.com/mahf708/cm1k/issues).
 
-**To decide before a production run:** CM1 loses 7.2% of the sunlight if the model top is below
-about 12 km (report [07](docs/reports/07_rrtmg.md)). `rad_full_sun = 1` corrects it. It is off by default.
+**Sunlight under a low model top:** stock CM1 loses 7.2% of the sunlight if the model top is below
+about 12 km (report [07](docs/reports/07_rrtmg.md)). cm1-ucla corrects it since `e640474`
+(`rad_full_sun = 1`, the default), and so does cm1k; `rad_full_sun = 0` gives stock CM1.
 
 ## Where things are
 
@@ -46,7 +47,9 @@ on Perlmutter and Frontier (Fortran builds, reference dumps, logs, the CPU pool)
 
 `externals/cm1-ucla` is the Fortran model, pinned as a git submodule. Every
 test compares against the commit pinned there; moving the pin is a deliberate,
-logged change. The current pin is `78c10fc` (19 Dec 2026).
+logged change. The current pin is `e640474` (21 Dec 2026: the corrected sunlight, the start minute,
+and two bounds that cm1k already had). The references made before then are from `78c10fc`;
+`cm1k_validate` reads them with `rad_full_sun = 0`, as they were made.
 
 ## Build
 

@@ -73,7 +73,7 @@ Config::Radiation read_radiation(const Config& c, const Namelist& nl) {
   r.ctrlat = nl.getr("ctrlat"); r.ctrlon = nl.getr("ctrlon");
   r.year = nl.geti("year"); r.month = nl.geti("month"); r.day = nl.geti("day");
   r.hour = nl.geti("hour"); r.minute = nl.geti("minute"); r.second = nl.geti("second");
-  r.full_sun = nl.geti("rad_full_sun", 0) != 0;
+  r.full_sun = nl.geti("rad_full_sun", 1) == 1;     // cm1-ucla e640474 (item A11): on unless 0
   r.fix_swddni = nl.geti("fix_swddni", 0) != 0;
   r.index_seeds = nl.geti("rad_index_seeds", 0) != 0;
   r.keep_cldfra = nl.geti("output_radten", 0) >= 1 && nl.geti("output_radten_cldfra", 0) >= 1;
@@ -187,6 +187,9 @@ Config Config::from_namelist(const Namelist& nl) {
   c.fix_wdiff = nl.geti("fix_wdiff", 0) != 0;
   c.fix_free_slip = nl.geti("fix_free_slip", 0) != 0;
   c.fix_calm_znt = nl.geti("fix_calm_znt", 0) != 0;
+  // param.F checks rad_full_sun whatever radopt is
+  if (const int fs = nl.geti("rad_full_sun", 1); fs != 0 && fs != 1)
+    throw std::runtime_error("cm1k: rad_full_sun must be 0 (stock RRTMG) or 1 (corrected), not " + std::to_string(fs));
   if (c.radopt != 0) c.radiation = read_radiation(c, nl);
   return c;
 }

@@ -130,6 +130,10 @@ Fortran names, no valid halo, kept in the restart file:
 | `glw gsw olr lwcf swcf` (2-d) | longwave down and net shortwave at the surface, outgoing longwave, effect of clouds |
 | `swddir swddni swddif`, `swdownc swddnic swddirc` (2-d) | direct, direct normal, diffuse; without clouds |
 
+`rad_full_sun` (`&param11`, as in cm1-ucla since `e640474`) is 1 by default: the five shortwave bands that
+stock RRTMG leaves dark under a model top below about 12 km get their sunlight (report 07). 0 gives stock CM1.
+The hour angle counts `minute` and `second` of the start, as cm1-ucla does since `e640474`.
+
 `CM1K_RRTMG_DATA_DIR` is where `RRTMG_LW_DATA` and `RRTMG_SW_DATA` are, if not in the working directory;
 `CM1K_RRTMG_SCRATCH_GIB` limits the memory of a call.
 
@@ -139,7 +143,6 @@ Give them with `cm1k_run --set name=1` or in the namelist group `&cm1k`, on whic
 
 | Name | What it does |
 |---|---|
-| `rad_full_sun` | corrects the sunlight that CM1 loses under a low model top ([report 07](reports/07_rrtmg.md)) |
 | `rad_index_seeds` | random cloud samples from the column's number, not from its pressure (report 07) |
 | `fix_swddni` | direct normal sunlight stays finite at sunrise (output only) |
 | `fix_wdiff` | vertical diffusion of w with the vertical viscosity, if `tconfig = 2` ([report 04](reports/04_turbulence_surface.md)) |

@@ -10,10 +10,10 @@
 # background from input_sounding) on a small coarse grid: 64 x 64 x 160, 100 m x 20 m, top 3.2 km, dt 3 s, no hf output.
 # dyn: BOMEX sounding and forcing with subgrid turbulence, surface and microphysics off, plus a warm bubble and random
 # perturbations, so only the dynamics run. dynz: dyn on a stretched vertical grid (top 2980 m: the sounding stops at 3000 m).
-W=${CM1PORT:-/pscratch/sd/m/mahf708/cm1port}; R=${RUNDIR:-$W/runs/routine}
+W=${CM1PORT:-/pscratch/sd/m/mahf708/cm1port}; R=${RUNDIR:-$W/runs/routine}; U=${CM1_UCLA:-$W/cm1-ucla}   # CM1_UCLA: a checkout of another version
 case $2 in bomex|dyn|dynz) C=les_ShallowCu; DT=3;; rico) C=les_ShallowCuPrecip; DT=5;; supercell) C=supercell; DT=6;; ss11) C=les_SCT_SS11; DT=3;; *) exit 1;; esac
-C=$W/cm1-ucla/cm1r21.0/run/config_files/$C; T=$(( $5 * DT )).0
-d=$R/$1; [ -e $d ] && { echo "$1 exists, skipped"; exit 1; }; mkdir -p $d/dump; cd $d; cp $W/cm1-ucla/cm1r21.0/run/config_files/les_ShallowCu/LANDUSE.TBL .; [ $2 = ss11 ] && cp $C/input_sounding .
+C=$U/cm1r21.0/run/config_files/$C; T=$(( $5 * DT )).0
+d=$R/$1; [ -e $d ] && { echo "$1 exists, skipped"; exit 1; }; mkdir -p $d/dump; cd $d; cp $U/cm1r21.0/run/config_files/les_ShallowCu/LANDUSE.TBL .; [ $2 = ss11 ] && cp $C/input_sounding .
 sed -E -e 's/^( adapt_dt *= *)1,/\10,/' -e "s/^( timax *= *)[0-9.]+,/\1$T,/" -e "s/^( tapfrq *= *)[0-9.]+,/\1$T,/" -e "s/^( rstfrq *= *)[-0-9.]+,/\1$T,/" -e "s/^( ppnode *= *)[0-9]+,/\1$4,/" $C/namelist.input > namelist.input
 diff $C/namelist.input namelist.input > namelist.diff
 [ $(grep -c '^>' namelist.diff) -ge 3 ] && grep -q "^ *timax *= *$T," namelist.input && grep -qE '^ *adapt_dt *= *0,' namelist.input && grep -qE "^ *ppnode *= *$4," namelist.input || { echo "$1 namelist edit failed"; exit 1; }
@@ -24,7 +24,8 @@ case $2 in dyn*) for kv in cm1setup=0 sgsmodel=0 sfcmodel=0 oceanmodel=0 isfcflx
 grep -qE '^ *irain *=' namelist.input || sed -i -E '/^ *ihail *=/a\ irain     =  0,' namelist.input   # (0 is the default)
 [ $2 = ss11 ] && for kv in dtl=3.0 nx=64 ny=64 nz=160 dx=100.0 dy=100.0 dz=20.0 stretch_z=0 ztop=3200.0 zd=2500.0 hifrqfrq=-600.0; do set_nl ${kv%=*} ${kv#*=}; done
 for kv in $EXTRA; do set_nl ${kv%=*} ${kv#*=}; done
-grep -qE '^ *radopt *= *2' namelist.input && cp ${RRTMG_DATA:-$W/cm1-ucla/cm1r21.0/run}/RRTMG_[LS]W_DATA .
+for kv in $ADD11; do sed -i -E "/^ *second *=/a\\ ${kv%=*} = ${kv#*=}," namelist.input; done   # new &param11 entries, e.g. ADD11="rad_full_sun=1" (cm1-ucla e640474)
+grep -qE '^ *radopt *= *2' namelist.input && cp ${RRTMG_DATA:-$U/cm1r21.0/run}/RRTMG_[LS]W_DATA .
 diff $C/namelist.input namelist.input > namelist.diff
 unset CM1_DUMP_ROUTINES CM1_DUMP_ROUTINE_STEPS CM1_DUMP_STAGES CM1_DUMP_EVERY
 export CM1_DUMP_DIR=$d/dump CM1_DUMP_STEPS=999999

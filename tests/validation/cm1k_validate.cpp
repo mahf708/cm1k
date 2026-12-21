@@ -589,7 +589,9 @@ int run(int argc, char** argv) {
     else steps.push_back(integer(argv[n]));
   }
   if (steps.empty() && mode != "init") throw std::runtime_error("cm1k_validate: no step numbers");
-  const Namelist nl = Namelist::from_file(dir + "/namelist.input");
+  Namelist nl = Namelist::from_file(dir + "/namelist.input");
+  // References from cm1-ucla before e640474 have no rad_full_sun and lose the light of five bands
+  if (!nl.has("rad_full_sun")) nl.set("rad_full_sun", "0");
   Config cfg = Config::from_namelist(nl);
   cfg.nx *= tx;
   cfg.ny *= ty;

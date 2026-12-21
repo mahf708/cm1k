@@ -69,7 +69,7 @@ index 79e2735..b223cef 100644
  sound.o: constants.o input.o misclibs.o bc.o comm.o ib_module.o
  sounde.o: constants.o input.o misclibs.o bc.o comm.o ib_module.o
 diff --git a/cm1r21.0/src/cm1.F b/cm1r21.0/src/cm1.F
-index e2ed0f1..74f9d96 100644
+index 84af7a2..005b272 100644
 --- a/cm1r21.0/src/cm1.F
 +++ b/cm1r21.0/src/cm1.F
 @@ -48,6 +48,7 @@
@@ -88,7 +88,7 @@ index e2ed0f1..74f9d96 100644
        logical :: dosolve,dorad,getdbz,getvt,doit,dotbud,doqbud,doubud,dovbud,dowbud,donudge
  
        integer :: icrs,icenter,jcenter
-@@ -3278,6 +3280,11 @@
+@@ -3279,6 +3281,11 @@
        endif
  
  
@@ -100,7 +100,7 @@ index e2ed0f1..74f9d96 100644
      !c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c!
      timeloop:  &
      DO WHILE( mtime.lt.timax )
-@@ -3472,6 +3479,11 @@
+@@ -3473,6 +3480,11 @@
                     dotbud,doqbud,doubud,dovbud,dowbud,donudge,       &
                     doazimwrite,dorestart)
          ! end_solve1
@@ -112,7 +112,7 @@ index e2ed0f1..74f9d96 100644
  
  
          ! solve2: RK loop and pressure solver
-@@ -3522,6 +3534,11 @@
+@@ -3523,6 +3535,11 @@
                     dotbud,doqbud,doubud,dovbud,dowbud,               &
                     doazimwrite,dorestart)
          ! end_solve2
@@ -124,7 +124,7 @@ index e2ed0f1..74f9d96 100644
  
  
        IF(imoist.eq.1)THEN
-@@ -3551,6 +3568,12 @@
+@@ -3552,6 +3569,12 @@
        ENDIF
  
  
@@ -137,7 +137,7 @@ index e2ed0f1..74f9d96 100644
          ! solve3: finish primary dynamical solver
          ! (finish comms, update arrays, move surface)
          call     solve3(nstep,num_soil_layers,                       &
-@@ -3633,6 +3656,11 @@
+@@ -3634,6 +3657,11 @@
  
          mtime = mtime + dbldt
  
@@ -149,7 +149,7 @@ index e2ed0f1..74f9d96 100644
          domainlocx = domainlocx + dbldt*dble(umove)
          domainlocy = domainlocy + dbldt*dble(vmove)
  
-@@ -3855,6 +3883,11 @@
+@@ -3856,6 +3884,11 @@
        update_sfc = .true.
        if( startup .or. restarted ) update_sfc = .false.
  
@@ -161,7 +161,7 @@ index e2ed0f1..74f9d96 100644
        call sfc_and_turb(getsfc,getpbl,nstep,dt,dosfcflx,cloudvar,qbudget,   &
                     avgsfcu,avgsfcv,avgsfcs,avgsfcsu,avgsfcsv,avgsfct,avgsfcq,avgsfcp, &
                     xh,rxh,arh1,arh2,uh,ruh,xf,rxf,arf1,arf2,uf,ruf,  &
-@@ -3906,6 +3939,11 @@
+@@ -3907,6 +3940,11 @@
                     flag  ,out2d,out3d,rtime,update_sfc,dotbud,dotdwrite,restarted,  &
                     dowriteout,doazimwrite)
          ! end_sfc_and_turb
@@ -1936,7 +1936,7 @@ index 4e1a8e2..448c374 100644
            IF(numq.eq.11)THEN
              ! ppten stores ncc:
 diff --git a/cm1r21.0/src/radiation_driver.F b/cm1r21.0/src/radiation_driver.F
-index cf77b6a..2acb13a 100644
+index c635c8a..b4e7780 100644
 --- a/cm1r21.0/src/radiation_driver.F
 +++ b/cm1r21.0/src/radiation_driver.F
 @@ -28,6 +28,8 @@
@@ -1945,10 +1945,10 @@ index cf77b6a..2acb13a 100644
        use module_ra_rrtmg_sw , only : rrtmg_swrad
 +      use cm1dump , only : rdump_due
 +      use cm1dump_rrtmg , only : dump_rrtmg
+       use parrrsw , only : rad_full_sun_sw
        implicit none
  
-       double precision, intent(in) :: mtime
-@@ -101,6 +103,7 @@
+@@ -102,6 +104,7 @@
  
        integer, parameter :: cldovrlp = 2
        integer, parameter :: calc_clean_atm_diag = 0
@@ -1956,7 +1956,7 @@ index cf77b6a..2acb13a 100644
  
  !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
  !cc   begin radiation  ccccccccccccccccccccccccccccccccccccccccccccccccc
-@@ -737,6 +740,8 @@
+@@ -741,6 +744,8 @@
               ! perturbation prs-prs0 at level 2 exceeds that at level 1 by
               ! more than the base-state difference (about 120 Pa for a 10-m
               ! spacing).
@@ -1965,7 +1965,7 @@ index cf77b6a..2acb13a 100644
               CALL RRTMG_LWRAD(                                      &
                    RTHRATENLW=lwten,lwtenc=lwtenc,                   &
                    LWUPT=LWUPT,LWUPTC=LWUPTC,                        &
-@@ -765,6 +770,8 @@
+@@ -769,6 +774,8 @@
                    ims=ib ,ime=ie   , jms=jb ,jme=je   , kms=kb ,kme=ke ,            &
                    its=1  ,ite=ni   , jts=1  ,jte=nj   , kts=1  ,kte=nk ,            &
                    mp_physics=mp_physics,co2out=co2out               )
@@ -1974,7 +1974,7 @@ index cf77b6a..2acb13a 100644
  
  
              !$omp parallel do default(shared)  &
-@@ -835,6 +842,8 @@
+@@ -841,6 +848,8 @@
                       swddir=swddir,swddni=swddni,swddif=swddif,         & ! jararias 2013/08/10
                       swdownc=swdownc, swddnic=swddnic, swddirc=swddirc, &
                       xcoszen=coszen,yr=yr,julian=julian,mp_physics=mp_physics,co2out=co2out ) ! jararias 2013/08/14
@@ -1983,7 +1983,7 @@ index cf77b6a..2acb13a 100644
  
              if( nstep.le.1 .and. myid.eq.0 ) print *,'  co2 = ',co2out
  
-@@ -857,6 +866,8 @@
+@@ -863,6 +872,8 @@
            enddo
            enddo
          ENDIF
