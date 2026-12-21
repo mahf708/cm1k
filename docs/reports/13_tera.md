@@ -1,9 +1,16 @@
 # A trillion points on Frontier
 
-20 December 2026. Code: branch `claude/tera`. Single precision. **Draft: the run at 1e12 points is queued.**
+20 December 2026. Code: branch `claude/tera`. Single precision. **The run at 1e12 points worked; the same steps on 4,096 nodes are queued.**
 
 **Result so far: 1e12 points should fit on 1,024 nodes: their share per GCD ran on one node and used 52 of 64 GiB. What limits a tera-LES is the cost, not the memory.** With the changes below,
 the GPU share of a 1e12-point run on 4,096 nodes takes 0.59 s per step in clear sky instead of 0.82 s, with the same bits.
+
+## 1e12 points on 1,024 nodes
+
+Job 6207213, 20 December 19:11 Eastern, 1 minute 29 s: 29240 x 29240 x 1170 = 1.0003e12 points on 8,192 GCDs (64 x 128 ranks, 457 x 228 x 1170 each), all physics,
+clear sky, 20 steps of 0.342 s. **2.708 s/step, 3.69e11 point-steps/s.** One node with the same share per GCD takes 2.60 to 2.68 s/step, so weak scaling from 1 to
+1,024 nodes is 96 to 99% efficient. The initial state took 11 s, one radiation call 10 s. Checksum after 20 steps `36d0f9c37267ac82`; node list in
+`T/runs/tera1.6207213/nodelist.txt`. Binary: this branch before the merge with PR 38 (`T/bin/cm1k_run.s1`), which gives the same bits at that size.
 
 ## The grid
 
