@@ -20,7 +20,7 @@ Extreme scaling comes last.
 
 ## Before a production run
 
-- Decide `rad_full_sun` (report 07): with a model top below about 12 km, CM1 loses 7.2% of the sunlight.
+- ~~Decide `rad_full_sun`~~: on by default since 21 Dec, as in cm1-ucla `e640474` (report 07).
 - Run the MAGPIE case at small size against the Fortran, then for a few hours at full size, with a restart in between.
 - Set the place, date and start hour of the sun. The scaling runs used the stock RICO namelist's (36.68 N, 98.35 W, 15 May).
 - Decide how often and what to write: hourly snapshots of all fields are 40 to 97 TB per simulated day at 20 m (report 10).

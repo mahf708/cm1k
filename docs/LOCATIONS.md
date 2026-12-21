@@ -36,7 +36,10 @@ W = `/pscratch/sd/m/mahf708/cm1port` (scratch), C = `/global/cfs/cdirs/m5451/mah
 | `W/cases/` | Full BOMEX and RICO ([report 08](reports/08_bomex_rico.md)): `cm1k/` (clone), `ref/` (Fortran with `adapt_dt = 1`; `*_g` one-rank dumps; `*_dpx` with the exact dry-mass sum), `runs/` (step-by-step checks, A100 runs), `ens/` (cm1k members), `fig/` (scripts), `mkcpu.sh`, `mkgpu.sh` | 45 GB | yes |
 | `W/runs/stage_dump/` | Fortran dumps after each part of a step, used by `cm1k_validate`; `case.sh` makes them | 35 GB | yes |
 | `W/env_gpu.sh` | Modules for the CUDA builds | small | yes |
-| `W/cm1-ucla/` | Unmodified clone of cm1-ucla (78c10fc) | 162 MB | yes |
+| `W/cm1-ucla/` | Unmodified clone of cm1-ucla (checked out at 78c10fc) | 162 MB | yes |
+| `W/cm1-ucla-e640474/` | Worktree of that clone at e640474 (21 Dec) | 113 MB | yes |
+| `W/build/oracle6_sp/` | Fortran oracle at e640474, single precision, with the dump hooks | not measured | yes |
+| `W/issues/sun/` | Issue 19 follow-up (21 Dec): `ref/` e640474 references with `rad_full_sun = 1` and a start at 13:30, `frun/` SS11 by day in the Fortran (`fss.sh`, 4 members with `rad_full_sun` 0 and 1), `ana/ss11.py` | not measured | yes |
 | `W/cm1-ucla-dump/` | cm1-ucla copy with the full-precision state dump (`cm1dump.F`), not committed | 113 MB | yes |
 | `W/cm1-old/` | Clone of mahf708/CM1 (earlier exploratory port), all branches | 55 MB | yes |
 | `C/reference/` | Reference dump archives (tar + checksums): `bomex_dump`, `rico_dump` | 19 GB | yes, by full path |
@@ -91,7 +94,7 @@ the log, all output and the restart files.
 
 ## Fortran oracle build (summary)
 
-- Source: cm1-ucla at `78c10fc`. Toolchain: PrgEnv-gnu 8.7.0, gfortran 14.3.0,
+- Source: cm1-ucla at `e640474` (before 21 Dec: `78c10fc`). Toolchain: PrgEnv-gnu 8.7.0, gfortran 14.3.0,
   cray-mpich 9.1.0, cray-netcdf-hdf5parallel 4.9.2.3.
 - Flags: `-ffp-contract=off`, no fast-math. Double precision needs a
   Makefile-only change (RRTMG longwave hard-codes `REAL(4)`; MPI reals set to 8

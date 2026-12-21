@@ -69,7 +69,9 @@ Sun sun_at(const Config::Radiation& o, int testcase, double mtime, Real dtrad) {
   const Real eot = (0.000075_r + 0.001868_r*std::cos(da) - 0.032077_r*std::sin(da) - 0.014615_r*std::cos(2*da)
                     - 0.04089_r*std::sin(2*da))*229.18_r;
   const Real xt24 = std::fmod(xtime, 1440.0_r) + eot;
-  const Real tloctm = Real(o.hour) + xt24/60.0_r + o.ctrlon/15.0_r;
+  // gmt with the start minute and second, as cm1-ucla since e640474 (item A12; radiation_driver.F)
+  const Real gmt = Real(o.hour) + Real(o.minute)/60.0_r + Real(o.second)/3600.0_r;
+  const Real tloctm = gmt + xt24/60.0_r + o.ctrlon/15.0_r;
   const Real hrang = 15.0_r*(tloctm - 12.0_r)*kDegrad;
   const Real xxlat = o.ctrlat*kDegrad;
   const Real cosz = std::sin(xxlat)*std::sin(s.declin) + std::cos(xxlat)*std::cos(s.declin)*std::cos(hrang);
@@ -157,10 +159,8 @@ std::vector<std::string> Radiation::warnings(const Model& m) const {
   const int nk = g.b.nk;
   const Real p_top = g.cgt1*prs0(nk) + g.cgt2*prs0(nk - 1) + g.cgt3*prs0(nk - 2);
   if (!r.full_sun && !(std::log(0.005_r*p_top) <= 4.56_r))      // as ShortwaveScheme's tropopause, with the base state
-    w.push_back("the model top (" + std::to_string(int(p_top/100)) + " hPa) is so low that RRTMG, like CM1's, loses 7.2% of the sunlight; "
-                "rad_full_sun = 1 corrects it");
-  if (r.minute != 0 || r.second != 0)
-    w.push_back("the start minute and second do not count for the height of the sun, only for the date, as in CM1");
+    w.push_back("the model top (" + std::to_string(int(p_top/100)) + " hPa) is so low that RRTMG, like CM1's, loses 7.2% of the sunlight (rad_full_sun = 0, stock CM1); "
+                "rad_full_sun = 1, the default, corrects it");
   return w;
 }
 

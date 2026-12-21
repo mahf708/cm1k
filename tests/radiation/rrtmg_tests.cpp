@@ -177,6 +177,16 @@ TEST_CASE("The sun", "[radiation]") {
   const Sun fixed = sun_at(o, 8, 12345.0, 60.0_r);
   REQUIRE(fixed.solcon == 650.83_r);
   REQUIRE(fixed.coszen == Approx(std::cos(50.5*M_PI/180.0)));
+  // the start minute and second count (cm1-ucla since e640474): a start 30 min 36 s later has the sun of 1836 s later
+  Config::Radiation late = o;
+  late.minute += 30; late.second += 36;
+  REQUIRE(sun_at(late, 7, 0.0, 0.0_r).coszen == Approx(sun_at(o, 7, 1836.0, 0.0_r).coszen).epsilon(1.0e-5));
+  REQUIRE(sun_at(late, 7, 0.0, 0.0_r).coszen != sun_at(o, 7, 0.0, 0.0_r).coszen);
+  // all the sunlight unless rad_full_sun = 0
+  REQUIRE(o.full_sun);
+  Namelist stock = testing::rico_case(18, 16);
+  stock.set("rad_full_sun", "0");
+  REQUIRE_FALSE(Config::from_namelist(stock).radiation.full_sun);
 }
 
 TEST_CASE("When radiation is called", "[radiation]") {

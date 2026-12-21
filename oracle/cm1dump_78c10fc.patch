@@ -1,0 +1,2039 @@
+diff --git a/cm1r21.0/src/Makefile b/cm1r21.0/src/Makefile
+index 79e2735..b223cef 100644
+--- a/cm1r21.0/src/Makefile
++++ b/cm1r21.0/src/Makefile
+@@ -130,6 +130,10 @@ DM = -DMPI
+ #-----------------------------------------------------------------------------
+ 
+ SRC   = constants.F \
++	cm1dump.F \
++	cm1dump_morrison.F \
++	cm1dump_movesfc.F \
++	cm1dump_rrtmg.F \
+ 	codever.F \
+ 	input.F \
+ 	adv.F \
+@@ -269,7 +273,7 @@ FORCE:
+ 
+ cm1:			$(OBJS)
+ 			$(FC) $(OBJS) $(FFLAGS) $(OUTPUTINC) $(OUTPUTLIB) $(LINKOPTS) -o ../run/cm1.exe
+-			$(AR) onefile.F $(SRC) code_version.inc
++			$(AR) onefile.F $(SRC) cm1dump_state.inc cm1dump_stage.inc cm1dump_sgs.inc cm1dump_rrtmg.inc code_version.inc
+ 			mv onefile.F ../run
+ 
+ .F.o:
+@@ -286,13 +290,14 @@ clean:
+ # DEPENDENCIES : only dependencies after this line (don't remove the word DEPENDENCIES)
+ 
+ adv.o: constants.o input.o pdef.o adv_routines.o ib_module.o numdiss.o
++cm1dump.o: input.o
+ adv_routines.o: input.o constants.o pdef.o comm.o
+ numdiss.o: input.o constants.o adv_routines.o bc.o comm.o cm1libs.o
+ anelp.o: constants.o input.o misclibs.o bc.o poiss.o
+ azimavg.o: input.o constants.o cm1libs.o writeout_nc.o comm.o bc.o
+ base.o: constants.o input.o bc.o comm.o goddard.o cm1libs.o getcape.o radiation_driver.o testcase_simple_phys.o
+ bc.o: constants.o input.o
+-cm1.o: constants.o input.o param.o base.o init3d.o misclibs.o solve1.o solve2.o solve3.o pdcomp.o diff2.o turb.o statpack.o writeout.o restart_write.o restart_read.o radiation_driver.o radtrns3d.o domaindiag.o azimavg.o hifrq.o parcel.o init_physics.o init_surface.o mp_driver.o ib_module.o eddy_recycle.o lsnudge.o numdiss.o
++cm1.o: cm1dump_state.inc cm1dump_stage.inc cm1dump_sgs.inc cm1dump.o constants.o input.o param.o base.o init3d.o misclibs.o solve1.o solve2.o solve3.o pdcomp.o diff2.o turb.o statpack.o writeout.o restart_write.o restart_read.o radiation_driver.o radtrns3d.o domaindiag.o azimavg.o hifrq.o parcel.o init_physics.o init_surface.o mp_driver.o ib_module.o eddy_recycle.o lsnudge.o numdiss.o
+ cm1libs.o: input.o constants.o
+ comm.o: input.o bc.o
+ diff2.o: constants.o input.o
+@@ -323,22 +328,25 @@ module_bl_mynn.o: module_ra_etc.o
+ module_sf_mynn.o: module_ra_etc.o module_bl_mynn.o
+ module_bl_myjpbl.o: module_ra_etc.o
+ module_sf_myjsfc.o: module_ra_etc.o
+-morrison.o: input.o constants.o
++morrison.o: input.o constants.o cm1dump.o
++cm1dump_morrison.o: cm1dump.o input.o constants.o morrison.o
++cm1dump_movesfc.o: cm1dump.o input.o constants.o
++cm1dump_rrtmg.o: cm1dump.o input.o constants.o module_ra_rrtmg_lw.o
+ module_mp_jensen_ishmael.o: input.o module_ra_etc.o
+-mp_driver.o: constants.o input.o misclibs.o kessler.o goddard.o thompson.o lfoice.o morrison.o module_mp_nssl_2mom.o module_mp_p3.o module_mp_jensen_ishmael.o interp_routines.o
++mp_driver.o: cm1dump.o cm1dump_morrison.o constants.o input.o misclibs.o kessler.o goddard.o thompson.o lfoice.o morrison.o module_mp_nssl_2mom.o module_mp_p3.o module_mp_jensen_ishmael.o interp_routines.o
+ param.o: constants.o input.o init_terrain.o bc.o comm.o thompson.o morrison.o module_mp_nssl_2mom.o goddard.o lfoice.o module_mp_p3.o module_mp_jensen_ishmael.o ib_module.o eddy_recycle.o lsnudge.o
+ parcel.o: constants.o input.o cm1libs.o bc.o comm.o writeout_nc.o
+ pdef.o: input.o bc.o comm.o
+ pdcomp.o: constants.o input.o adv.o poiss.o ib_module.o
+ poiss.o: input.o singleton.o
+-radiation_driver.o: constants.o input.o bc.o radtrns3d.o module_ra_etc.o module_ra_rrtmg_lw.o module_ra_rrtmg_sw.o cm1libs.o
++radiation_driver.o: cm1dump_rrtmg.inc cm1dump_rrtmg.o cm1dump.o constants.o input.o bc.o radtrns3d.o module_ra_etc.o module_ra_rrtmg_lw.o module_ra_rrtmg_sw.o cm1libs.o
+ radtrns3d.o: irrad3d.o sorad3d.o radlib3d.o
+ restart_write.o: constants.o input.o writeout_nc.o lsnudge.o
+ restart_read.o: constants.o input.o writeout_nc.o lsnudge.o goddard.o lfoice.o restart_write.o
+ sfcphys.o: constants.o input.o cm1libs.o
+ solve1.o: constants.o input.o bc.o diff2.o turbtend.o misclibs.o testcase_simple_phys.o eddy_recycle.o lsnudge.o numdiss.o
+ solve2.o: constants.o input.o bc.o comm.o adv.o adv_routines.o sound.o sounde.o soundns.o soundcb.o anelp.o misclibs.o module_mp_nssl_2mom.o ib_module.o numdiss.o
+-solve3.o: constants.o input.o bc.o comm.o adv_routines.o misclibs.o parcel.o lsnudge.o
++solve3.o: cm1dump_movesfc.o cm1dump.o constants.o input.o bc.o comm.o adv_routines.o misclibs.o parcel.o lsnudge.o
+ sorad3d.o: radlib3d.o
+ sound.o: constants.o input.o misclibs.o bc.o comm.o ib_module.o
+ sounde.o: constants.o input.o misclibs.o bc.o comm.o ib_module.o
+diff --git a/cm1r21.0/src/cm1.F b/cm1r21.0/src/cm1.F
+index e2ed0f1..74f9d96 100644
+--- a/cm1r21.0/src/cm1.F
++++ b/cm1r21.0/src/cm1.F
+@@ -48,6 +48,7 @@
+       use ib_module
+       use eddy_recycle
+       use lsnudge_module
++      use cm1dump
+       use numdiss_module, only : nd_step,numdiss_alloc,numdiss_cn2
+ #ifdef MPI
+       use mpi
+@@ -253,6 +254,7 @@
+       integer :: i,j,k,k1,k2,n,nn,fnum,frec
+       real :: sum,tem0,tem
+       logical :: getsfc,getpbl,update_sfc,startup,restarted,restart_prcl,reset
++      character(len=16) :: dumpname   ! cm1dump
+       logical :: dosolve,dorad,getdbz,getvt,doit,dotbud,doqbud,doubud,dovbud,dowbud,donudge
+ 
+       integer :: icrs,icenter,jcenter
+@@ -3278,6 +3280,11 @@
+       endif
+ 
+ 
++      ! reference dump of the initial state (only if CM1_DUMP_DIR is set):
++      IF( dump_due(nstep) )THEN
++#include "cm1dump_state.inc"
++      ENDIF
++
+     !c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c!
+     timeloop:  &
+     DO WHILE( mtime.lt.timax )
+@@ -3472,6 +3479,11 @@
+                    dotbud,doqbud,doubud,dovbud,dowbud,donudge,       &
+                    doazimwrite,dorestart)
+         ! end_solve1
++        IF( dump_stages(nstep) )THEN
++#define STAGE 's1'
++#include "cm1dump_stage.inc"
++#undef STAGE
++        ENDIF
+ 
+ 
+         ! solve2: RK loop and pressure solver
+@@ -3522,6 +3534,11 @@
+                    dotbud,doqbud,doubud,dovbud,dowbud,               &
+                    doazimwrite,dorestart)
+         ! end_solve2
++        IF( dump_stages(nstep) )THEN
++#define STAGE 's2'
++#include "cm1dump_stage.inc"
++#undef STAGE
++        ENDIF
+ 
+ 
+       IF(imoist.eq.1)THEN
+@@ -3551,6 +3568,12 @@
+       ENDIF
+ 
+ 
++        IF( dump_stages(nstep) )THEN
++#define STAGE 'mp'
++#include "cm1dump_stage.inc"
++#undef STAGE
++        ENDIF
++
+         ! solve3: finish primary dynamical solver
+         ! (finish comms, update arrays, move surface)
+         call     solve3(nstep,num_soil_layers,                       &
+@@ -3633,6 +3656,11 @@
+ 
+         mtime = mtime + dbldt
+ 
++        ! reference dump (only if CM1_DUMP_DIR is set):
++        IF( dump_due(nstep) )THEN
++#include "cm1dump_state.inc"
++        ENDIF
++
+         domainlocx = domainlocx + dbldt*dble(umove)
+         domainlocy = domainlocy + dbldt*dble(vmove)
+ 
+@@ -3855,6 +3883,11 @@
+       update_sfc = .true.
+       if( startup .or. restarted ) update_sfc = .false.
+ 
++      IF( dump_stages(nstep) )THEN
++#define STAGE 's3'
++#include "cm1dump_sgs.inc"
++#undef STAGE
++      ENDIF
+       call sfc_and_turb(getsfc,getpbl,nstep,dt,dosfcflx,cloudvar,qbudget,   &
+                    avgsfcu,avgsfcv,avgsfcs,avgsfcsu,avgsfcsv,avgsfct,avgsfcq,avgsfcp, &
+                    xh,rxh,arh1,arh2,uh,ruh,xf,rxf,arf1,arf2,uf,ruf,  &
+@@ -3906,6 +3939,11 @@
+                    flag  ,out2d,out3d,rtime,update_sfc,dotbud,dotdwrite,restarted,  &
+                    dowriteout,doazimwrite)
+         ! end_sfc_and_turb
++      IF( dump_stages(nstep) )THEN
++#define STAGE 'sgs'
++#include "cm1dump_sgs.inc"
++#undef STAGE
++      ENDIF
+ 
+ 
+       IF( (idiff.ge.1).and.(difforder.eq.2) )THEN
+diff --git a/cm1r21.0/src/cm1dump.F b/cm1r21.0/src/cm1dump.F
+new file mode 100644
+index 0000000..7dab072
+--- /dev/null
++++ b/cm1r21.0/src/cm1dump.F
+@@ -0,0 +1,309 @@
++!-----------------------------------------------------------------------
++!
++!  cm1dump:  raw state dumps used as references by the C++/Kokkos and
++!  array-backend ports (see cxx/README.md).
++!
++!  Enabled only when the environment variable CM1_DUMP_DIR is set.
++!  CM1_DUMP_EVERY (default 1) sets how often (in steps) to dump, or
++!  CM1_DUMP_STEPS (e.g. 0,1,10,100; at most 100 values) lists the steps to
++!  dump and overrides CM1_DUMP_EVERY.
++!
++!  Layout:  $CM1_DUMP_DIR/step_NNNNNN/<name>.bin holds the array as raw
++!  native-endian reals (kind of the default real) in Fortran (column-major)
++!  order, including halo points.  $CM1_DUMP_DIR/step_NNNNNN/index.txt has
++!  one line per array:   name kind ndims lb1 ub1 [lb2 ub2 ...]
++!  step_000000 is the initial state (grid, base state and prognostics).
++!
++!  MPI runs with more than one rank: every rank writes its own local arrays
++!  (halos included, local index bounds) under
++!  $CM1_DUMP_DIR/rank_RRRR/step_NNNNNN (RRRR = MPI rank); index.txt then
++!  also has a '#decomp' line:
++!    #decomp nodex nodey myi myj myi1 myi2 myj1 myj2
++!  A one-rank MPI run writes the serial layout.
++!
++!-----------------------------------------------------------------------
++
++  MODULE cm1dump
++
++  implicit none
++
++  private
++  public :: rdump_due, rdump_begin, rdump_end, rdump_consts, rdump_r, rdump_d, rdump_i, rdump_l
++  public :: dump_enabled, dump_stages, dump_scalars, dump_due, dump_begin, dump_end, dump1, dump3, dump4, dump_adapt, dump_mass
++
++  logical, save :: initialized = .false.
++  logical, save :: enabled = .false.
++  integer, save :: every = 1
++  integer, save :: nsteps = 0
++  integer, save :: steps(100) = -1
++  character(len=512), save :: basedir = ' '
++  character(len=600), save :: curdir = ' '
++  integer, parameter :: iunit_idx = 71, iunit_dat = 72
++  integer, save :: iunit_sca = -1
++  logical, save :: sca_open = .false.
++  integer, save :: nrsteps = 0
++  integer, save :: rsteps(100) = -1
++  character(len=512), save :: routines = ' '
++
++  CONTAINS
++
++  subroutine dump_init()
++#ifdef MPI
++    use mpi
++    integer :: rank, nranks, ierr
++#endif
++    integer :: ln, st
++    character(len=512) :: buf
++    if( initialized ) return
++    initialized = .true.
++    call get_environment_variable('CM1_DUMP_DIR',basedir,ln,st)
++    enabled = ( st.eq.0 .and. ln.gt.0 )
++    if( .not. enabled ) return
++#ifdef MPI
++    call MPI_COMM_SIZE(MPI_COMM_WORLD,nranks,ierr)
++    call MPI_COMM_RANK(MPI_COMM_WORLD,rank,ierr)
++    if( nranks.gt.1 )then
++      write(buf,'(a,i4.4)') '/rank_',rank
++      basedir = trim(basedir)//trim(buf)
++    endif
++#endif
++    call get_environment_variable('CM1_DUMP_EVERY',buf,ln,st)
++    if( st.eq.0 .and. ln.gt.0 ) read(buf,*) every
++    every = max(1,every)
++    call get_environment_variable('CM1_DUMP_STEPS',buf,ln,st)
++    if( st.eq.0 .and. ln.gt.0 )then
++      ! (the trailing slash ends a list-directed read: unread entries stay -1)
++      buf = trim(buf)//' /'
++      read(buf,*) steps
++      nsteps = count( steps.ge.0 )
++    endif
++    ! per-routine input/output dumps (see rdump_due):
++    call get_environment_variable('CM1_DUMP_ROUTINE_STEPS',buf,ln,st)
++    if( st.eq.0 .and. ln.gt.0 )then
++      buf = trim(buf)//' /'
++      read(buf,*) rsteps
++      nrsteps = count( rsteps.ge.0 )
++    endif
++    call get_environment_variable('CM1_DUMP_ROUTINES',buf,ln,st)
++    if( st.eq.0 .and. ln.gt.0 ) routines = ','//trim(buf)//','
++  end subroutine dump_init
++
++  logical function dump_enabled()
++    call dump_init()
++    dump_enabled = enabled
++  end function dump_enabled
++
++  logical function dump_due(nstep)
++    integer, intent(in) :: nstep
++    call dump_init()
++    if( nsteps.gt.0 )then
++      dump_due = enabled .and. any( steps.eq.nstep )
++    else
++      dump_due = enabled .and. ( mod(nstep,every).eq.0 )
++    endif
++  end function dump_due
++
++  ! CM1_DUMP_STAGES=1,11,...: steps for which the arrays handed from solve1 to
++  ! solve2 (.s1), from solve2 to the microphysics (.s2) and from the
++  ! microphysics to solve3 (.mp), and before and after the surface layer and
++  ! subgrid turbulence (.s3, .sgs) are also dumped, in step_NNNNNN.<stage>
++  logical function dump_stages(nstep)
++    integer, intent(in) :: nstep
++    logical, save :: first = .true.
++    integer, save :: st_steps(100) = -1
++    integer :: ln, st
++    character(len=512) :: buf
++    call dump_init()
++    if( first )then
++      first = .false.
++      call get_environment_variable('CM1_DUMP_STAGES',buf,ln,st)
++      if( st.eq.0 .and. ln.gt.0 )then
++        buf = trim(buf)//' /'
++        read(buf,*) st_steps
++      endif
++    endif
++    dump_stages = enabled .and. any( st_steps.eq.nstep )
++  end function dump_stages
++
++  subroutine dump_begin(nstep,mtime,stage)
++    integer, intent(in) :: nstep
++    double precision, intent(in) :: mtime
++    character(len=*), intent(in), optional :: stage
++    write(curdir,'(a,a,i6.6)') trim(basedir),'/step_',nstep
++    if( present(stage) ) curdir = trim(curdir)//'.'//trim(stage)
++    call execute_command_line('mkdir -p '//trim(curdir))
++    open(unit=iunit_idx,file=trim(curdir)//'/index.txt',status='replace',form='formatted')
++    write(iunit_idx,'(a,1x,i10,1x,es24.16)') '#step_time',nstep,mtime
++#ifdef MPI
++    call dump_decomp()
++#endif
++  end subroutine dump_begin
++
++#ifdef MPI
++  subroutine dump_decomp()
++    use input, only : nodex,nodey,myi,myj,myi1,myi2,myj1,myj2
++    write(iunit_idx,'(a,8(1x,i6))') '#decomp',nodex,nodey,myi,myj,myi1,myi2,myj1,myj2
++  end subroutine dump_decomp
++#endif
++
++  ! adapt_dt = 1: the time-step state at the dump (cm1.F, right after
++  ! mtime = mtime + dbldt): dt of the step just taken, its nsound, cflmax
++  ! (from solve2's last RK stage), ksmax, the output timers (not yet
++  ! advanced for this step) and the output flags of this step.
++  subroutine dump_adapt(dt,nsound,cflmax,ksmax,taptim,stattim,rsttim,dowriteout,dostat,dorestart)
++    real, intent(in) :: dt,cflmax,ksmax
++    integer, intent(in) :: nsound
++    double precision, intent(in) :: taptim,stattim,rsttim
++    logical, intent(in) :: dowriteout,dostat,dorestart
++    integer :: l1,l2,l3
++    l1 = 0
++    l2 = 0
++    l3 = 0
++    if( dowriteout ) l1 = 1
++    if( dostat ) l2 = 1
++    if( dorestart ) l3 = 1
++    write(iunit_idx,'(a,1x,es24.16,1x,i6,5(1x,es24.16),3(1x,i1))') '#adapt_dt',dble(dt),nsound,  &
++          dble(cflmax),dble(ksmax),taptim,stattim,rsttim,l1,l2,l3
++  end subroutine dump_adapt
++
++  ! apmasscon = 1: total dry-air mass at t=0 (mass1) and at the last step
++  ! before its correction (mass2), as summed over all ranks
++  subroutine dump_mass(mass1,mass2)
++    double precision, intent(in) :: mass1,mass2
++    write(iunit_idx,'(a,2(1x,es25.16e3))') '#mass',mass1,mass2
++  end subroutine dump_mass
++
++  ! start scalars.txt in the current state or stage directory (format: see
++  ! the per-routine dumps below); closed by dump_end
++  subroutine dump_scalars()
++    open(newunit=iunit_sca,file=trim(curdir)//'/scalars.txt',status='replace',form='formatted')
++    sca_open = .true.
++  end subroutine dump_scalars
++
++  subroutine dump_end()
++    close(unit=iunit_idx)
++    if( sca_open ) close(unit=iunit_sca)
++    sca_open = .false.
++  end subroutine dump_end
++
++  subroutine open_dat(name)
++    character(len=*), intent(in) :: name
++    open(unit=iunit_dat,file=trim(curdir)//'/'//trim(name)//'.bin',status='replace',  &
++         form='unformatted',access='stream')
++  end subroutine open_dat
++
++  subroutine dump1(name,a,i1,i2)
++    character(len=*), intent(in) :: name
++    integer, intent(in) :: i1,i2
++    real, intent(in), dimension(i1:i2) :: a
++    call open_dat(name)
++    write(iunit_dat) a
++    close(unit=iunit_dat)
++    write(iunit_idx,'(a,1x,i2,1x,i1,2(1x,i6))') trim(name),kind(a),1,i1,i2
++  end subroutine dump1
++
++  subroutine dump3(name,a,i1,i2,j1,j2,k1,k2)
++    character(len=*), intent(in) :: name
++    integer, intent(in) :: i1,i2,j1,j2,k1,k2
++    real, intent(in), dimension(i1:i2,j1:j2,k1:k2) :: a
++    call open_dat(name)
++    write(iunit_dat) a
++    close(unit=iunit_dat)
++    write(iunit_idx,'(a,1x,i2,1x,i1,6(1x,i6))') trim(name),kind(a),3,i1,i2,j1,j2,k1,k2
++  end subroutine dump3
++
++  subroutine dump4(name,a,i1,i2,j1,j2,k1,k2,n1,n2)
++    character(len=*), intent(in) :: name
++    integer, intent(in) :: i1,i2,j1,j2,k1,k2,n1,n2
++    real, intent(in), dimension(i1:i2,j1:j2,k1:k2,n1:n2) :: a
++    call open_dat(name)
++    write(iunit_dat) a
++    close(unit=iunit_dat)
++    write(iunit_idx,'(a,1x,i2,1x,i1,8(1x,i6))') trim(name),kind(a),4,i1,i2,j1,j2,k1,k2,n1,n2
++  end subroutine dump4
++
++  !-----------------------------------------------------------------------
++  !  Per-routine input/output dumps.  On only if CM1_DUMP_DIR is set,
++  !  CM1_DUMP_ROUTINES lists the routine (e.g. morrison,turb) and
++  !  CM1_DUMP_ROUTINE_STEPS lists the step (nstep during the call; the state
++  !  dump step_NNNNNN is written at the end of that same step).
++  !  Layout:  <base>/routine/<name>/step_NNNNNN/{in,out}/ with index.txt and
++  !  .bin files as for the state, plus scalars.txt, one line per scalar:
++  !    name type value hex      (type r4, r8, i4 or l; hex = the bits)
++  !-----------------------------------------------------------------------
++
++  logical function rdump_due(routine,nstep)
++    character(len=*), intent(in) :: routine
++    integer, intent(in) :: nstep
++    call dump_init()
++    rdump_due = enabled .and. any( rsteps.eq.nstep ) .and. index(routines,','//trim(routine)//',').gt.0
++  end function rdump_due
++
++  subroutine rdump_begin(routine,nstep,io,root)
++    character(len=*), intent(in) :: routine,io
++    integer, intent(in) :: nstep
++    character(len=*), intent(in), optional :: root
++    if( present(root) )then
++      curdir = trim(root)
++    else
++      write(curdir,'(a,a,a,a,i6.6,a,a)') trim(basedir),'/routine/',trim(routine),'/step_',nstep,'/',trim(io)
++    endif
++    call execute_command_line("mkdir -p '"//trim(curdir)//"'")
++    open(unit=iunit_idx,file=trim(curdir)//'/index.txt',status='replace',form='formatted')
++    write(iunit_idx,'(a,1x,a,1x,a,1x,i10)') '#routine',trim(routine),trim(io),nstep
++#ifdef MPI
++    call dump_decomp()
++#endif
++    open(newunit=iunit_sca,file=trim(curdir)//'/scalars.txt',status='replace',form='formatted')
++  end subroutine rdump_begin
++
++  ! from here to rdump_end, scalars go to constants.txt: values that the
++  ! routine's module derived at initialisation (for checking a port)
++  subroutine rdump_consts()
++    close(unit=iunit_sca)
++    open(newunit=iunit_sca,file=trim(curdir)//'/constants.txt',status='replace',form='formatted')
++  end subroutine rdump_consts
++
++  subroutine rdump_end()
++    close(unit=iunit_sca)
++    close(unit=iunit_idx)
++  end subroutine rdump_end
++
++  subroutine rdump_r(name,x)
++    character(len=*), intent(in) :: name
++    real, intent(in) :: x
++    integer(kind=4) :: i4
++    integer(kind=8) :: i8
++    if( kind(x).eq.4 )then
++      i4 = transfer(x,i4)
++      write(iunit_sca,'(a,1x,a,1x,es25.16e3,1x,z8.8)') trim(name),'r4',x,i4
++    else
++      i8 = transfer(x,i8)
++      write(iunit_sca,'(a,1x,a,1x,es25.16e3,1x,z16.16)') trim(name),'r8',x,i8
++    endif
++  end subroutine rdump_r
++
++  subroutine rdump_d(name,x)
++    character(len=*), intent(in) :: name
++    double precision, intent(in) :: x
++    integer(kind=8) :: i8
++    i8 = transfer(x,i8)
++    write(iunit_sca,'(a,1x,a,1x,es25.16e3,1x,z16.16)') trim(name),'r8',x,i8
++  end subroutine rdump_d
++
++  subroutine rdump_i(name,i)
++    character(len=*), intent(in) :: name
++    integer, intent(in) :: i
++    write(iunit_sca,'(a,1x,a,1x,i12,1x,z8.8)') trim(name),'i4',i,i
++  end subroutine rdump_i
++
++  subroutine rdump_l(name,l)
++    character(len=*), intent(in) :: name
++    logical, intent(in) :: l
++    integer :: i
++    i = 0
++    if( l ) i = 1
++    write(iunit_sca,'(a,1x,a,1x,i12,1x,z8.8)') trim(name),'l',i,i
++  end subroutine rdump_l
++
++  END MODULE cm1dump
+diff --git a/cm1r21.0/src/cm1dump_morrison.F b/cm1r21.0/src/cm1dump_morrison.F
+new file mode 100644
+index 0000000..f10aec0
+--- /dev/null
++++ b/cm1r21.0/src/cm1dump_morrison.F
+@@ -0,0 +1,208 @@
++!-----------------------------------------------------------------------
++!
++!  cm1dump_morrison:  everything MP_GRAUPEL (morrison.F, ptype = 5) reads
++!  (io = 'in', called just before it) and writes (io = 'out', just after).
++!  Same argument list as MP_GRAUPEL.  Called by mp_driver.F and by the
++!  standalone replay driver (oracle/replay/replay_morrison.F).
++!  See cm1dump.F for the format.
++!
++!-----------------------------------------------------------------------
++
++  MODULE cm1dump_morrison
++
++  implicit none
++  private
++  public :: dump_morrison
++
++  CONTAINS
++
++  subroutine dump_morrison(io,root,itimestep,                              &
++                t3d,pii,qv,qc,qr,qi,qs,qg,nni,ns,nr,ng,nc,                  &
++                p,rho,dt,ddz,w,rainnc,prate,                                &
++                effc,effi,effs,effr,effg,effis,                             &
++                tcond,tevac,tevar,train,                                    &
++                ruh,rvh,rmh,rr,getdbz,                                      &
++                vtc,vtr,vti,vts,vtg,getvt,dorad,                            &
++                dotbud,doqbud,tdiag,qdiag,out3d,kzcb)
++  use input
++  use constants , only : rovcp,rd,rp00,rv
++  use cm1dump
++  use module_mp_graupel , only : graupel_dump_consts
++  implicit none
++  character(len=*), intent(in) :: io,root
++  integer, intent(in) :: itimestep,kzcb
++  real, intent(in) :: dt
++  real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: t3d,pii,qv,qc,qr,qi,qs,qg,nni,ns,nr,ng,nc,  &
++                                                    p,rho,ddz,rmh,rr,vtc,vtr,vti,vts,vtg
++  real, intent(in), dimension(ib:ie,jb:je,kb:ke+1) :: w
++  real, intent(in), dimension(ib:ie,jb:je,nrain) :: rainnc
++  real, intent(in), dimension(ib:ie,jb:je) :: prate
++  real, intent(in), dimension(ibr:ier,jbr:jer,kbr:ker) :: effc,effi,effs,effr,effg,effis
++  double precision, intent(in) :: tcond,tevac,tevar,train
++  real, intent(in), dimension(ib:ie) :: ruh
++  real, intent(in), dimension(jb:je) :: rvh
++  logical, intent(in) :: getdbz,getvt,dorad,dotbud,doqbud
++  real, intent(in), dimension(ibdt:iedt,jbdt:jedt,kbdt:kedt,ntdiag) :: tdiag
++  real, intent(in), dimension(ibdq:iedq,jbdq:jedq,kbdq:kedq,nqdiag) :: qdiag
++  real, intent(in), dimension(ib3d:ie3d,jb3d:je3d,kb3d:ke3d,nout3d) :: out3d
++
++    if( len_trim(root).gt.0 )then
++      call rdump_begin('morrison',itimestep,io,root)
++    else
++      call rdump_begin('morrison',itimestep,io)
++    endif
++
++    ! inout fields:
++    call dump3('t3d',t3d,ib,ie,jb,je,kb,ke)
++    call dump3('qv',qv,ib,ie,jb,je,kb,ke)
++    call dump3('qc',qc,ib,ie,jb,je,kb,ke)
++    call dump3('qr',qr,ib,ie,jb,je,kb,ke)
++    call dump3('qi',qi,ib,ie,jb,je,kb,ke)
++    call dump3('qs',qs,ib,ie,jb,je,kb,ke)
++    call dump3('qg',qg,ib,ie,jb,je,kb,ke)
++    call dump3('nni',nni,ib,ie,jb,je,kb,ke)
++    call dump3('ns',ns,ib,ie,jb,je,kb,ke)
++    call dump3('nr',nr,ib,ie,jb,je,kb,ke)
++    call dump3('ng',ng,ib,ie,jb,je,kb,ke)
++    call dump3('nc',nc,ib,ie,jb,je,kb,ke)
++    call dump3('rainnc',rainnc,ib,ie,jb,je,1,nrain)
++    call dump3('prate',prate,ib,ie,jb,je,1,1)
++    call rdump_d('tcond',tcond)
++    call rdump_d('tevac',tevac)
++    call rdump_d('tevar',tevar)
++    call rdump_d('train',train)
++
++    if( io.eq.'in' )then
++      ! read-only fields:
++      call dump3('pii',pii,ib,ie,jb,je,kb,ke)
++      call dump3('p',p,ib,ie,jb,je,kb,ke)
++      call dump3('rho',rho,ib,ie,jb,je,kb,ke)
++      call dump3('ddz',ddz,ib,ie,jb,je,kb,ke)
++      call dump3('rmh',rmh,ib,ie,jb,je,kb,ke)
++      call dump3('rr',rr,ib,ie,jb,je,kb,ke)
++      call dump3('w',w,ib,ie,jb,je,kb,ke+1)
++      call dump1('ruh',ruh,ib,ie)
++      call dump1('rvh',rvh,jb,je)
++      ! scalar arguments and switches:
++      call rdump_i('itimestep',itimestep)
++      call rdump_r('dt',dt)
++      call rdump_i('kzcb',kzcb)
++      call rdump_l('getdbz',getdbz)
++      call rdump_l('getvt',getvt)
++      call rdump_l('dorad',dorad)
++      call rdump_l('dotbud',dotbud)
++      call rdump_l('doqbud',doqbud)
++      call rdump_l('do_subcloud_homog',do_subcloud_homog)
++      call rdump_i('radopt',radopt)
++      call rdump_i('eqtset',eqtset)
++      call rdump_i('testcase',testcase)
++      call rdump_i('axisymm',axisymm)
++      call rdump_i('ihail',ihail)
++      call rdump_i('irain',irain)
++      call rdump_i('numq',numq)
++      ! real module variables (input, constants):
++      call rdump_r('ndcnst',ndcnst)
++      call rdump_r('tsmall',tsmall)
++      call rdump_r('dx',dx)
++      call rdump_r('dy',dy)
++      call rdump_r('dz',dz)
++      call rdump_r('rovcp',rovcp)
++      call rdump_r('rd',rd)
++      call rdump_r('rv',rv)
++      ! dimensions and diagnostic slots (input):
++      call rdump_i('ib',ib)
++      call rdump_i('ie',ie)
++      call rdump_i('jb',jb)
++      call rdump_i('je',je)
++      call rdump_i('kb',kb)
++      call rdump_i('ke',ke)
++      call rdump_i('ni',ni)
++      call rdump_i('nj',nj)
++      call rdump_i('nk',nk)
++      call rdump_i('nx',nx)
++      call rdump_i('ny',ny)
++      call rdump_i('nrain',nrain)
++      call rdump_i('ibr',ibr)
++      call rdump_i('ier',ier)
++      call rdump_i('jbr',jbr)
++      call rdump_i('jer',jer)
++      call rdump_i('kbr',kbr)
++      call rdump_i('ker',ker)
++      call rdump_i('ibdt',ibdt)
++      call rdump_i('iedt',iedt)
++      call rdump_i('jbdt',jbdt)
++      call rdump_i('jedt',jedt)
++      call rdump_i('kbdt',kbdt)
++      call rdump_i('kedt',kedt)
++      call rdump_i('ntdiag',ntdiag)
++      call rdump_i('ibdq',ibdq)
++      call rdump_i('iedq',iedq)
++      call rdump_i('jbdq',jbdq)
++      call rdump_i('jedq',jedq)
++      call rdump_i('kbdq',kbdq)
++      call rdump_i('kedq',kedq)
++      call rdump_i('nqdiag',nqdiag)
++      call rdump_i('ib3d',ib3d)
++      call rdump_i('ie3d',ie3d)
++      call rdump_i('jb3d',jb3d)
++      call rdump_i('je3d',je3d)
++      call rdump_i('kb3d',kb3d)
++      call rdump_i('ke3d',ke3d)
++      call rdump_i('nout3d',nout3d)
++      call rdump_i('td_cond',td_cond)
++      call rdump_i('td_evac',td_evac)
++      call rdump_i('td_evar',td_evar)
++      call rdump_i('td_melt',td_melt)
++      call rdump_i('td_frz',td_frz)
++      call rdump_i('td_dep',td_dep)
++      call rdump_i('td_subl',td_subl)
++      call rdump_i('qd_cond',qd_cond)
++      call rdump_i('qd_evac',qd_evac)
++      call rdump_i('qd_evar',qd_evar)
++      call rdump_i('qd_dep',qd_dep)
++      call rdump_i('qd_subl',qd_subl)
++      call rdump_i('qd_dbz',qd_dbz)
++      call rdump_consts()
++      call graupel_dump_consts()
++    else
++      if( getvt )then
++        call dump3('vtc',vtc,ib,ie,jb,je,kb,ke)
++        call dump3('vtr',vtr,ib,ie,jb,je,kb,ke)
++        call dump3('vti',vti,ib,ie,jb,je,kb,ke)
++        call dump3('vts',vts,ib,ie,jb,je,kb,ke)
++        call dump3('vtg',vtg,ib,ie,jb,je,kb,ke)
++      endif
++      if( dorad .and. radopt.ge.1 )then
++        call dump3('effc',effc,ibr,ier,jbr,jer,kbr,ker)
++        call dump3('effi',effi,ibr,ier,jbr,jer,kbr,ker)
++        call dump3('effs',effs,ibr,ier,jbr,jer,kbr,ker)
++        if( radopt.eq.1 )then   ! not written for radopt = 2
++          call dump3('effr',effr,ibr,ier,jbr,jer,kbr,ker)
++          call dump3('effg',effg,ibr,ier,jbr,jer,kbr,ker)
++          call dump3('effis',effis,ibr,ier,jbr,jer,kbr,ker)
++        endif
++      endif
++      if( dotbud )then
++        call dump3('td_cond',tdiag(ibdt,jbdt,kbdt,td_cond),ibdt,iedt,jbdt,jedt,kbdt,kedt)
++        call dump3('td_evac',tdiag(ibdt,jbdt,kbdt,td_evac),ibdt,iedt,jbdt,jedt,kbdt,kedt)
++        call dump3('td_evar',tdiag(ibdt,jbdt,kbdt,td_evar),ibdt,iedt,jbdt,jedt,kbdt,kedt)
++        call dump3('td_melt',tdiag(ibdt,jbdt,kbdt,td_melt),ibdt,iedt,jbdt,jedt,kbdt,kedt)
++        call dump3('td_frz',tdiag(ibdt,jbdt,kbdt,td_frz),ibdt,iedt,jbdt,jedt,kbdt,kedt)
++        call dump3('td_dep',tdiag(ibdt,jbdt,kbdt,td_dep),ibdt,iedt,jbdt,jedt,kbdt,kedt)
++        call dump3('td_subl',tdiag(ibdt,jbdt,kbdt,td_subl),ibdt,iedt,jbdt,jedt,kbdt,kedt)
++      endif
++      if( doqbud )then
++        call dump3('qd_cond',qdiag(ibdq,jbdq,kbdq,qd_cond),ibdq,iedq,jbdq,jedq,kbdq,kedq)
++        call dump3('qd_evac',qdiag(ibdq,jbdq,kbdq,qd_evac),ibdq,iedq,jbdq,jedq,kbdq,kedq)
++        call dump3('qd_evar',qdiag(ibdq,jbdq,kbdq,qd_evar),ibdq,iedq,jbdq,jedq,kbdq,kedq)
++        call dump3('qd_dep',qdiag(ibdq,jbdq,kbdq,qd_dep),ibdq,iedq,jbdq,jedq,kbdq,kedq)
++        call dump3('qd_subl',qdiag(ibdq,jbdq,kbdq,qd_subl),ibdq,iedq,jbdq,jedq,kbdq,kedq)
++      endif
++      if( getdbz ) call dump3('qd_dbz',qdiag(ibdq,jbdq,kbdq,qd_dbz),ibdq,iedq,jbdq,jedq,kbdq,kedq)
++    endif
++
++    call rdump_end()
++
++  end subroutine dump_morrison
++
++  END MODULE cm1dump_morrison
+diff --git a/cm1r21.0/src/cm1dump_movesfc.F b/cm1r21.0/src/cm1dump_movesfc.F
+new file mode 100644
+index 0000000..1c9c063
+--- /dev/null
++++ b/cm1r21.0/src/cm1dump_movesfc.F
+@@ -0,0 +1,81 @@
++!-----------------------------------------------------------------------
++!
++!  cm1dump_movesfc:  the surface fields that solve3 translates when the
++!  domain moves (imove = 1), before (io = 'in') and after (io = 'out') the
++!  calls of movesfc (adv_routines.F).  Called by solve3.F and by the
++!  standalone replay driver (oracle/replay/replay_movesfc.F).
++!  The swaths (sws, svs, ...) are moved later in solve3 and are not here.
++!
++!-----------------------------------------------------------------------
++
++  MODULE cm1dump_movesfc
++
++  implicit none
++  private
++  public :: dump_movesfc
++
++  CONTAINS
++
++  subroutine dump_movesfc(io,root,nstep,nsoil,dt,uh,vh,znt,ust,hfx,qfx,qsfc,tsk,tmn,tslb,rain)
++  use input
++  use constants , only : epsilon,cfl_move
++  use cm1dump
++  implicit none
++  character(len=*), intent(in) :: io,root
++  integer, intent(in) :: nstep,nsoil
++  real, intent(in) :: dt
++  real, intent(in), dimension(ib:ie) :: uh
++  real, intent(in), dimension(jb:je) :: vh
++  real, intent(in), dimension(ib:ie,jb:je) :: znt,ust,tsk
++  real, intent(in), dimension(ibl:iel,jbl:jel) :: hfx,qfx,qsfc,tmn
++  real, intent(in), dimension(ibl:iel,jbl:jel,nsoil) :: tslb
++  real, intent(in), dimension(ib:ie,jb:je,nrain) :: rain
++
++    if( len_trim(root).gt.0 )then
++      call rdump_begin('movesfc',nstep,io,root)
++    else
++      call rdump_begin('movesfc',nstep,io)
++    endif
++    call dump3('znt',znt,ib,ie,jb,je,1,1)
++    call dump3('ust',ust,ib,ie,jb,je,1,1)
++    call dump3('hfx',hfx,ibl,iel,jbl,jel,1,1)
++    call dump3('qfx',qfx,ibl,iel,jbl,jel,1,1)
++    call dump3('qsfc',qsfc,ibl,iel,jbl,jel,1,1)
++    call dump3('tsk',tsk,ib,ie,jb,je,1,1)
++    call dump3('tmn',tmn,ibl,iel,jbl,jel,1,1)
++    call dump3('tslb',tslb,ibl,iel,jbl,jel,1,nsoil)
++    if( output_rain.ge.1 ) call dump3('rain',rain,ib,ie,jb,je,1,nrain)
++    if( io.eq.'in' )then
++      call dump1('uh',uh,ib,ie)
++      call dump1('vh',vh,jb,je)
++      call rdump_r('dt',dt)
++      call rdump_r('umove',umove)
++      call rdump_r('vmove',vmove)
++      call rdump_r('rdx',rdx)
++      call rdump_r('rdy',rdy)
++      call rdump_r('min_dx',min_dx)
++      call rdump_r('min_dy',min_dy)
++      call rdump_r('cfl_move',cfl_move)
++      call rdump_r('cmove',dt*( abs(umove)/min_dx + abs(vmove)/min_dy ))   ! as in movesfc
++      call rdump_r('epsilon',epsilon)
++      call rdump_i('num_soil_layers',nsoil)
++      call rdump_i('hadvordrs',hadvordrs)
++      call rdump_i('imoist',imoist)
++      call rdump_i('output_rain',output_rain)
++      call rdump_i('nrain',nrain)
++      call rdump_i('ngxy',ngxy)
++      call rdump_i('ni',ni)
++      call rdump_i('nj',nj)
++      call rdump_i('nx',nx)
++      call rdump_i('ny',ny)
++      call rdump_i('ibw',ibw)
++      call rdump_i('ibe',ibe)
++      call rdump_i('ibs',ibs)
++      call rdump_i('ibn',ibn)
++      call rdump_consts()
++    endif
++    call rdump_end()
++
++  end subroutine dump_movesfc
++
++  END MODULE cm1dump_movesfc
+diff --git a/cm1r21.0/src/cm1dump_rrtmg.F b/cm1r21.0/src/cm1dump_rrtmg.F
+new file mode 100644
+index 0000000..67ef0dd
+--- /dev/null
++++ b/cm1r21.0/src/cm1dump_rrtmg.F
+@@ -0,0 +1,226 @@
++!-----------------------------------------------------------------------
++!
++!  cm1dump_rrtmg:  what radiation_driver passes to RRTMG_LWRAD and
++!  RRTMG_SWRAD (io = 'in', just before the longwave call), what the two
++!  return ('lw' just after the longwave, 'sw' just after the shortwave), and
++!  the tendencies after the conversion for eqtset = 2 ('out').
++!  Called by radiation_driver.F (cm1dump_rrtmg.inc) and by the standalone
++!  replay driver (oracle/replay/replay_rrtmg.F).
++!  2D arrays are written on the owned points only (some are local arrays of
++!  radiation_driver, whose halos are never set).
++!  'in' also holds the arrays that the two wrappers return, because on a
++!  night column they are not all written.
++!
++!-----------------------------------------------------------------------
++
++  MODULE cm1dump_rrtmg
++
++  implicit none
++  private
++  public :: dump_rrtmg
++
++  CONTAINS
++
++  subroutine dump_rrtmg( &
++                io,root,nstep,mtime,p8w,p3d,pi3d,dz8w,t3d,t8w, &
++                rho3d,cldfra,qv,qc,qr,qi,qs,qg,o30,effc, &
++                effi,effs,lwten,lwtenc,swten,swtenc,emiss,tsk,xland,xice, &
++                xsnow,albd,xlat,xlong,coszen,lwupt,lwuptc,lwdnt,lwdntc,lwupb, &
++                lwupbc,lwdnb,lwdnbc,glw,olr,lwcf,swupt,swuptc,swdnt,swdntc, &
++                swupb,swupbc,swdnb,swdnbc,swcf,gsw,coszr,swddir,swddni,swddif, &
++                swdownc,swddnic,swddirc,xtime,gmt,degrad,declin,solcon,julian,co2out, &
++                icloud,cldovrlp,o3input,has_reqc,has_reqi,has_reqs,mp_physics,calc_clean_atm_diag,yr,julday, &
++                warm_rain,is_cammgmp_used,f_qv,f_qc,f_qr,f_qi,f_qs,f_qg,p_top )
++  use input
++  use constants , only : rd,g,cp,cv,cvv,cpl,cpi
++  use module_ra_rrtmg_lw , only : nbg,pbg,tbg,qbg
++  use cm1dump
++  implicit none
++  character(len=*), intent(in) :: io,root
++  integer, intent(in) :: nstep
++  double precision, intent(in) :: mtime
++  real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: p8w,p3d,pi3d,dz8w,t3d,t8w,rho3d,cldfra,qv,qc
++  real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: qr,qi,qs,qg,o30,effc,effi,effs,lwten,lwtenc
++  real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: swten,swtenc
++  real, intent(in), dimension(ib:ie,jb:je) :: emiss,tsk,xland,xice,xsnow,albd,xlat,xlong,coszen,lwupt
++  real, intent(in), dimension(ib:ie,jb:je) :: lwuptc,lwdnt,lwdntc,lwupb,lwupbc,lwdnb,lwdnbc,glw,olr,lwcf
++  real, intent(in), dimension(ib:ie,jb:je) :: swupt,swuptc,swdnt,swdntc,swupb,swupbc,swdnb,swdnbc,swcf,gsw
++  real, intent(in), dimension(ib:ie,jb:je) :: coszr,swddir,swddni,swddif,swdownc,swddnic,swddirc
++  real, intent(in) :: xtime,gmt,degrad,declin,solcon,julian,co2out,p_top
++  integer, intent(in) :: icloud,cldovrlp,o3input,has_reqc,has_reqi,has_reqs,mp_physics,calc_clean_atm_diag,yr,julday
++  logical, intent(in) :: warm_rain,is_cammgmp_used,f_qv,f_qc,f_qr,f_qi,f_qs,f_qg
++
++    ! the wrappers take every array with bounds ib:ie,jb:je,kb:ke
++    if( ibr.ne.ib .or. ier.ne.ie .or. kbr.ne.kb .or. ker.ne.ke .or. ibl.ne.ib .or. iel.ne.ie )then
++      print *,'cm1dump_rrtmg: unexpected array bounds'
++      call stopcm1
++    endif
++    if( len_trim(root).gt.0 )then
++      call rdump_begin('rrtmg',nstep,io,root)
++    else
++      call rdump_begin('rrtmg',nstep,io)
++    endif
++    if( io.eq.'in' )then
++      call d3('p8w',p8w)
++      call d3('p3d',p3d)
++      call d3('pi3d',pi3d)
++      call d3('dz8w',dz8w)
++      call d3('t3d',t3d)
++      call d3('t8w',t8w)
++      call d3('rho3d',rho3d)
++      call d3('cldfra',cldfra)
++      call d3('qv',qv)
++      call d3('qc',qc)
++      call d3('qr',qr)
++      call d3('qi',qi)
++      call d3('qs',qs)
++      call d3('qg',qg)
++      call d3('o30',o30)
++      call d3('effc',effc)
++      call d3('effi',effi)
++      call d3('effs',effs)
++      call d2('emiss',emiss)
++      call d2('tsk',tsk)
++      call d2('xland',xland)
++      call d2('xice',xice)
++      call d2('xsnow',xsnow)
++      call d2('albd',albd)
++      call d2('xlat',xlat)
++      call d2('xlong',xlong)
++      call d2('coszen',coszen)
++    endif
++    if( io.eq.'in' .or. io.eq.'lw' )then
++      call d3('lwten',lwten)
++      call d3('lwtenc',lwtenc)
++      call d2('lwupt',lwupt)
++      call d2('lwuptc',lwuptc)
++      call d2('lwdnt',lwdnt)
++      call d2('lwdntc',lwdntc)
++      call d2('lwupb',lwupb)
++      call d2('lwupbc',lwupbc)
++      call d2('lwdnb',lwdnb)
++      call d2('lwdnbc',lwdnbc)
++      call d2('glw',glw)
++      call d2('olr',olr)
++      call d2('lwcf',lwcf)
++    endif
++    if( io.eq.'in' .or. io.eq.'sw' )then
++      call d3('swten',swten)
++      call d3('swtenc',swtenc)
++      call d2('swupt',swupt)
++      call d2('swuptc',swuptc)
++      call d2('swdnt',swdnt)
++      call d2('swdntc',swdntc)
++      call d2('swupb',swupb)
++      call d2('swupbc',swupbc)
++      call d2('swdnb',swdnb)
++      call d2('swdnbc',swdnbc)
++      call d2('swcf',swcf)
++      call d2('gsw',gsw)
++      call d2('coszr',coszr)
++      call d2('swddir',swddir)
++      call d2('swddni',swddni)
++      call d2('swddif',swddif)
++    endif
++    if( io.eq.'sw' )then
++      call d2('swdownc',swdownc)
++      call d2('swddnic',swddnic)
++      call d2('swddirc',swddirc)
++    endif
++    if( io.eq.'out' )then
++      call d3('lwten',lwten)
++      call d3('lwtenc',lwtenc)
++      call d3('swten',swten)
++      call d3('swtenc',swtenc)
++    endif
++    if( io.eq.'lw' .or. io.eq.'sw' ) call rdump_r('co2out',co2out)
++    if( io.eq.'in' )then
++      call rdump_d('mtime',mtime)
++      ! arguments of the wrappers (no_src = 6, sf_surface_physics = 1 and
++      ! aer_opt = 0 are literals in radiation_driver):
++      call rdump_r('xtime',xtime)
++      call rdump_r('gmt',gmt)
++      call rdump_r('degrad',degrad)
++      call rdump_r('declin',declin)
++      call rdump_r('solcon',solcon)
++      call rdump_r('julian',julian)
++      call rdump_r('radt',dtrad/60.0)
++      call rdump_r('r',rd)
++      call rdump_r('g',g)
++      call rdump_i('icloud',icloud)
++      call rdump_i('cldovrlp',cldovrlp)
++      call rdump_i('o3input',o3input)
++      call rdump_i('has_reqc',has_reqc)
++      call rdump_i('has_reqi',has_reqi)
++      call rdump_i('has_reqs',has_reqs)
++      call rdump_i('mp_physics',mp_physics)
++      call rdump_i('calc_clean_atm_diag',calc_clean_atm_diag)
++      call rdump_i('yr',yr)
++      call rdump_i('julday',julday)
++      call rdump_l('warm_rain',warm_rain)
++      call rdump_l('is_cammgmp_used',is_cammgmp_used)
++      call rdump_l('f_qv',f_qv)
++      call rdump_l('f_qc',f_qc)
++      call rdump_l('f_qr',f_qr)
++      call rdump_l('f_qi',f_qi)
++      call rdump_l('f_qs',f_qs)
++      call rdump_l('f_qg',f_qg)
++      ! argument of rrtmg_lwinit (sets the number of layers), and the
++      ! background column above the model top (nbg = 0: stock extension):
++      call rdump_r('p_top',p_top)
++      call rdump_i('nbg',nbg)
++      if( nbg.gt.0 )then
++        call dump1('pbg',pbg,1,nbg)
++        call dump1('tbg',tbg,1,nbg)
++        call dump1('qbg',qbg,1,nbg)
++      endif
++      ! used by the conversion of the tendencies, and by set_constants:
++      call rdump_i('eqtset',eqtset)
++      call rdump_i('testcase',testcase)
++      call rdump_r('cp',cp)
++      call rdump_r('cv',cv)
++      call rdump_r('cvv',cvv)
++      call rdump_r('cpl',cpl)
++      call rdump_r('cpi',cpi)
++      ! what the date and solar arguments were computed from:
++      call rdump_i('year',year)
++      call rdump_i('month',month)
++      call rdump_i('day',day)
++      call rdump_i('hour',hour)
++      call rdump_i('minute',minute)
++      call rdump_i('second',second)
++      call rdump_r('dtrad',dtrad)
++      call rdump_r('ctrlat',ctrlat)
++      call rdump_r('ctrlon',ctrlon)
++      call rdump_i('ib',ib)
++      call rdump_i('ie',ie)
++      call rdump_i('jb',jb)
++      call rdump_i('je',je)
++      call rdump_i('kb',kb)
++      call rdump_i('ke',ke)
++      call rdump_i('ni',ni)
++      call rdump_i('nj',nj)
++      call rdump_i('nk',nk)
++      call rdump_i('nx',nx)
++      call rdump_i('ny',ny)
++      call rdump_consts()
++    endif
++    call rdump_end()
++
++  CONTAINS
++
++  subroutine d3(name,a)
++    character(len=*), intent(in) :: name
++    real, intent(in), dimension(ib:ie,jb:je,kb:ke) :: a
++    call dump3(name,a,ib,ie,jb,je,kb,ke)
++  end subroutine d3
++
++  subroutine d2(name,a)
++    character(len=*), intent(in) :: name
++    real, intent(in), dimension(ib:ie,jb:je) :: a
++    call dump3(name,a(1:ni,1:nj),1,ni,1,nj,1,1)
++  end subroutine d2
++
++  end subroutine dump_rrtmg
++
++  END MODULE cm1dump_rrtmg
+diff --git a/cm1r21.0/src/cm1dump_rrtmg.inc b/cm1r21.0/src/cm1dump_rrtmg.inc
+new file mode 100644
+index 0000000..129e2b6
+--- /dev/null
++++ b/cm1r21.0/src/cm1dump_rrtmg.inc
+@@ -0,0 +1,14 @@
++        ! (rdio = 'in', 'lw', 'sw' or 'out'; p_top as in init_physics.F)
++        if( rdump_due('rrtmg',nstep) ) call dump_rrtmg( &
++                trim(rdio),' ',nstep,mtime,dum1,prs,dum4,dum5, &
++                dum3,dum2,rho,cldfra,qa(ib,jb,kb,nqv),dum10,qa(ib,jb,kb,nqr),dum9, &
++                dum7,dum8,o30,effc,effi,effs,lwten,lwtenc, &
++                swten,swtenc,emiss,tsk,xland,xice,xsnow,albd, &
++                xlat,xlong,coszen,lwupt,lwuptc,lwdnt,lwdntc,lwupb, &
++                lwupbc,lwdnb,lwdnbc,glw,dum6(ib,jb,1),lwcf,swupt,swuptc, &
++                swdnt,swdntc,swupb,swupbc,swdnb,swdnbc,swcf,gsw, &
++                coszr,swddir,swddni,swddif,swdownc,swddnic,swddirc,xtime, &
++                gmt,degrad,declin,solcon,julian,co2out,icloud,cldovrlp, &
++                o3input,has_reqc,has_reqi,has_reqs,mp_physics,calc_clean_atm_diag,yr,julday, &
++                warm_rain,is_cammgmp_used,f_qv,f_qc,f_qr,f_qi,f_qs,f_qg, &
++                cgt1*prs0(1,1,nk)+cgt2*prs0(1,1,nk-1)+cgt3*prs0(1,1,nk-2) )
+diff --git a/cm1r21.0/src/cm1dump_sgs.inc b/cm1r21.0/src/cm1dump_sgs.inc
+new file mode 100644
+index 0000000..3af7f19
+--- /dev/null
++++ b/cm1r21.0/src/cm1dump_sgs.inc
+@@ -0,0 +1,278 @@
++!  (included from cm1.F with STAGE defined: .s3 just before sfc_and_turb, .sgs just after; see cm1dump.F)
++!  Same fields in both, so each directory shows what the call read and what it changed.
++        call dump_begin(nstep,mtime,STAGE)
++        call dump3('u3d',u3d,ib,ie+1,jb,je,kb,ke)
++        call dump3('v3d',v3d,ib,ie,jb,je+1,kb,ke)
++        call dump3('w3d',w3d,ib,ie,jb,je,kb,ke+1)
++        call dump3('pp3d',pp3d,ib,ie,jb,je,kb,ke)
++        call dump3('th3d',th3d,ib,ie,jb,je,kb,ke)
++        call dump3('rho',rho,ib,ie,jb,je,kb,ke)
++        call dump3('prs',prs,ib,ie,jb,je,kb,ke)
++        call dump3('rr',rr,ib,ie,jb,je,kb,ke)
++        call dump3('rf',rf,ib,ie,jb,je,kb,ke)
++        if( imoist.eq.1 )then
++          do n=1,numq
++            call dump3('q3d_'//trim(qname(n)),q3d(ibm,jbm,kbm,n),ibm,iem,jbm,jem,kbm,kem)
++          enddo
++        endif
++        call dump3('tkea',tkea,ibt,iet,jbt,jet,kbt,ket)
++        call dump3('tke3d',tke3d,ibt,iet,jbt,jet,kbt,ket)
++        call dump3('kmh',kmh,ibc,iec,jbc,jec,kbc,kec)
++        call dump3('kmv',kmv,ibc,iec,jbc,jec,kbc,kec)
++        call dump3('khh',khh,ibc,iec,jbc,jec,kbc,kec)
++        call dump3('khv',khv,ibc,iec,jbc,jec,kbc,kec)
++        call dump3('cme',cme,ibc,iec,jbc,jec,kbc,kec)
++        call dump3('csm',csm,ibc,iec,jbc,jec,kbc,kec)
++        call dump3('ce1',ce1,ibc,iec,jbc,jec,kbc,kec)
++        call dump3('ce2',ce2,ibc,iec,jbc,jec,kbc,kec)
++        call dump3('nm',nm,ib,ie,jb,je,kb,ke+1)
++        call dump3('defv',defv,ib,ie,jb,je,kb,ke+1)
++        call dump3('defh',defh,ib,ie,jb,je,kb,ke+1)
++        call dump3('lenscl',lenscl,ib,ie,jb,je,kb,ke+1)
++        call dump3('dissten',dissten,ib,ie,jb,je,kb,ke+1)
++        call dump3('t11',t11,ib,ie,jb,je,kb,ke)
++        call dump3('t12',t12,ib,ie,jb,je,kb,ke)
++        call dump3('t13',t13,ib,ie,jb,je,kb,ke)
++        call dump3('t22',t22,ib,ie,jb,je,kb,ke)
++        call dump3('t23',t23,ib,ie,jb,je,kb,ke)
++        call dump3('t33',t33,ib,ie,jb,je,kb,ke)
++        ! 2-D, with a third dimension 1:1:
++        call dump3('pi0s',pi0s,ib,ie,jb,je,1,1)
++        call dump3('rth0s',rth0s,ib,ie,jb,je,1,1)
++        call dump3('tsk',tsk,ib,ie,jb,je,1,1)
++        call dump3('znt',znt,ib,ie,jb,je,1,1)
++        call dump3('rznt',rznt,ib,ie,jb,je,1,1)
++        call dump3('zntmp',zntmp,ib,ie,jb,je,1,1)
++        call dump3('ust',ust,ib,ie,jb,je,1,1)
++        call dump3('stau',stau,ib,ie,jb,je,1,1)
++        call dump3('thflux',thflux,ib,ie,jb,je,1,1)
++        call dump3('qvflux',qvflux,ib,ie,jb,je,1,1)
++        call dump3('cd',cd,ib,ie,jb,je,1,1)
++        call dump3('ch',ch,ib,ie,jb,je,1,1)
++        call dump3('cq',cq,ib,ie,jb,je,1,1)
++        call dump3('u1',u1,ib,ie,jb,je,1,1)
++        call dump3('v1',v1,ib,ie,jb,je,1,1)
++        call dump3('s1',s1,ib,ie,jb,je,1,1)
++        call dump3('t1',t1,ib,ie,jb,je,1,1)
++        call dump3('psfc',psfc,ib,ie,jb,je,1,1)
++        call dump3('ustt',ustt,ib,ie,jb,je,1,1)
++        call dump3('ut',ut,ib,ie,jb,je,1,1)
++        call dump3('vt',vt,ib,ie,jb,je,1,1)
++        call dump3('st',st,ib,ie,jb,je,1,1)
++        call dump3('cm0',cm0,ib,ie,jb,je,1,1)
++        call dump3('xland',xland,ib,ie,jb,je,1,1)
++        call dump3('mavail',mavail,ibl,iel,jbl,jel,1,1)
++        call dump3('u10',u10,ibl,iel,jbl,jel,1,1)
++        call dump3('v10',v10,ibl,iel,jbl,jel,1,1)
++        call dump3('s10',s10,ibl,iel,jbl,jel,1,1)
++        call dump3('hfx',hfx,ibl,iel,jbl,jel,1,1)
++        call dump3('qfx',qfx,ibl,iel,jbl,jel,1,1)
++        call dump3('qsfc',qsfc,ibl,iel,jbl,jel,1,1)
++        call dump3('wspd',wspd,ibl,iel,jbl,jel,1,1)
++        call dump3('cda',cda,ibl,iel,jbl,jel,1,1)
++        call dump3('th2',th2,ibl,iel,jbl,jel,1,1)
++        call dump3('t2',t2,ibl,iel,jbl,jel,1,1)
++        call dump3('q2',q2,ibl,iel,jbl,jel,1,1)
++        call dump3('zol',zol,ibl,iel,jbl,jel,1,1)
++        call dump3('mol',mol,ibl,iel,jbl,jel,1,1)
++        call dump3('br',br,ibl,iel,jbl,jel,1,1)
++        call dump3('gz1oz0',gz1oz0,ibl,iel,jbl,jel,1,1)
++        call dump3('psim',psim,ibl,iel,jbl,jel,1,1)
++        call dump3('psih',psih,ibl,iel,jbl,jel,1,1)
++        call dump3('hpbl',hpbl,ibl,iel,jbl,jel,1,1)
++        call dump3('dsxy',dsxy,ibl,iel,jbl,jel,1,1)
++        call dump3('epst',epst,ib,ie,jb,je,kb,ke+1)
++        if( sfcmodel.eq.3 )then
++          ! revised MM5/WRF surface layer (sfclayrev.F) and slab scheme only:
++          call dump3('tmn',tmn,ibl,iel,jbl,jel,1,1)
++          call dump3('thc',thc,ibl,iel,jbl,jel,1,1)
++          call dump3('snowc',snowc,ibl,iel,jbl,jel,1,1)
++          call dump3('emiss',emiss,ibl,iel,jbl,jel,1,1)
++          call dump3('gsw',gsw,ibl,iel,jbl,jel,1,1)
++          call dump3('glw',glw,ibl,iel,jbl,jel,1,1)
++          call dump3('cpmm',cpmm,ibl,iel,jbl,jel,1,1)
++          call dump3('chs',chs,ibl,iel,jbl,jel,1,1)
++          call dump3('chs2',chs2,ibl,iel,jbl,jel,1,1)
++          call dump3('cqs2',cqs2,ibl,iel,jbl,jel,1,1)
++          call dump3('regime',regime,ibl,iel,jbl,jel,1,1)
++          call dump3('lh',lh,ibl,iel,jbl,jel,1,1)
++          call dump3('flhc',flhc,ibl,iel,jbl,jel,1,1)
++          call dump3('flqc',flqc,ibl,iel,jbl,jel,1,1)
++          call dump3('qgh',qgh,ibl,iel,jbl,jel,1,1)
++          call dump3('rmol',rmol,ibl,iel,jbl,jel,1,1)
++          call dump3('ck',ck,ibl,iel,jbl,jel,1,1)
++          call dump3('cka',cka,ibl,iel,jbl,jel,1,1)
++          call dump3('ustm',ustm,ibl,iel,jbl,jel,1,1)
++          call dump3('psiq',psiq,ibl,iel,jbl,jel,1,1)
++          call dump3('fm',fm,ibl,iel,jbl,jel,1,1)
++          call dump3('fh',fh,ibl,iel,jbl,jel,1,1)
++          call dump3('chklowq',chklowq,ibl,iel,jbl,jel,1,1)
++          call dump3('capg',capg,ibl,iel,jbl,jel,1,1)
++          call dump3('tst',tst,ib,ie,jb,je,1,1)
++          call dump3('qst',qst,ib,ie,jb,je,1,1)
++          call dump3('z0t',z0t,ib,ie,jb,je,1,1)
++          call dump3('z0q',z0q,ib,ie,jb,je,1,1)
++        endif
++        call dump_scalars()
++        call rdump_i('nstep',nstep)
++        call rdump_r('dt',dt)
++        call rdump_r('rtime',rtime)
++        call rdump_d('qbudget_08',qbudget(8))
++        call rdump_l('getsfc',getsfc)
++        call rdump_l('getpbl',getpbl)
++        call rdump_l('update_sfc',update_sfc)
++        call rdump_l('dosfcflx',dosfcflx)
++        call rdump_l('dotbud',dotbud)
++        call rdump_l('dotdwrite',dotdwrite)
++        call rdump_l('use_avg_sfc',use_avg_sfc)
++        call rdump_l('idoles',idoles)
++        call rdump_d('avgsfcu',avgsfcu)
++        call rdump_d('avgsfcv',avgsfcv)
++        call rdump_d('avgsfcs',avgsfcs)
++        call rdump_d('avgsfcsu',avgsfcsu)
++        call rdump_d('avgsfcsv',avgsfcsv)
++        call rdump_d('avgsfct',avgsfct)
++        call rdump_d('avgsfcq',avgsfcq)
++        call rdump_d('avgsfcp',avgsfcp)
++        call rdump_i('sgsmodel',sgsmodel)
++        call rdump_i('tconfig',tconfig)
++        call rdump_i('bcturbs',bcturbs)
++        call rdump_i('horizturb',horizturb)
++        call rdump_i('cm1setup',cm1setup)
++        call rdump_i('bbc',bbc)
++        call rdump_i('tbc',tbc)
++        call rdump_i('sfcmodel',sfcmodel)
++        call rdump_i('isfcflx',isfcflx)
++        call rdump_i('cecd',cecd)
++        call rdump_i('set_flx',set_flx)
++        call rdump_i('set_znt',set_znt)
++        call rdump_i('set_ust',set_ust)
++        call rdump_i('testcase',testcase)
++        call rdump_i('eqtset',eqtset)
++        call rdump_i('imove',imove)
++        call rdump_i('pertflx',pertflx)
++        call rdump_i('ramp_sgs',ramp_sgs)
++        call rdump_i('axisymm',axisymm)
++        call rdump_i('nx',nx)
++        call rdump_i('ny',ny)
++        call rdump_i('ni',ni)
++        call rdump_i('nj',nj)
++        call rdump_i('nk',nk)
++        call rdump_i('ib',ib)
++        call rdump_i('ie',ie)
++        call rdump_i('jb',jb)
++        call rdump_i('je',je)
++        call rdump_i('kb',kb)
++        call rdump_i('ke',ke)
++        call rdump_i('ibc',ibc)
++        call rdump_i('iec',iec)
++        call rdump_i('jbc',jbc)
++        call rdump_i('jec',jec)
++        call rdump_i('kbc',kbc)
++        call rdump_i('kec',kec)
++        call rdump_i('ibt',ibt)
++        call rdump_i('iet',iet)
++        call rdump_i('jbt',jbt)
++        call rdump_i('jet',jet)
++        call rdump_i('kbt',kbt)
++        call rdump_i('ket',ket)
++        call rdump_i('ibm',ibm)
++        call rdump_i('iem',iem)
++        call rdump_i('jbm',jbm)
++        call rdump_i('jem',jem)
++        call rdump_i('kbm',kbm)
++        call rdump_i('kem',kem)
++        call rdump_i('numq',numq)
++        call rdump_i('nqv',nqv)
++        call rdump_i('nql1',nql1)
++        call rdump_i('nql2',nql2)
++        call rdump_i('nqs1',nqs1)
++        call rdump_i('nqs2',nqs2)
++        call rdump_i('nbudget',nbudget)
++        call rdump_i('iice',iice)
++        call rdump_i('idiss',idiss)
++        call rdump_i('output_dissten',output_dissten)
++        call rdump_i('output_nm',output_nm)
++        call rdump_i('output_def',output_def)
++        call rdump_r('cnst_shflx',cnst_shflx)
++        call rdump_r('cnst_lhflx',cnst_lhflx)
++        call rdump_r('cnst_znt',cnst_znt)
++        call rdump_r('cnst_ust',cnst_ust)
++        call rdump_r('cnstce',cnstce)
++        call rdump_r('cnstcd',cnstcd)
++        call rdump_r('umove',umove)
++        call rdump_r('vmove',vmove)
++        call rdump_r('ramp_time',ramp_time)
++        call rdump_r('dx',dx)
++        call rdump_r('dy',dy)
++        call rdump_r('dz',dz)
++        call rdump_r('cgs1',cgs1)
++        call rdump_r('cgs2',cgs2)
++        call rdump_r('cgs3',cgs3)
++        call rdump_r('cgt1',cgt1)
++        call rdump_r('cgt2',cgt2)
++        call rdump_r('cgt3',cgt3)
++        call rdump_i('ptype',ptype)
++        call rdump_i('nqc',nqc)
++        call rdump_i('nqi',nqi)
++        call rdump_i('imoist',imoist)
++        call rdump_i('output_sfcflx',output_sfcflx)
++        call rdump_i('ngxy',ngxy)
++        call rdump_i('wbc',wbc)
++        call rdump_i('ebc',ebc)
++        call rdump_i('sbc',sbc)
++        call rdump_i('nbc',nbc)
++        call rdump_i('ibl',ibl)
++        call rdump_i('iel',iel)
++        call rdump_i('jbl',jbl)
++        call rdump_i('jel',jel)
++        call rdump_i('itb',itb)
++        call rdump_i('ite',ite)
++        call rdump_i('jtb',jtb)
++        call rdump_i('jte',jte)
++        call rdump_i('ktb',ktb)
++        call rdump_i('kte',kte)
++        call rdump_i('ib3d',ib3d)
++        call rdump_i('ie3d',ie3d)
++        call rdump_i('jb3d',jb3d)
++        call rdump_i('je3d',je3d)
++        call rdump_i('kb3d',kb3d)
++        call rdump_i('ke3d',ke3d)
++        call rdump_i('nout3d',nout3d)
++        call rdump_i('imp',imp)
++        call rdump_i('jmp',jmp)
++        call rdump_i('kmp',kmp)
++        call rdump_i('cmp',cmp)
++        call rdump_i('rmp',rmp)
++        call rdump_i('kmt',kmt)
++        call rdump_i('nkp1',nkp1)
++        call rdump_i('ct1we',ct1we)
++        call rdump_i('ct1sn',ct1sn)
++        call rdump_i('cs1we',cs1we)
++        call rdump_i('cs1sn',cs1sn)
++        call rdump_i('myid',myid)
++        call rdump_i('mywest',mywest)
++        call rdump_i('myeast',myeast)
++        call rdump_i('mysouth',mysouth)
++        call rdump_i('mynorth',mynorth)
++        call rdump_i('mysw',mysw)
++        call rdump_i('mynw',mynw)
++        call rdump_i('myne',myne)
++        call rdump_i('myse',myse)
++        call rdump_i('ibw',ibw)
++        call rdump_i('ibe',ibe)
++        call rdump_i('ibs',ibs)
++        call rdump_i('ibn',ibn)
++        call rdump_l('terrain_flag',terrain_flag)
++        call rdump_l('do_ib',do_ib)
++        call rdump_r('rdx',rdx)
++        call rdump_r('rdy',rdy)
++        call rdump_r('rdz',rdz)
++        call rdump_r('zt',zt)
++        if( sfcmodel.eq.3 )then
++          call rdump_i('isftcflx',isftcflx)
++          call rdump_i('iz0tlnd',iz0tlnd)
++          call rdump_i('oceanmodel',oceanmodel)
++          call rdump_i('radopt',radopt)
++        endif
++        call dump_end()
+diff --git a/cm1r21.0/src/cm1dump_stage.inc b/cm1r21.0/src/cm1dump_stage.inc
+new file mode 100644
+index 0000000..b260229
+--- /dev/null
++++ b/cm1r21.0/src/cm1dump_stage.inc
+@@ -0,0 +1,57 @@
++!  (included from cm1.F with STAGE defined; see cm1dump.F)
++        call dump_begin(nstep,mtime,STAGE)
++        call dump_mass(mass1,mass2)
++        call dump3('ua',ua,ib,ie+1,jb,je,kb,ke)
++        call dump3('va',va,ib,ie,jb,je+1,kb,ke)
++        call dump3('wa',wa,ib,ie,jb,je,kb,ke+1)
++        call dump3('ppi',ppi,ib,ie,jb,je,kb,ke)
++        call dump3('tha',tha,ib,ie,jb,je,kb,ke)
++        call dump3('u3d',u3d,ib,ie+1,jb,je,kb,ke)
++        call dump3('v3d',v3d,ib,ie,jb,je+1,kb,ke)
++        call dump3('w3d',w3d,ib,ie,jb,je,kb,ke+1)
++        call dump3('pp3d',pp3d,ib,ie,jb,je,kb,ke)
++        call dump3('th3d',th3d,ib,ie,jb,je,kb,ke)
++        call dump3('ppx',ppx,ib,ie,jb,je,kb,ke)
++        call dump3('rho',rho,ib,ie,jb,je,kb,ke)
++        call dump3('prs',prs,ib,ie,jb,je,kb,ke)
++        call dump3('rr',rr,ib,ie,jb,je,kb,ke)
++        call dump3('rf',rf,ib,ie,jb,je,kb,ke)
++        call dump3('uten1',uten1,ib,ie+1,jb,je,kb,ke)
++        call dump3('vten1',vten1,ib,ie,jb,je+1,kb,ke)
++        call dump3('wten1',wten1,ib,ie,jb,je,kb,ke+1)
++        call dump3('thten1',thten1,ib,ie,jb,je,kb,ke)
++        call dump3('ppten',ppten,ib,ie,jb,je,kb,ke)
++        call dump3('tkea',tkea,ibt,iet,jbt,jet,kbt,ket)
++        call dump3('tke3d',tke3d,ibt,iet,jbt,jet,kbt,ket)
++        call dump3('tketen',tketen,ibt,iet,jbt,jet,kbt,ket)
++        if( imoist.eq.1 )then
++          call dump3('qpten',qpten,ibm,iem,jbm,jem,kbm,kem)
++          call dump3('qtten',qtten,ibm,iem,jbm,jem,kbm,kem)
++          call dump3('qvten',qvten,ibm,iem,jbm,jem,kbm,kem)
++          call dump3('qcten',qcten,ibm,iem,jbm,jem,kbm,kem)
++          do n=1,numq
++            call dump3('qa_'//trim(qname(n)),qa(ibm,jbm,kbm,n),ibm,iem,jbm,jem,kbm,kem)
++            call dump3('q3d_'//trim(qname(n)),q3d(ibm,jbm,kbm,n),ibm,iem,jbm,jem,kbm,kem)
++            call dump3('qten_'//trim(qname(n)),qten(ibm,jbm,kbm,n),ibm,iem,jbm,jem,kbm,kem)
++          enddo
++        endif
++        ! microphysics: accumulated rain, rain rate, budgets (added for .s2/.mp)
++        call dump3('rain',rain,ib,ie,jb,je,1,nrain)
++        call dump3('prate',prate,ib,ie,jb,je,1,1)
++        call dump_scalars()
++        call rdump_i('nstep',nstep)
++        call rdump_r('dt',dt)
++        call rdump_l('getdbz',getdbz)
++        call rdump_l('getvt',getvt)
++        call rdump_l('dorad',dorad)
++        call rdump_l('dotbud',dotbud)
++        call rdump_l('doqbud',doqbud)
++        do n=1,nbudget
++          write(dumpname,'(a,i2.2)') 'qbudget_',n
++          call rdump_d(dumpname,qbudget(n))
++        enddo
++        do n=1,numq
++          call rdump_d('asq_'//trim(qname(n)),asq(n))
++          call rdump_d('bsq_'//trim(qname(n)),bsq(n))
++        enddo
++        call dump_end()
+diff --git a/cm1r21.0/src/cm1dump_state.inc b/cm1r21.0/src/cm1dump_state.inc
+new file mode 100644
+index 0000000..2531d5e
+--- /dev/null
++++ b/cm1r21.0/src/cm1dump_state.inc
+@@ -0,0 +1,291 @@
++!  (included twice from cm1.F; see cm1dump.F)
++!  Adapted to cm1-ucla (r21.0): thraten (its radiative heating is swten+lwten)
++!  and the MYNN sm3d do not exist in this version and are not dumped.
++        call dump_begin(nstep,mtime)
++        if( adapt_dt.eq.1 ) call dump_adapt(dt,nsound,cflmax,ksmax,taptim,stattim,rsttim,  &
++                                             dowriteout,dostat,dorestart)
++        call dump_mass(mass1,mass2)
++        ! Rayleigh damping profiles (irdamp, hrdamp):
++        call dump3('tauh',tauh,ib,ie,jb,je,kb,ke)
++        call dump3('taus',taus,ib,ie,jb,je,kb,ke)
++        call dump3('tauf',tauf,ib,ie,jb,je,kb,ke+1)
++        call dump1('xh',xh,ib,ie)
++        call dump1('rxh',rxh,ib,ie)
++        call dump1('uh',uh,ib,ie)
++        call dump1('ruh',ruh,ib,ie)
++        call dump1('xf',xf,ib,ie+1)
++        call dump1('rxf',rxf,ib,ie+1)
++        call dump1('uf',uf,ib,ie+1)
++        call dump1('ruf',ruf,ib,ie+1)
++        call dump1('yh',yh,jb,je)
++        call dump1('vh',vh,jb,je)
++        call dump1('rvh',rvh,jb,je)
++        call dump1('yf',yf,jb,je+1)
++        call dump1('vf',vf,jb,je+1)
++        call dump1('rvf',rvf,jb,je+1)
++        call dump1('sigma',sigma,kb,ke)
++        call dump1('rds',rds,kb,ke)
++        call dump1('sigmaf',sigmaf,kb,ke+1)
++        call dump1('rdsf',rdsf,kb,ke+1)
++        call dump3('zh',zh,ib,ie,jb,je,kb,ke)
++        call dump3('mh',mh,ib,ie,jb,je,kb,ke)
++        call dump3('rmh',rmh,ib,ie,jb,je,kb,ke)
++        call dump3('c1',c1,ib,ie,jb,je,kb,ke)
++        call dump3('c2',c2,ib,ie,jb,je,kb,ke)
++        call dump3('zf',zf,ib,ie,jb,je,kb,ke+1)
++        call dump3('mf',mf,ib,ie,jb,je,kb,ke+1)
++        call dump3('rmf',rmf,ib,ie,jb,je,kb,ke+1)
++        call dump3('pi0',pi0,ib,ie,jb,je,kb,ke)
++        call dump3('th0',th0,ib,ie,jb,je,kb,ke)
++        call dump3('rho0',rho0,ib,ie,jb,je,kb,ke)
++        call dump3('prs0',prs0,ib,ie,jb,je,kb,ke)
++        call dump3('thv0',thv0,ib,ie,jb,je,kb,ke)
++        call dump3('rth0',rth0,ib,ie,jb,je,kb,ke)
++        call dump3('qv0',qv0,ib,ie,jb,je,kb,ke)
++        call dump3('qc0',qc0,ib,ie,jb,je,kb,ke)
++        call dump3('qi0',qi0,ib,ie,jb,je,kb,ke)
++        call dump3('rr0',rr0,ib,ie,jb,je,kb,ke)
++        call dump3('rf0',rf0,ib,ie,jb,je,kb,ke)
++        call dump3('rrf0',rrf0,ib,ie,jb,je,kb,ke)
++        call dump3('u0',u0,ib,ie+1,jb,je,kb,ke)
++        call dump3('v0',v0,ib,ie,jb,je+1,kb,ke)
++        call dump3('ua',ua,ib,ie+1,jb,je,kb,ke)
++        call dump3('va',va,ib,ie,jb,je+1,kb,ke)
++        call dump3('wa',wa,ib,ie,jb,je,kb,ke+1)
++        call dump3('ppi',ppi,ib,ie,jb,je,kb,ke)
++        call dump3('tha',tha,ib,ie,jb,je,kb,ke)
++        call dump3('rho',rho,ib,ie,jb,je,kb,ke)
++        call dump3('prs',prs,ib,ie,jb,je,kb,ke)
++        if( imoist.eq.1 )then
++          do n=1,numq
++            call dump3('qa_'//trim(qname(n)),qa(ibm,jbm,kbm,n),ibm,iem,jbm,jem,kbm,kem)
++          enddo
++        endif
++        call dump3('tkea',tkea,ibt,iet,jbt,jet,kbt,ket)
++        call dump3('kmh',kmh,ibc,iec,jbc,jec,kbc,kec)
++        call dump3('kmv',kmv,ibc,iec,jbc,jec,kbc,kec)
++        call dump3('khh',khh,ibc,iec,jbc,jec,kbc,kec)
++        call dump3('khv',khv,ibc,iec,jbc,jec,kbc,kec)
++        call dump3('rain',rain,ib,ie,jb,je,1,nrain)
++        if( terrain_flag )then
++          ! terrain (param.F/init_terrain.F): 2D metrics dumped with a
++          ! third dimension 1:1, then the 3D ones
++          call dump3('zs',zs,ib,ie,jb,je,1,1)
++          call dump3('gz',gz,itb,ite,jtb,jte,1,1)
++          call dump3('rgz',rgz,itb,ite,jtb,jte,1,1)
++          call dump3('gzu',gzu,itb,ite,jtb,jte,1,1)
++          call dump3('rgzu',rgzu,itb,ite,jtb,jte,1,1)
++          call dump3('gzv',gzv,itb,ite,jtb,jte,1,1)
++          call dump3('rgzv',rgzv,itb,ite,jtb,jte,1,1)
++          call dump3('dzdx',dzdx,itb,ite,jtb,jte,1,1)
++          call dump3('dzdy',dzdy,itb,ite,jtb,jte,1,1)
++          call dump3('gx',gx,itb,ite,jtb,jte,ktb,kte)
++          call dump3('gxu',gxu,itb,ite,jtb,jte,ktb,kte)
++          call dump3('gy',gy,itb,ite,jtb,jte,ktb,kte)
++          call dump3('gyv',gyv,itb,ite,jtb,jte,ktb,kte)
++        endif
++        if( sfcmodel.ge.1 )then
++          ! surface layer (2D arrays, dumped with a third dimension 1:1):
++          ! inputs carried across steps, then what sfc_and_turb computed
++          ! from the previous state (as for kmh..khv)
++          call dump3('tsk',tsk,ib,ie,jb,je,1,1)
++          call dump3('znt',znt,ib,ie,jb,je,1,1)
++          call dump3('xland',xland,ib,ie,jb,je,1,1)
++          call dump3('mavail',mavail,ibl,iel,jbl,jel,1,1)
++          call dump3('ust',ust,ib,ie,jb,je,1,1)
++          call dump3('u1',u1,ib,ie,jb,je,1,1)
++          call dump3('v1',v1,ib,ie,jb,je,1,1)
++          call dump3('s1',s1,ib,ie,jb,je,1,1)
++          call dump3('cd',cd,ib,ie,jb,je,1,1)
++          call dump3('ch',ch,ib,ie,jb,je,1,1)
++          call dump3('cq',cq,ib,ie,jb,je,1,1)
++          call dump3('thflux',thflux,ib,ie,jb,je,1,1)
++          call dump3('qvflux',qvflux,ib,ie,jb,je,1,1)
++          call dump3('psfc',psfc,ib,ie,jb,je,1,1)
++          call dump3('u10',u10,ibl,iel,jbl,jel,1,1)
++          call dump3('v10',v10,ibl,iel,jbl,jel,1,1)
++          call dump3('s10',s10,ibl,iel,jbl,jel,1,1)
++          call dump3('hfx',hfx,ibl,iel,jbl,jel,1,1)
++          call dump3('qfx',qfx,ibl,iel,jbl,jel,1,1)
++          call dump3('qsfc',qsfc,ibl,iel,jbl,jel,1,1)
++          call dump3('wspd',wspd,ibl,iel,jbl,jel,1,1)
++        endif
++        if( sfcmodel.eq.2 .or. sfcmodel.eq.3 )then
++          ! WRF/MM5 surface layers: the Monin-Obukhov scale they carry
++          ! across steps and the SLAB soil temperatures
++          call dump3('mol',mol,ibl,iel,jbl,jel,1,1)
++          call dump3('tslb',tslb,ibl,iel,jbl,jel,1,num_soil_layers)
++        endif
++        if( use_pbl .and. ( ipbl.eq.1 .or. ipbl.eq.2 ) )then
++          ! YSU (ipbl=1) or the simple PBL scheme (ipbl=2): boundary-layer
++          ! depth (YSU, or gethpbl2) and the PBL tendencies that
++          ! sfc_and_turb computed from the previous state (as for kmh..khv)
++          call dump3('hpbl',hpbl,ibl,iel,jbl,jel,1,1)
++          call dump3('thpten',thpten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('qvpten',qvpten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('qcpten',qcpten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('upten',upten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('vpten',vpten,ibb,ieb,jbb,jeb,kbb,keb)
++        endif
++        if( sfcmodel.eq.6 )then
++          ! MYNN surface layer: the stability arrays it carries across steps
++          call dump3('mol',mol,ibl,iel,jbl,jel,1,1)
++          call dump3('rmol',rmol,ibl,iel,jbl,jel,1,1)
++          call dump3('zol',zol,ibl,iel,jbl,jel,1,1)
++          call dump3('ustm',ustm,ibl,iel,jbl,jel,1,1)
++          ! and the SLAB soil temperatures (SLAB runs after it)
++          call dump3('tslb',tslb,ibl,iel,jbl,jel,1,num_soil_layers)
++        endif
++        if( use_pbl .and. (ipbl.eq.4 .or. ipbl.eq.5) )then
++          ! MYNN PBL (ipbl=4: level 2.5, ipbl=5: level 3): hpbl, the PBL
++          ! tendencies and diffusivities that sfc_and_turb computed from the
++          ! previous state (as for kmh..khv), the scheme's carried state, and
++          ! qke3d (qke advected by solve2, the next MYNN call's input)
++          call dump3('hpbl',hpbl,ibl,iel,jbl,jel,1,1)
++          call dump3('thpten',thpten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('qvpten',qvpten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('qcpten',qcpten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('qipten',qipten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('upten',upten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('vpten',vpten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('xkzh',xkzh,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('xkzm',xkzm,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('qke',qke,ibmynn,iemynn,jbmynn,jemynn,kbmynn,kemynn)
++          call dump3('qke3d',qke3d,ibmynn,iemynn,jbmynn,jemynn,kbmynn,kemynn)
++          call dump3('tsq',tsq,ibmynn,iemynn,jbmynn,jemynn,kbmynn,kemynn)
++          call dump3('qsq',qsq,ibmynn,iemynn,jbmynn,jemynn,kbmynn,kemynn)
++          call dump3('cov',cov,ibmynn,iemynn,jbmynn,jemynn,kbmynn,kemynn)
++          call dump3('sh3d',sh3d,ibmynn,iemynn,jbmynn,jemynn,kbmynn,kemynn)
++          call dump3('el_pbl',el_pbl,ibmynn,iemynn,jbmynn,jemynn,kbmynn,kemynn)
++          call dump3('qc_bl',qc_bl,ibmynn,iemynn,jbmynn,jemynn,kbmynn,kemynn)
++          call dump3('qi_bl',qi_bl,ibmynn,iemynn,jbmynn,jemynn,kbmynn,kemynn)
++          call dump3('cldfra_bl',cldfra_bl,ibmynn,iemynn,jbmynn,jemynn,kbmynn,kemynn)
++          call dump3('dqke',dqke,ibmynn,iemynn,jbmynn,jemynn,kbmynn,kemynn)
++        endif
++        if( radopt.eq.2 )then
++          ! RRTMG radiation: the tendencies and fluxes of the last
++          ! radiation_driver call (it runs after the dump of its pass), the
++          ! ozone it writes back, and the surface arrays it reads/writes
++          call dump3('swten',swten,ibr,ier,jbr,jer,kbr,ker)
++          call dump3('lwten',lwten,ibr,ier,jbr,jer,kbr,ker)
++          call dump3('swtenc',swtenc,ibr,ier,jbr,jer,kbr,ker)
++          call dump3('lwtenc',lwtenc,ibr,ier,jbr,jer,kbr,ker)
++          call dump3('cldfra',cldfra,ibr,ier,jbr,jer,kbr,ker)
++          call dump3('o30',o30,ibr,ier,jbr,jer,kbr,ker)
++          call dump3('lwupt',lwupt,ibr,ier,jbr,jer,1,1)
++          call dump3('lwuptc',lwuptc,ibr,ier,jbr,jer,1,1)
++          call dump3('lwdnt',lwdnt,ibr,ier,jbr,jer,1,1)
++          call dump3('lwdntc',lwdntc,ibr,ier,jbr,jer,1,1)
++          call dump3('lwupb',lwupb,ibr,ier,jbr,jer,1,1)
++          call dump3('lwupbc',lwupbc,ibr,ier,jbr,jer,1,1)
++          call dump3('lwdnb',lwdnb,ibr,ier,jbr,jer,1,1)
++          call dump3('lwdnbc',lwdnbc,ibr,ier,jbr,jer,1,1)
++          call dump3('swupt',swupt,ibr,ier,jbr,jer,1,1)
++          call dump3('swuptc',swuptc,ibr,ier,jbr,jer,1,1)
++          call dump3('swdnt',swdnt,ibr,ier,jbr,jer,1,1)
++          call dump3('swdntc',swdntc,ibr,ier,jbr,jer,1,1)
++          call dump3('swupb',swupb,ibr,ier,jbr,jer,1,1)
++          call dump3('swupbc',swupbc,ibr,ier,jbr,jer,1,1)
++          call dump3('swdnb',swdnb,ibr,ier,jbr,jer,1,1)
++          call dump3('swdnbc',swdnbc,ibr,ier,jbr,jer,1,1)
++          call dump3('lwcf',lwcf,ibr,ier,jbr,jer,1,1)
++          call dump3('swcf',swcf,ibr,ier,jbr,jer,1,1)
++          call dump3('coszr',coszr,ibr,ier,jbr,jer,1,1)
++          call dump3('coszen',coszen,ibr,ier,jbr,jer,1,1)
++          call dump3('hrang',hrang,ibr,ier,jbr,jer,1,1)
++          call dump3('swddir',swddir,ibr,ier,jbr,jer,1,1)
++          call dump3('swddni',swddni,ibr,ier,jbr,jer,1,1)
++          call dump3('swddif',swddif,ibr,ier,jbr,jer,1,1)
++          call dump3('olr',olr,1,ni,1,nj,1,1)
++          call dump3('albd',albd,ibl,iel,jbl,jel,1,1)
++          call dump3('emiss',emiss,ibl,iel,jbl,jel,1,1)
++          call dump3('gsw',gsw,ibl,iel,jbl,jel,1,1)
++          call dump3('glw',glw,ibl,iel,jbl,jel,1,1)
++        endif
++        if( sfcmodel.eq.7 )then
++          ! MYJ surface layer: the stability arrays, the SLAB soil
++          ! temperatures, the roughness/viscous-sublayer state it carries
++          ! across steps (thz0, qz0, uz0, vz0, akhs, akms, zntmyj; z0base is
++          ! constant) and its 10-m diagnostics
++          call dump3('mol',mol,ibl,iel,jbl,jel,1,1)
++          call dump3('rmol',rmol,ibl,iel,jbl,jel,1,1)
++          call dump3('tslb',tslb,ibl,iel,jbl,jel,1,num_soil_layers)
++          call dump3('thz0',thz0,ibmyj,iemyj,jbmyj,jemyj,1,1)
++          call dump3('qz0',qz0,ibmyj,iemyj,jbmyj,jemyj,1,1)
++          call dump3('uz0',uz0,ibmyj,iemyj,jbmyj,jemyj,1,1)
++          call dump3('vz0',vz0,ibmyj,iemyj,jbmyj,jemyj,1,1)
++          call dump3('akhs',akhs,ibmyj,iemyj,jbmyj,jemyj,1,1)
++          call dump3('akms',akms,ibmyj,iemyj,jbmyj,jemyj,1,1)
++          call dump3('zntmyj',zntmyj,ibmyj,iemyj,jbmyj,jemyj,1,1)
++          call dump3('z0base',z0base,ibmyj,iemyj,jbmyj,jemyj,1,1)
++          call dump3('th10',th10,ibmyj,iemyj,jbmyj,jemyj,1,1)
++          call dump3('q10',q10,ibmyj,iemyj,jbmyj,jemyj,1,1)
++          call dump3('u10e',u10e,ibmyj,iemyj,jbmyj,jemyj,1,1)
++          call dump3('v10e',v10e,ibmyj,iemyj,jbmyj,jemyj,1,1)
++        endif
++        if( use_pbl .and. ipbl.eq.6 )then
++          ! MYJ PBL: hpbl, the PBL tendencies and diffusivities that
++          ! sfc_and_turb computed from the previous state (as for kmh..khv),
++          ! the TKE and mixing length it carries, and the mixed-layer depth
++          call dump3('hpbl',hpbl,ibl,iel,jbl,jel,1,1)
++          call dump3('thpten',thpten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('qvpten',qvpten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('qcpten',qcpten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('qipten',qipten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('upten',upten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('vpten',vpten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('xkzh',xkzh,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('xkzm',xkzm,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('tke_myj',tke_myj,ibmyj,iemyj,jbmyj,jemyj,kbmyj,kemyj)
++          call dump3('el_myj',el_myj,ibmyj,iemyj,jbmyj,jemyj,kbmyj,kemyj)
++          call dump3('mixht',mixht,ibmyj,iemyj,jbmyj,jemyj,1,1)
++        endif
++        if( sfcmodel.eq.4 )then
++          ! GFDL surface layer: the momentum roughness length it carries
++          ! across steps (znt is its thermal one) and its stability outputs
++          call dump3('mznt',mznt,ibl,iel,jbl,jel,1,1)
++          call dump3('mol',mol,ibl,iel,jbl,jel,1,1)
++          call dump3('rmol',rmol,ibl,iel,jbl,jel,1,1)
++          call dump3('zol',zol,ibl,iel,jbl,jel,1,1)
++          call dump3('br',br,ibl,iel,jbl,jel,1,1)
++          call dump3('gz1oz0',gz1oz0,ibl,iel,jbl,jel,1,1)
++          call dump3('psim',psim,ibl,iel,jbl,jel,1,1)
++          call dump3('psih',psih,ibl,iel,jbl,jel,1,1)
++        endif
++        if( use_pbl .and. ipbl.eq.3 )then
++          ! GFS-EDMF PBL: hpbl, the PBL tendencies and diffusivities that
++          ! sfc_and_turb computed from the previous state (as for kmh..khv)
++          call dump3('hpbl',hpbl,ibl,iel,jbl,jel,1,1)
++          call dump3('thpten',thpten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('qvpten',qvpten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('qcpten',qcpten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('upten',upten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('vpten',vpten,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('xkzh',xkzh,ibb,ieb,jbb,jeb,kbb,keb)
++          call dump3('xkzm',xkzm,ibb,ieb,jbb,jeb,kbb,keb)
++        endif
++        if( testcase.ge.1 .or. lspgrad.ge.2 )then
++          ! testcase forcing (base.F): large-scale w, prescribed
++          ! tendencies, geostrophic/gradient wind and large-scale pressure
++          ! gradient profiles (ulspg/vlspg: the last solve1's, lspgrad=2,3)
++          call dump1('wprof',wprof,kb,ke)
++          call dump1('ufrc',ufrc,kb,ke)
++          call dump1('vfrc',vfrc,kb,ke)
++          call dump1('thfrc',thfrc,kb,ke)
++          call dump1('qvfrc',qvfrc,kb,ke)
++          call dump1('ug',ug,kb,ke)
++          call dump1('vg',vg,kb,ke)
++          call dump1('dvdr',dvdr,kb,ke)
++          call dump1('ulspg',ulspg,kb,ke)
++          call dump1('vlspg',vlspg,kb,ke)
++        endif
++        if( testcase.eq.4 .or. testcase.eq.5 )then
++          ! simple radiation (testcase_simple_phys.F): o30 holds frad
++          call dump3('frad',o30,ibr,ier,jbr,jer,kbr,ker)
++          call dump3('zir',zir,ibr,ier,jbr,jer,1,1)
++        endif
++        if( testcase.ge.1 .and. testcase.le.7 .and. bbc.eq.3 .and. ( .not. use_pbl ) )then
++          ! max-gradient boundary-layer depth (turb.F, testcase 1-7)
++          call dump3('hpbl',hpbl,ibl,iel,jbl,jel,1,1)
++        endif
++        call dump_end()
+diff --git a/cm1r21.0/src/morrison.F b/cm1r21.0/src/morrison.F
+index 84661db..d9d56ae 100644
+--- a/cm1r21.0/src/morrison.F
++++ b/cm1r21.0/src/morrison.F
+@@ -104,6 +104,7 @@ MODULE module_mp_GRAUPEL
+ 
+    private
+    public :: graupel_init,mp_graupel
++   public :: graupel_dump_consts
+ 
+    REAL, PARAMETER :: PI = 3.1415926535897932384626434
+    REAL, PARAMETER :: xxx = 0.9189385332046727417803297
+@@ -6523,4 +6524,181 @@ END SUBROUTINE MP_GRAUPEL
+ !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+ !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+ 
++!-----------------------------------------------------------------------
++! cm1dump: write the module's switches and derived constants (graupel_init)
++
++SUBROUTINE GRAUPEL_DUMP_CONSTS()
++   use cm1dump, only : rdump_i,rdump_r,rdump_d
++   implicit none
++   integer :: nn
++   character(len=5) :: s
++   character(len=12) :: t
++   call rdump_i('iact',iact)
++   call rdump_i('inum',inum)
++   call rdump_i('iliq',iliq)
++   call rdump_i('inuc',inuc)
++   call rdump_i('ibase',ibase)
++   call rdump_i('isub',isub)
++   call rdump_i('igraup',igraup)
++   call rdump_i('ihail',ihail)
++   call rdump_i('irain',irain)
++   call rdump_r('ndcnst',ndcnst)
++   call rdump_r('ai',ai)
++   call rdump_r('ac',ac)
++   call rdump_r('as',as)
++   call rdump_r('ar',ar)
++   call rdump_r('ag',ag)
++   call rdump_r('bi',bi)
++   call rdump_r('bc',bc)
++   call rdump_r('bs',bs)
++   call rdump_r('br',br)
++   call rdump_r('bg',bg)
++   call rdump_r('r',r)
++   call rdump_r('rv',rv)
++   call rdump_r('cp',cp)
++   call rdump_r('ep_2',ep_2)
++   call rdump_r('cv',cv)
++   call rdump_r('cvv',cvv)
++   call rdump_r('cpv',cpv)
++   call rdump_r('cpl',cpl)
++   call rdump_r('cpi',cpi)
++   call rdump_r('xlv0',xlv0)
++   call rdump_r('xls0',xls0)
++   call rdump_r('lv1',lv1)
++   call rdump_r('lv2',lv2)
++   call rdump_r('ls1',ls1)
++   call rdump_r('ls2',ls2)
++   call rdump_r('rhosu',rhosu)
++   call rdump_r('rhow',rhow)
++   call rdump_r('rhoi',rhoi)
++   call rdump_r('rhosn',rhosn)
++   call rdump_r('rhog',rhog)
++   call rdump_r('aimm',aimm)
++   call rdump_r('bimm',bimm)
++   call rdump_r('ecr',ecr)
++   call rdump_r('dcs',dcs)
++   call rdump_r('mi0',mi0)
++   call rdump_r('mg0',mg0)
++   call rdump_r('f1s',f1s)
++   call rdump_r('f2s',f2s)
++   call rdump_r('f1r',f1r)
++   call rdump_r('f2r',f2r)
++   call rdump_r('g',g)
++   call rdump_r('qsmall',qsmall)
++   call rdump_r('qthr',qthr)
++   call rdump_r('ci',ci)
++   call rdump_r('di',di)
++   call rdump_r('cs',cs)
++   call rdump_r('ds',ds)
++   call rdump_r('cg',cg)
++   call rdump_r('dg',dg)
++   call rdump_r('eii',eii)
++   call rdump_r('eci',eci)
++   call rdump_r('rin',rin)
++   call rdump_r('tmelt',tmelt)
++   call rdump_r('cpw',cpw)
++   call rdump_r('c1',c1)
++   call rdump_r('k1',k1)
++   call rdump_r('mw',mw)
++   call rdump_r('osm',osm)
++   call rdump_r('vi',vi)
++   call rdump_r('epsm',epsm)
++   call rdump_r('rhoa',rhoa)
++   call rdump_r('map',map)
++   call rdump_r('ma',ma)
++   call rdump_r('rr',rr)
++   call rdump_r('bact',bact)
++   call rdump_r('rm1',rm1)
++   call rdump_r('rm2',rm2)
++   call rdump_r('nanew1',nanew1)
++   call rdump_r('nanew2',nanew2)
++   call rdump_r('sig1',sig1)
++   call rdump_r('sig2',sig2)
++   call rdump_r('f11',f11)
++   call rdump_r('f12',f12)
++   call rdump_r('f21',f21)
++   call rdump_r('f22',f22)
++   call rdump_r('mmult',mmult)
++   call rdump_r('lammaxi',lammaxi)
++   call rdump_r('lammini',lammini)
++   call rdump_r('lammaxr',lammaxr)
++   call rdump_r('lamminr',lamminr)
++   call rdump_r('lammaxs',lammaxs)
++   call rdump_r('lammins',lammins)
++   call rdump_r('lammaxg',lammaxg)
++   call rdump_r('lamming',lamming)
++   call rdump_r('d_b',d_b)
++   call rdump_r('cons1',cons1)
++   call rdump_r('cons2',cons2)
++   call rdump_r('cons3',cons3)
++   call rdump_r('cons4',cons4)
++   call rdump_r('cons5',cons5)
++   call rdump_r('cons6',cons6)
++   call rdump_r('cons7',cons7)
++   call rdump_r('cons8',cons8)
++   call rdump_r('cons9',cons9)
++   call rdump_r('cons10',cons10)
++   call rdump_r('cons11',cons11)
++   call rdump_r('cons12',cons12)
++   call rdump_r('cons13',cons13)
++   call rdump_r('cons14',cons14)
++   call rdump_r('cons15',cons15)
++   call rdump_r('cons16',cons16)
++   call rdump_r('cons17',cons17)
++   call rdump_r('cons18',cons18)
++   call rdump_r('cons19',cons19)
++   call rdump_r('cons20',cons20)
++   call rdump_r('cons21',cons21)
++   call rdump_r('cons22',cons22)
++   call rdump_r('cons23',cons23)
++   call rdump_r('cons24',cons24)
++   call rdump_r('cons25',cons25)
++   call rdump_r('cons26',cons26)
++   call rdump_r('cons27',cons27)
++   call rdump_r('cons28',cons28)
++   call rdump_r('cons29',cons29)
++   call rdump_r('cons30',cons30)
++   call rdump_r('cons31',cons31)
++   call rdump_r('cons32',cons32)
++   call rdump_r('cons33',cons33)
++   call rdump_r('cons34',cons34)
++   call rdump_r('cons35',cons35)
++   call rdump_r('cons36',cons36)
++   call rdump_r('cons37',cons37)
++   call rdump_r('cons38',cons38)
++   call rdump_r('cons39',cons39)
++   call rdump_r('cons40',cons40)
++   call rdump_r('cons41',cons41)
++   do nn=1,16
++     write(s,'(a,i2.2)') 'dnu',nn
++     call rdump_r(s,dnu(nn))
++   enddo
++   ! radar reflectivity (radar_init, graupel_init):
++   call rdump_d('K_w',K_w)
++   call rdump_d('PI5',PI5)
++   call rdump_d('lamda4',lamda4)
++   call rdump_d('m_w_0_re',dble(m_w_0))
++   call rdump_d('m_w_0_im',aimag(m_w_0))
++   call rdump_d('m_i_0_re',dble(m_i_0))
++   call rdump_d('m_i_0_im',aimag(m_i_0))
++   do nn=1,nbins+1
++     write(t,'(a,i3.3)') 'simpson',nn
++     call rdump_d(t,simpson(nn))
++   enddo
++   do nn=1,nbins
++     write(t,'(a,i3.3)') 'Dr',nn
++     call rdump_d(t,Dr(nn))
++     write(t,'(a,i3.3)') 'dtr',nn
++     call rdump_d(t,dtr(nn))
++     write(t,'(a,i3.3)') 'Dds',nn
++     call rdump_d(t,Dds(nn))
++     write(t,'(a,i3.3)') 'dts',nn
++     call rdump_d(t,dts(nn))
++     write(t,'(a,i3.3)') 'Ddg',nn
++     call rdump_d(t,Ddg(nn))
++     write(t,'(a,i3.3)') 'dtg',nn
++     call rdump_d(t,dtg(nn))
++   enddo
++END SUBROUTINE GRAUPEL_DUMP_CONSTS
++
+ END MODULE module_mp_GRAUPEL 
+\ No newline at end of file
+diff --git a/cm1r21.0/src/mp_driver.F b/cm1r21.0/src/mp_driver.F
+index 4e1a8e2..448c374 100644
+--- a/cm1r21.0/src/mp_driver.F
++++ b/cm1r21.0/src/mp_driver.F
+@@ -34,6 +34,8 @@
+     use module_mp_thompson , only : mp_gt_driver
+     use lfoice_module, only : lfo_ice_drive,lfoice_init
+     use module_mp_graupel , only : mp_graupel
++    use cm1dump , only : rdump_due
++    use cm1dump_morrison , only : dump_morrison
+     use module_mp_nssl_2mom, only : nssl_2mom_driver
+     use module_mp_p3, only : mp_p3_wrapper_wrf,mp_p3_wrapper_wrf_2cat
+     use module_mp_jensen_ishmael , only : mp_jensen_ishmael
+@@ -543,6 +545,20 @@
+                             dum1, prs, zh, kzcb)
+           ! Call microphysics scheme:
+         
++          IF( rdump_due('morrison',nstep) )THEN
++          call dump_morrison('in',' ',nstep,dum1,dum5,                            &
++                          q3d(ib,jb,kb, 1),q3d(ib,jb,kb, 2),q3d(ib,jb,kb, 3), &
++                          q3d(ib,jb,kb, 4),q3d(ib,jb,kb, 5),q3d(ib,jb,kb, 6), &
++                          q3d(ib,jb,kb, 7),q3d(ib,jb,kb, 8),q3d(ib,jb,kb, 9), &
++                          q3d(ib,jb,kb,10),ppten,                             &
++                               prs,rho,dt,dum4,w3d,rain,prate,                &
++                          effc,effi,effs,effr,effg,effis,                     &
++                          qbudget(1),qbudget(2),qbudget(5),qbudget(6),        &
++                          ruh,rvh,rmh,dum3,getdbz,                            &
++                          qten(ib,jb,kb,nqc),qten(ib,jb,kb,nqr),qten(ib,jb,kb,nqi),  &
++                          qten(ib,jb,kb,nqs),qten(ib,jb,kb,nqg),getvt,dorad,  &
++                          dotbud,doqbud,tdiag,qdiag,out3d,kzcb)
++          ENDIF
+           call MP_GRAUPEL(nstep,dum1,dum5,                            &
+                           q3d(ib,jb,kb, 1),q3d(ib,jb,kb, 2),q3d(ib,jb,kb, 3), &
+                           q3d(ib,jb,kb, 4),q3d(ib,jb,kb, 5),q3d(ib,jb,kb, 6), &
+@@ -555,6 +571,20 @@
+                           qten(ib,jb,kb,nqc),qten(ib,jb,kb,nqr),qten(ib,jb,kb,nqi),  &
+                           qten(ib,jb,kb,nqs),qten(ib,jb,kb,nqg),getvt,dorad,  &
+                           dotbud,doqbud,tdiag,qdiag,out3d,kzcb)
++          IF( rdump_due('morrison',nstep) )THEN
++          call dump_morrison('out',' ',nstep,dum1,dum5,                            &
++                          q3d(ib,jb,kb, 1),q3d(ib,jb,kb, 2),q3d(ib,jb,kb, 3), &
++                          q3d(ib,jb,kb, 4),q3d(ib,jb,kb, 5),q3d(ib,jb,kb, 6), &
++                          q3d(ib,jb,kb, 7),q3d(ib,jb,kb, 8),q3d(ib,jb,kb, 9), &
++                          q3d(ib,jb,kb,10),ppten,                             &
++                               prs,rho,dt,dum4,w3d,rain,prate,                &
++                          effc,effi,effs,effr,effg,effis,                     &
++                          qbudget(1),qbudget(2),qbudget(5),qbudget(6),        &
++                          ruh,rvh,rmh,dum3,getdbz,                            &
++                          qten(ib,jb,kb,nqc),qten(ib,jb,kb,nqr),qten(ib,jb,kb,nqi),  &
++                          qten(ib,jb,kb,nqs),qten(ib,jb,kb,nqg),getvt,dorad,  &
++                          dotbud,doqbud,tdiag,qdiag,out3d,kzcb)
++          ENDIF
+ 
+           IF(numq.eq.11)THEN
+             ! ppten stores ncc:
+diff --git a/cm1r21.0/src/radiation_driver.F b/cm1r21.0/src/radiation_driver.F
+index cf77b6a..2acb13a 100644
+--- a/cm1r21.0/src/radiation_driver.F
++++ b/cm1r21.0/src/radiation_driver.F
+@@ -28,6 +28,8 @@
+                                    ncosss,nfdirir,nfdifir,nfdirpar,nfdifpar
+       use module_ra_rrtmg_lw , only : rrtmg_lwrad, nbg, pbg
+       use module_ra_rrtmg_sw , only : rrtmg_swrad
++      use cm1dump , only : rdump_due
++      use cm1dump_rrtmg , only : dump_rrtmg
+       implicit none
+ 
+       double precision, intent(in) :: mtime
+@@ -101,6 +103,7 @@
+ 
+       integer, parameter :: cldovrlp = 2
+       integer, parameter :: calc_clean_atm_diag = 0
++      character(len=3) :: rdio
+ 
+ !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+ !cc   begin radiation  ccccccccccccccccccccccccccccccccccccccccccccccccc
+@@ -737,6 +740,8 @@
+              ! perturbation prs-prs0 at level 2 exceeds that at level 1 by
+              ! more than the base-state difference (about 120 Pa for a 10-m
+              ! spacing).
++        rdio = 'in'
++#include "cm1dump_rrtmg.inc"
+              CALL RRTMG_LWRAD(                                      &
+                   RTHRATENLW=lwten,lwtenc=lwtenc,                   &
+                   LWUPT=LWUPT,LWUPTC=LWUPTC,                        &
+@@ -765,6 +770,8 @@
+                   ims=ib ,ime=ie   , jms=jb ,jme=je   , kms=kb ,kme=ke ,            &
+                   its=1  ,ite=ni   , jts=1  ,jte=nj   , kts=1  ,kte=nk ,            &
+                   mp_physics=mp_physics,co2out=co2out               )
++        rdio = 'lw'
++#include "cm1dump_rrtmg.inc"
+ 
+ 
+             !$omp parallel do default(shared)  &
+@@ -835,6 +842,8 @@
+                      swddir=swddir,swddni=swddni,swddif=swddif,         & ! jararias 2013/08/10
+                      swdownc=swdownc, swddnic=swddnic, swddirc=swddirc, &
+                      xcoszen=coszen,yr=yr,julian=julian,mp_physics=mp_physics,co2out=co2out ) ! jararias 2013/08/14
++        rdio = 'sw'
++#include "cm1dump_rrtmg.inc"
+ 
+             if( nstep.le.1 .and. myid.eq.0 ) print *,'  co2 = ',co2out
+ 
+@@ -857,6 +866,8 @@
+           enddo
+           enddo
+         ENDIF
++        rdio = 'out'
++#include "cm1dump_rrtmg.inc"
+ 
+       ENDIF  rad_opt
+ 
+diff --git a/cm1r21.0/src/solve3.F b/cm1r21.0/src/solve3.F
+index 5f375d5..5e7aa4d 100644
+--- a/cm1r21.0/src/solve3.F
++++ b/cm1r21.0/src/solve3.F
+@@ -123,6 +123,8 @@
+       use bc_module
+       use comm_module
+       use adv_routines, only : movesfc
++      use cm1dump , only : rdump_due
++      use cm1dump_movesfc , only : dump_movesfc
+       use misclibs
+       use parcel_module, only : parcel_driver
+       use lsnudge_module
+@@ -790,6 +792,9 @@
+ !cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+ 
+ 
++      if( imove.eq.1 .and. rdump_due('movesfc',nstep) )  &
++        call dump_movesfc('in',' ',nstep,num_soil_layers,dt,uh,vh,znt,ust,hfx,qfx,qsfc,tsk,tmn,tslb,rain)
++
+       ! cm1r19.6  (preliminary ... needs more testing)
+       IF( imove.eq.1 )THEN
+       IF( (sfcmodel.eq.2) .or. (sfcmodel.eq.3) .or. (sfcmodel.eq.4) )THEN
+@@ -854,6 +859,9 @@
+ 
+     ENDIF
+ 
++      if( imove.eq.1 .and. rdump_due('movesfc',nstep) )  &
++        call dump_movesfc('out',' ',nstep,num_soil_layers,dt,uh,vh,znt,ust,hfx,qfx,qsfc,tsk,tmn,tslb,rain)
++
+ !--------------------------------------------------------------------
+ ! Maximum horizontal wind speed at lowest model level: 
+ ! (include domain movement in calculation)
+diff --git a/cm1r21.0/src/turb.F b/cm1r21.0/src/turb.F
+index e0a9892..46c9a1f 100644
+--- a/cm1r21.0/src/turb.F
++++ b/cm1r21.0/src/turb.F
+@@ -4,6 +4,7 @@
+ 
+   private
+   public :: sfc_and_turb,getepst,getepsd,tkebc,calcnm,calcdef,turbsmag
++  public :: tkekm,gettau   ! cm1dump: for oracle/replay
+ 
+   real :: turbfac,t2pfac
+ 

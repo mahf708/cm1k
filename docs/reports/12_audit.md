@@ -11,7 +11,7 @@ settled by a test was tested. This page has the results, what each reviewer foun
 - PR 16 made CPU runs 14 to 28% slower because of the fused advection kernels, not because of the solver as guessed before. It stays.
 - Some settings were accepted and did nothing, and some checks could pass without checking. These are fixed, with tests.
 - One published number was wrong: 4 of 16 double-precision RICO members pass the 3 sigma rule, not 5. The verdict does not change.
-- One decision is needed before production: `rad_full_sun` ([issue 19](https://github.com/mahf708/cm1k/issues/19)).
+- One decision was needed before production: `rad_full_sun` ([issue 19](https://github.com/mahf708/cm1k/issues/19)). Maria made it on by default in cm1-ucla `e640474` and cm1k follows (21 Dec).
 
 ## Double precision: same bits
 
@@ -176,7 +176,7 @@ ranks and through `cm1k_validate --tol 0` against the Fortran: single steps and 
 
 | [Issue](https://github.com/mahf708/cm1k/issues) | State |
 |---|---|
-| [19](https://github.com/mahf708/cm1k/issues/19) Correct the 7.2% of sunlight that CM1 loses under a low model top? | waits for a decision by Naser and Maria |
+| [19](https://github.com/mahf708/cm1k/issues/19) Correct the 7.2% of sunlight that CM1 loses under a low model top? | closed 21 Dec: on by default, as in cm1-ucla `e640474` (report 07) |
 | [20](https://github.com/mahf708/cm1k/issues/20) MAGPIE case | waits for its input files |
 | [21](https://github.com/mahf708/cm1k/issues/21) Rehearse an interrupted full-size run | done at small size ([report 05](05_restart.md)); the first long run should do the rest |
 | [22](https://github.com/mahf708/cm1k/issues/22) Budget of water and energy | done: the budgets close; the microphysics makes 1.4% of the evaporated water ([report 06](06_io.md)) |

@@ -70,7 +70,7 @@ struct Config {
     Real ctrlat = 0, ctrlon = 0;            // of the whole domain [degrees]
     int year = 2000, month = 1, day = 1, hour = 0, minute = 0, second = 0;   // UTC at t = 0
     // device memory for its work arrays; not a CM1 option (environment CM1K_RRTMG_SCRATCH_GIB)
-    bool full_sun = false;       // rad_full_sun = 1, not a variable of CM1 (rrtmg::Rrtmg::Options)
+    bool full_sun = true;        // rad_full_sun (&param11 of cm1-ucla, default 1; rrtmg::Rrtmg::Options)
     bool fix_swddni = false;     // direct normal sunlight stays finite at sunrise (diagnostic only)
     bool index_seeds = false;    // rad_index_seeds = 1: cloud samples from the column's number, not from its pressure
     bool keep_cldfra = false;    // 3-d cloud fraction for the snapshots (output_radten_cldfra = 1)

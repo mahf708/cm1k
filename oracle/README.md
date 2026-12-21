@@ -1,12 +1,14 @@
 # Fortran oracle
 
-The Fortran CM1 (cm1-ucla, r21.0, commit `78c10fc`) is the reference that cm1k is checked against, bit for bit.
+The Fortran CM1 (cm1-ucla, r21.0, commit `e640474`) is the reference that cm1k is checked against, bit for bit.
+The references made before 21 December 2026 are from `78c10fc`, which is `e640474` with `rad_full_sun = 0` and
+the start minute ignored; `cm1k_validate` sets `rad_full_sun = 0` for a reference whose namelist does not name it.
 This directory holds what is needed to rebuild the instrumented Fortran and every reference data set.
 Where the data sets are: [docs/LOCATIONS.md](../docs/LOCATIONS.md).
 
 | File | Purpose |
 |---|---|
-| `cm1dump.patch` | All source changes against cm1-ucla `78c10fc`: the dump code and its hooks. No change to the model's arithmetic |
+| `cm1dump.patch` | All source changes against cm1-ucla `e640474`: the dump code and its hooks. No change to the model's arithmetic. `cm1dump_78c10fc.patch`: the same against `78c10fc` (`build.sh` takes it for `CM1_PIN=78c10fc`) |
 | `exact_mass.patch` | Optional: an exact dry-mass sum, so that DP results do not depend on the rank count and match cm1k bit for bit |
 | `set_makefile.py`, `env_cpu.sh`, `build.sh` | Perlmutter GNU flags for single (SP) and double (DP) precision, modules, full build |
 | `run/rrun.sh` | One run: namelist edits (more with `EXTRA="sfcmodel=3 set_flx=0"`), dump settings, launch |
@@ -42,7 +44,9 @@ oracle/build.sh dp oracle_dp
 - gfortran 14.3 (PrgEnv-gnu 8.7.0), cray-mpich 9.1.0, parallel netCDF 4.9.2.3. `-O2 -march=native -ffp-contract=off`.
 - DP adds `-fdefault-real-8 -fdefault-double-8`, maps the MPI real types to 8 bytes, and maps the 4-byte kind that RRTMG
   longwave hard-codes to the default real.
-- `rrun.sh` reads namelists from `$CM1PORT/cm1-ucla`.
+- `CM1_PIN` picks another commit of `$CM1_SRC` (default `e640474`).
+- `rrun.sh` reads namelists from `$CM1PORT/cm1-ucla`, or from `CM1_UCLA`. `ADD11="name=value ..."` adds
+  entries to `&param11` that the case namelists do not have, such as `rad_full_sun=1`.
 
 ## Run
 

@@ -92,7 +92,7 @@ TEST_CASE("Options that are not ported throw", "[config]") {
   const std::pair<const char*, const char*> bad[] = {
     {"psolver", "2"}, {"wbc", "2"}, {"terrain_flag", ".true."}, {"adapt_dt", "2"}, {"ptype", "3"}, {"hadvordrs", "6"},
     {"idiss", "1"}, {"rterm", "1"}, {"testcase", "14"}, {"do_lsnudge", ".true."}, {"stretch_x", "1"},
-    {"imove", "2"}, {"iconly", "1"}, {"iprcl", "1"}, {"bbc", "2"}, {"bbc", "3"}, {"tbc", "2"}};
+    {"imove", "2"}, {"iconly", "1"}, {"iprcl", "1"}, {"bbc", "2"}, {"bbc", "3"}, {"tbc", "2"}, {"rad_full_sun", "2"}};
   for (const auto& [k, v] : bad) {
     Namelist m = nl;
     m.set(k, v);
@@ -100,7 +100,8 @@ TEST_CASE("Options that are not ported throw", "[config]") {
     REQUIRE_THROWS(Config::from_namelist(m));
   }
   REQUIRE_THROWS(Namelist::from_string("&param2\n psolvr = 3,\n/\n").check_cm1_names());
-  REQUIRE_NOTHROW(Namelist::from_string("&cm1k\n rad_full_sun = 1,\n/\n").check_cm1_names());
+  REQUIRE_NOTHROW(Namelist::from_string("&param11\n rad_full_sun = 0,\n/\n").check_cm1_names());   // cm1-ucla since e640474
+  REQUIRE(c.radiation.full_sun);   // on unless rad_full_sun = 0
   REQUIRE(Namelist::known("rad_full_sun"));
   {   // cm1k's own options are off unless asked for
     REQUIRE_FALSE((c.budgets || c.fix_wdiff || c.fix_free_slip || c.fix_calm_znt || c.fallvel || !c.swaths.empty()));

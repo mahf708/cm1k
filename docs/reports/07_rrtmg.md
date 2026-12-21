@@ -6,10 +6,12 @@ reference calls, with and without ice, by day and night, and in a free run of 39
 steps of RICO across sunset. Double precision has the Fortran's bits on CPU; on an
 A100 RRTMG differs by at most 2e-11 of the largest value, for equal inputs.
 
-**For the 20 m isotropic grid (8 km top), decide on this before a production run:** CM1's
-shortwave loses **7.2% of the sunlight** when the model top is below the 191 hPa
-level (about 12 km). cm1k does the same by default, warns, and corrects it with
-`rad_full_sun = 1`. See "Flaws of the Fortran".
+**Sunlight under a low model top (decided 21 Dec 2026):** stock CM1's shortwave loses
+**7.2% of the sunlight** when the model top is below the 191 hPa level (about 12 km),
+as the 20 m grid with an 8 km top has. cm1-ucla corrects it since `e640474` with
+`rad_full_sun = 1`, its default, and cm1k does the same with the same bits.
+`rad_full_sun = 0` gives stock CM1, and cm1k then warns. See "Flaws of the Fortran" and
+"What the corrected sunlight changes".
 
 ## Design
 
@@ -55,6 +57,11 @@ fluxes of a call from the model's state; `stages` every part of a step; `run` a 
 | Supercell with ice | `stages 301 601 901` | identical | identical | identical | below 2e-10 |
 | RICO sunset | `run`, 384 steps (64 CPU ranks, 4 A100s) | identical | identical | identical for 390 steps, if the Fortran has `exact_mass.patch` | not bitwise comparable |
 
+**Against cm1-ucla `e640474`** (21 Dec; `rad_full_sun = 1`, start at 13:30 so that the minute counts; RICO,
+`oracle6_sp`): `rad 12` and `stages 13` on one rank are identical on CPU and on an A100 (46 and 118 fields), and a free
+run of 2980 steps through the day on 64 CPU ranks is identical at steps 2, 13, 2880, 2881, 2890, 2976, 2977 and 2980
+(152 fields). The older references, from `78c10fc`, still pass: `cm1k_validate` reads them with `rad_full_sun = 0`.
+
 **Double precision on the A100** had its own exponential and power functions when this table was made. (With glibc's, all
 114 comparisons of a 600-step run with radiation have the Fortran's bits, [report 12](12_audit.md).) The
 cloud fraction jumps where the humidity reaches saturation: there, a change in the
@@ -97,8 +104,8 @@ Cloudy columns by day cost most: 1.7 times the cost of clear columns at night.
 
 ## Flaws of the Fortran
 
-Kept by default, because the references have them. Reported in
-[cm1-ucla issue 2](https://github.com/mchinita/cm1-ucla/issues/2).
+Reported in [cm1-ucla issue 2](https://github.com/mchinita/cm1-ucla/issues/2). cm1-ucla `e640474` fixed
+the first two, and cm1k follows it; the references made before then have both.
 
 1. **Lost sunlight under a low model top.** RRTMG's shortwave gets the sunlight of five of its
    14 bands at the first layer above 96 hPa. CM1 puts one layer between the model top and
@@ -106,16 +113,49 @@ Kept by default, because the references have them. Reported in
    no layer is above 96 hPa and these bands stay dark. In the Fortran's own output
    for RICO the sunlight at the top is 949.7 W/m2 instead of 1023.5 (7.2% less); SS11
    loses the same share; the supercell, with its top at 58 hPa, loses nothing. The 20 m grid with
-   an 8 km top is affected. `rad_full_sun = 1` (`cm1k_run --set rad_full_sun=1`, which `cm1k_run` refused until 20 Dec)
-   gives these bands their light; then the flux at the top equals the solar constant
-   times the cosine of the zenith angle to 2e-5, and runs with a high top do not change.
-2. **The start minute does not move the sun.** The hour angle uses `hour` but not `minute` and
-   `second`. A start at 21:38 has the sun of 21:00. cm1k warns; start on the hour, or
-   shift `ctrlon` by 15 degrees per hour.
+   an 8 km top is affected. `rad_full_sun = 1` gives these bands their light; then the flux
+   at the top equals the solar constant times the cosine of the zenith angle to 2e-5, and runs
+   with a high top do not change. It is the default of cm1-ucla since `e640474` (in `&param11`)
+   and of cm1k since 21 Dec; `rad_full_sun = 0` brings the loss back, and cm1k then warns.
+2. **The start minute did not move the sun.** Until `e640474` the hour angle used `hour` but not
+   `minute` and `second`: a start at 21:38 had the sun of 21:00. Both models now count them.
 
 3. **Direct beam at sunrise.** `swddni` is divided by the sine of the sun's height without a limit. It is output only.
    `fix_swddni = 1` keeps it below the sunlight that arrives.
 4. **Pressure that rises with height near 96 hPa** would read outside the gas tables. cm1k stops with a message instead.
+
+## What the corrected sunlight changes
+
+Maria asked for this in [cm1-ucla issue 2](https://github.com/mchinita/cm1-ucla/issues/2). SS11 by day in the Fortran
+(cm1-ucla `e640474`; testcase 16 is not in cm1k): 128 x 128 x 300 points at 100 m x 20 m (top 6 km), 6 h from 18 UTC
+(about 09:40 local), RRTMG every 60 s, 4 members with `rad_full_sun = 0` and 4 with 1. The members start 0, 2, 4 and
+6 minutes later; that is the only difference between them. Means over hours 1 to 6 (hour 0 to 1 is spin-up);
+the standard error is that of the difference of two means of 4 members.
+
+| | `rad_full_sun = 0` (stock) | `= 1` | 1 - 0 | s.e. |
+|---|---|---|---|---|
+| SW down at the top (W/m2) | 1112 | 1198 | +86.4 (+7.8%) | 2.3 |
+| Cloud cover | 0.864 | 0.832 | -0.032 | 0.007 |
+| LWP (g/m2) | 20.9 | 16.5 | -4.4 (-21%) | 0.2 |
+| SW up at the top (W/m2) | 242.4 | 228.1 | -14.4 | 1.1 |
+| SW down at the surface (W/m2) | 734.3 | 781.3 | +47.0 | 1.7 |
+| SW cloud effect (W/m2) | -135.3 | -113.2 | +22.1 | 1.0 |
+| Latent heat flux (W/m2) | 71.5 | 70.7 | -0.8 | 0.03 |
+| Sensible heat flux (W/m2) | 7.14 | 7.15 | +0.01 | 0.004 |
+| Inversion height (m) | 941.8 | 924.1 | -17.8 | 0.3 |
+
+- The light that comes back is that of bands 16, 17 and 27 to 29, which stock RRTMG puts in at the first layer above
+  96 hPa. A good part of it reaches the cloud and the surface: the cloud layer (810 m) heats 12.1 instead of
+  10.3 K/day (+17%), the clear air below it +0.2 to +0.3 K/day, the free troposphere +0.1 to +0.6 K/day (more with height).
+- The cloud thins: LWP is 21% lower on average, and 20 to 30% lower in hours 1, 2 and 5. Cover falls most when the deck breaks
+  up (0.64 against 0.54 in hour 6). The inversion stays 18 m lower. The surface fluxes barely move: the sea temperature is
+  prescribed, and the extra sunlight goes into the atmosphere.
+- Caveats: a coarse grid for stratocumulus (Maria's case runs at 35 m x 5 m), a thin cloud (20 g/m2), 6 h, and members
+  from shifted starts. The direction and size are clear (all differences above are more than 10 standard errors, the
+  surface fluxes apart), the exact numbers would change on the production grid.
+- Scripts: `W/issues/sun/fss.sh` (one run), `ana/ss11.py` (the table), `ana/plot_ss11.py` (the figure).
+
+![SS11 by day with rad_full_sun 0 and 1](img/07_ss11_full_sun.png)
 
 ## Tests
 
