@@ -1,16 +1,28 @@
 # A trillion points on Frontier
 
-20 December 2026. Code: branch `claude/tera`. Single precision. **The run at 1e12 points worked; the same steps on 4,096 nodes are queued.**
+20 December 2026. Code: branch `claude/tera`. Single precision. **1e12 points ran on 1,024 and on 4,096 nodes, with the same checksums.**
 
 **Result so far: 1e12 points should fit on 1,024 nodes: their share per GCD ran on one node and used 52 of 64 GiB. What limits a tera-LES is the cost, not the memory.** With the changes below,
 the GPU share of a 1e12-point run on 4,096 nodes takes 0.59 s per step in clear sky instead of 0.82 s, with the same bits.
 
-## 1e12 points on 1,024 nodes
+## 1e12 points on 1,024 and 4,096 nodes
 
 Job 6207213, 20 December 19:11 Eastern, 1 minute 29 s: 29240 x 29240 x 1170 = 1.0003e12 points on 8,192 GCDs (64 x 128 ranks, 457 x 228 x 1170 each), all physics,
 clear sky, 20 steps of 0.342 s. **2.708 s/step, 3.69e11 point-steps/s.** One node with the same share per GCD takes 2.60 to 2.68 s/step, so weak scaling from 1 to
 1,024 nodes is 96 to 99% efficient. The initial state took 11 s, one radiation call 10 s. Checksum after 20 steps `36d0f9c37267ac82`; node list in
 `T/runs/tera1.6207213/nodelist.txt`. Binary: this branch before the merge with PR 38 (`T/bin/cm1k_run.s1`), which gives the same bits at that size.
+
+Job 6208281 (debug QOS, 21 December 00:01 Eastern, 41 s) ran the same 20 steps on 4,096 nodes (32,768 GCDs, 128 x 256 ranks, 228 x 114 x 1170 each): **0.615 s/step,
+1.63e12 point-steps/s**, with the same checksums at steps 0, 10 and 20 as on 1,024 nodes (other nodes, `T/runs/tera4.6208281/nodelist.txt`). The same share on 8 nodes
+took 0.587 s, so weak scaling from 8 to 4,096 nodes is 95% efficient. From 1,024 to 4,096 nodes a step became 4.4 times faster: more than linear, since the smaller share
+is faster per point. The initial state took 3 s and a radiation call 2.5 s.
+
+| Nodes | GCDs | Points per GCD | s/step | Point-steps/s per node |
+|---|---|---|---|---|
+| 1 (share of 1,024) | 8 | 1.22e8 | 2.60 to 2.68 | 3.6e8 to 3.75e8 |
+| 1,024 | 8,192 | 1.22e8 | 2.708 | 3.61e8 |
+| 8 (share of 4,096) | 64 | 3.04e7 | 0.587 | 4.14e8 |
+| 4,096 | 32,768 | 3.04e7 | 0.615 | 3.97e8 |
 
 ## The grid
 
@@ -68,11 +80,11 @@ Clouds made a step 1.27 times as long on main. Clear steps became 1.40 times fas
 
 | 200 km, 6.84 m, 1e12 points | 1,024 nodes | 4,096 nodes |
 |---|---|---|
-| Node-hours per simulated day, clear | 187,000 to 192,000 | 169,000 |
-| Same, RICO-like clouds | 280,000 to 285,000 | 250,000 |
-| Simulated hours per day of wall time, with clouds | 2.1 | 9.4 |
+| Node-hours per simulated day, clear (measured step) | 195,000 | 177,000 |
+| Same, RICO-like clouds (clear x 1.5, from one GCD) | 290,000 | 260,000 |
+| Simulated hours per day of wall time, with clouds | 2.0 | 9.0 |
 
-These are extrapolated from 8 and 64 GCDs, assuming flat weak scaling. The same estimate with main is 300,000 on 4,096 nodes. One simulated hour costs 10,000 to 12,000 node-hours. The 354 km
+The clear steps are measured at full size; the cloud factor comes from one GCD. The same estimate with main (before PR 39) is 300,000 on 4,096 nodes. One simulated hour costs 10,000 to 12,000 node-hours. The 354 km
 box at 10 m needs 32% fewer steps per day, so about 32% less.
 
 ## Next to earlier giga-LES
@@ -81,7 +93,7 @@ box at 10 m needs 32% fewer steps per day, so about 32% less.
 |---|---|---|---|---|---|
 | Khairoutdinov et al. 2009 | 1.07e9 | 100 m, 205 km box, 256 levels | 2 s | 2,048 Blue Gene/L processors | 1 day in about six days |
 | Bogenschutz et al. 2025 (DP-SCREAMv1), same case | about 1e9 | 100 m | | 512 Perlmutter GPU nodes | 12.6 days per day |
-| This plan | 1.0e12 | 6.84 m, 200 km box, 1170 levels | 0.34 s | 4,096 Frontier nodes | 0.4 days per day (estimate) |
+| This work | 1.0e12 | 6.84 m, 200 km box, 1170 levels | 0.34 s | 4,096 Frontier nodes | 0.56 days per day clear (20 steps measured), about 0.37 with clouds |
 
 The cases differ (deep convection there, shallow here), so only size and throughput compare. A simulated day of tera-LES has about 5,500 times the point-steps of the 2009 run.
 
