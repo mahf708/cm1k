@@ -63,3 +63,33 @@ views.py ... --join      # with FFMPEG set to an ffmpeg that has libx264
 ```
 
 The Python environment needs numpy, scipy, matplotlib, netCDF4, numba, pillow and an ffmpeg with libx264 (imageio-ffmpeg has one).
+
+## BOMEX next to the 1969 photographs
+
+| file | what it shows |
+|---|---|
+| `bomex_1969_pair.png` | B-57 plate 22 of 22 June 1969 (14:52 GMT, 13.1 N 56 W, from 15.8 km) and cm1k BOMEX at hour 4, straight down at the same scale. |
+| `bomex_1969.png` | Four plates (21 to 24) and four cm1k hours in 12.5 km squares, with cloud sizes, distance to the nearest cloud and clustering. |
+
+The photographs are from the NOAA "BOMEX Period III High-Level Cloud Photography Atlas" (1971,
+https://repository.library.noaa.gov/view/noaa/26573), a US government work, page 62 of the PDF: the south leg of 22 June, inside
+the BOMEX square, on one of the days behind the BOMEX case of Siebesma et al. (2003). `scripts/gallery/photos1969.py` says how a
+panoramic plate is put on the ground and how clouds are counted. Two limits matter:
+
+- The scale is 71 m per pixel at nadir, from how much consecutive plates overlap (61 s apart at 400 kt). Taking the scan as
+  180 degrees between the dark bands at the ends of a plate instead gives 76 m. The scale is therefore known to about 7%.
+- The printed plates are blurred to roughly 200 m. cm1k is smoothed the same way before its clouds are counted, so clouds
+  smaller than about 250 m are not compared.
+
+What it shows, for hours 3 to 6 of cm1k against plates 21 to 24:
+
+- Cloud cover is 11% in cm1k (5 to 18% across thresholds) against 16% in the photographs.
+- Median cloud size is 400 m against 440 m.
+- cm1k has fewer clouds larger than 1 km: 2.3 per 100 km² against 5.6.
+- cm1k has much less clear sea far from any cloud: 6% of it is more than 1 km from a cloud against 25%, and 0.3% more than 1.5 km against 13%.
+- cm1k is less clustered: Iorg 0.33 against 0.43.
+
+The 12.8 km domain is one suspect for the last three, and a BOMEX run on a 25.6 km domain is testing it.
+`scripts/gallery/aster2006.py` makes the same comparison with the two 140 m ASTER cloud masks of Zhao and Di Girolamo (2006,
+Figure 4). That figure is not in the repository because the masks are from a journal figure. It is in
+`/pscratch/sd/m/mahf708/cm1port/viz/fig/trades_aster.png`.
