@@ -42,7 +42,7 @@ KOKKOS_INLINE_FUNCTION Real pw(Real x, Real y) { return libm::pow(x, y); }
 struct Column {
   Params p;
   int nk, eqtset, radopt;
-  bool getvt, dorad, dorad6;
+  bool getvt, dorad, dorad6, fix_clip;
   Real dt, rdt, tsmall, qsmall;
   FArray1 pi0, th0, dzq;
   FArray3 t, prs, rho, pp3d, th3d;
@@ -59,6 +59,7 @@ private:
   KOKKOS_INLINE_FUNCTION void column(int i, int j, int ic, int& err) const;
   KOKKOS_INLINE_FUNCTION int micro(int i, int j, int ic, Real& precrt) const;
   KOKKOS_INLINE_FUNCTION void pdefq(int i, int j, int n, Real rmax) const;
+  KOKKOS_INLINE_FUNCTION void refill(int i, int j, int ic) const;
 
   // Seifert-Beheng shape parameter, interpolated in dnu
   KOKKOS_INLINE_FUNCTION Real nu_of_pgam(Real pgam) const {
@@ -1591,12 +1592,35 @@ KOKKOS_INLINE_FUNCTION void Column::pdefq(int i, int j, int n, Real rmax) const 
   for (int k = 1; k <= nk; ++k) q(i, j, k, n) = Real(t3 * double(q(i, j, k, n)));
 }
 
+// cm1k option fix_clip_water (issue 41): pdefq sets negative condensate to zero, and where the column's total is
+// negative too it cannot rescale, so it makes water. Before it, fill each negative value of qc, qr, qi, qs, qg
+// from the vapour of the same point, as far as there is vapour, and warm the air by the latent heat, with the
+// same factors as the condensation and deposition of the scheme (kloop1), so that water and energy are kept.
+// What vapour cannot fill is left to pdefq as before.
+KOKKOS_INLINE_FUNCTION void Column::refill(int i, int j, int ic) const {
+  for (int k = 1; k <= nk; ++k) {
+    const Real qliq = q(i, j, k, nqc) + q(i, j, k, nqr), qice = q(i, j, k, nqi) + q(i, j, k, nqs) + q(i, j, k, nqg);
+    const Real cvm = Real(1.0) / (p.cv + p.cvv * QV3D(k) + p.cpl * qliq + p.cpi * qice);
+    const Real cpm = p.cp * (Real(1.0) + Real(0.887) * QV3D(k));
+    const Real lv = p.lv1 - p.lv2 * T3D(k), ls = p.ls1 - p.ls2 * T3D(k);
+    for (int n = nqc; n <= nqg; ++n) {
+      if (!(q(i, j, k, n) < Real(0.0)) || !(QV3D(k) > Real(0.0))) continue;
+      const Real take = Kokkos::fmin(-q(i, j, k, n), QV3D(k));
+      const Real l = (n == nqc || n == nqr) ? lv : ls;
+      QV3D(k) = QV3D(k) - take;
+      q(i, j, k, n) = q(i, j, k, n) + take;
+      T3D(k) = T3D(k) + take * (eqtset == 2 ? (l - p.rv * T3D(k)) * cvm : l / cpm);
+    }
+  }
+}
+
 KOKKOS_INLINE_FUNCTION void Column::driver(int i, int j, int ic, int& err) const {
   for (int k = 1; k <= nk; ++k) {
     T3D(k) = (th0(k) + th3d(i, j, k)) * (pi0(k) + pp3d(i, j, k));
     wk(ic, W_TOLD, k) = T3D(k);
     wk(ic, W_QVOLD, k) = QV3D(k);
   }
+  if (fix_clip) refill(i, j, ic);
   pdefq(i, j, nqv, Real(0.0));
   for (int n = nqc; n <= nqg; ++n) pdefq(i, j, n, qsmall);
 
@@ -1687,6 +1711,7 @@ Column make_column(const Options& o, const Params& p, int nk, Real dt, const Kok
   c.nk = nk;
   c.eqtset = o.eqtset;
   c.radopt = o.radopt;
+  c.fix_clip = o.fix_clip_water;
   auto group = [](const char* what, std::initializer_list<const FArray3*> a) {
     int n = 0;
     for (const auto* x : a) n += x->is_allocated();
