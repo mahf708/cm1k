@@ -4,9 +4,11 @@ Koren, Altaratz, Arieli and Moisa, "Sunglint imprints of steady subcloud cells a
 ([doi](https://doi.org/10.1038/s41612-026-01427-3)). Their SAM run of BOMEX has open cells about 1.5 km wide at 240 m that last for
 hours, with the clouds rising from the cell walls.
 
-**Verdict: cm1k does not reproduce the paper's subcloud pattern.** It gives rolls along the wind where SAM gives cells with hardly any
-direction, and the cm1k pattern lasts about half an hour, not hours. The weaker link holds: updrafts at 1200 m do gather over the updrafts
-at 240 m. Why the two models differ is not known. The comparison uses the numbers and figures printed in the paper, not its data.
+**Verdict: the two models agree on how long the pattern lasts, roughly, but not on its shape.** cm1k gives rolls along the wind; SAM's updrafts are only
+slightly stretched. In both, updrafts at 1200 m gather over the updrafts at 240 m (SAM: over cloud water, below). Why the shapes differ is not known; tests are running.
+
+**Corrected on 22 Dec, evening.** The first version compared with the printed figures only. It said that SAM's pattern has hardly any direction and lasts for hours.
+The authors' own field says otherwise on both; see "The authors' SAM field".
 
 ## Runs
 
@@ -54,7 +56,7 @@ Share of the amplitude-squared of w240 by direction of the wavevector (33% each 
 | A | 11 to 12% | 23 to 25% | 63 to 65% |
 | Afix | 7 to 9% | 21 to 24% | 67 to 72% |
 | B | 14 to 15% | 24 to 26% | 60 to 63% |
-| Paper, Fig. S1 | 30% | 38% | 31% |
+| Paper, Fig. S1, read from the image (superseded by the archive, below) | 30% | 38% | 31% |
 
 Distance at which the autocorrelation of w240 falls to 0.5 and 0.2, along and across the wind:
 
@@ -66,14 +68,35 @@ Distance at which the autocorrelation of w240 falls to 0.5 and 0.2, along and ac
 | Paper, Fig. 5d | 126 / 80 | 194 / 143 |
 
 The paper's rows were measured from the images in the article. Fig. S1 is cut at about 0.45 km, does not say which axis is the wind, and 2%
-of its pixels near the ring are saturated; Fig. 5d is resampled to 56 m per pixel. That is good enough for a factor of five, not for 10%.
+of its pixels near the ring are saturated; Fig. 5d is resampled to 56 m per pixel. The archive, below, is the better source.
 
 - The rolls are there at hour 1, at both grid spacings, and with a fixed grid. Dropping the first 2 h, as the paper does, would not remove them.
 - They are plausible for this case. The stress and fluxes are prescribed (u* = 0.28 m/s, virtual temperature flux 0.0176 K m/s), so
   L = -96 m and -zi/L is about 6 with zi = 560 to 600 m. Rolls give way to cells gradually, with most of the change up to -zi/L of about 15 to 20
   ([Salesky et al. 2017](https://doi.org/10.1007/s10546-016-0220-3)).
-- That SAM has cells at the same nominal forcing is the open question. The paper mentions a fixed SST of 300 K; if SAM computed
+- That SAM is so much less stretched at the same nominal forcing is the open question. The paper mentions a fixed SST of 300 K; if SAM computed
   its surface fluxes from it, the forcing would differ from the prescribed one. This is a guess.
+
+## The authors' SAM field
+
+From the [archive of the paper](https://doi.org/10.34933/c2ff596a-eb3b-4f77-882d-b633ef971ce5), downloaded by Naser: w at one height and the liquid water path,
+512 x 512 columns, 340 snapshots, drift removed by the authors. The files name no height, grid or interval; we take 50 m and 1 minute from the paper. The data are theirs and are not in this repository.
+
+| | SAM archive | cm1k A | cm1k B |
+|---|---|---|---|
+| share of the variance of w by wavevector: within 30° of the wind, between, across | 22 to 24%, 33 to 37%, 40 to 44% | 12%, 24%, 64% | 14%, 25%, 62% |
+| autocorrelation 0.5, along / across (m) | 134 to 145 / 90 to 95 | 242 / 117 | 166 / 93 |
+| autocorrelation 0.2, along / across (m) | 203 to 218 / 173 to 189 | 544 / 173 | 528 / 151 |
+| w variance (m²/s²), skewness, kurtosis | 0.12 to 0.13, 0.31 to 0.38, 2.8 | 0.17, 1.0, 4.0 | 0.19, 0.9, 3.9 |
+| liquid water path (g/m²), if the file is in kg/m² | 7.8 to 8.9 | 8.06 | 9.07 |
+
+- **The pattern does not last for hours in SAM.** With a 250 m Gaussian and the displacement left free, the correlation with an earlier snapshot is 0.89 after 10 min,
+  0.62 after 30, 0.47 after 45, 0.34 after 60, 0.19 after 90 and 0.10 after 120 (mean of four starts; chance level about 0.08). The long stripes of the paper's Fig. 2b are there, but one stripe is not one cell.
+- By the stricter measure of the table at the top (displacement of at most 300 m), SAM falls below 0.5 after 23 to 27 min and cm1k after 31 to 37.
+- The wind direction is not in the file. We take the direction of the cloud trails in the paper's Fig. 2c.
+- The variance and skewness are not those the paper gives for 240 m (0.21 and 0.42). The height may be another one, or the field was changed by the drift removal.
+- There is no field at 1200 m, so Fig. 4c cannot be redone. The 100-minute means of w and liquid water path correlate at 0.24 to 0.29, like the 0.14 to 0.30 of w at two heights in cm1k.
+- Measured by `scripts/subcloud/sam_archive.py`.
 
 ## The cell radius is no test
 
@@ -121,8 +144,8 @@ Jobs 6217602 to 6217605, 6217863, 6217864, 6217900, 6217901 (3.3 node-hours). Fi
 
 ## Open
 
-- Why SAM has cells. The authors' fields are [archived](https://doi.org/10.34933/c2ff596a-eb3b-4f77-882d-b633ef971ce5), but the
-  site stops automated downloads, so they were not used.
+- Why cm1k's updrafts are so much more stretched than SAM's. Runs with other surface forcing, stress, advection and wind are under way.
+- The lifetime of cm1k's pattern with the displacement left free, as for SAM above. The table at the top allows 300 m only.
 - Whether a fixed or a moving grid is closer to the converged answer. Next test: the 25 m pair with half the time step, about 3.5 node-hours.
 - Why cloud cover keeps rising with the speed of the grid.
 
