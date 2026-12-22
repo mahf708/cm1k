@@ -89,7 +89,9 @@ What it shows, for hours 3 to 6 of cm1k against plates 21 to 24:
 - cm1k has much less clear sea far from any cloud: 6% of it is more than 1 km from a cloud against 25%, and 0.3% more than 1.5 km against 13%.
 - cm1k is less clustered: Iorg 0.33 against 0.43.
 
-The 12.8 km domain is one suspect for the last three, and a BOMEX run on a 25.6 km domain is testing it.
+The domain size is not the reason. BOMEX on a 25.6 km domain (25 m, 6 h, m5451 job 63627840) gives the same numbers in 12.5 km
+squares, and nearly the same in 20 km squares: 3.1 clouds larger than 1 km per 100 km², 5% of the clear sea more than 1 km from
+a cloud, Iorg 0.35. Whatever makes the wide gaps and clusters of 22 June 1969 is missing from the BOMEX case itself.
 `scripts/gallery/aster2006.py` makes the same comparison with the two 140 m ASTER cloud masks of Zhao and Di Girolamo (2006,
 Figure 4). That figure is not in the repository because the masks are from a journal figure. It is in
 `/pscratch/sd/m/mahf708/cm1port/viz/fig/trades_aster.png`.
