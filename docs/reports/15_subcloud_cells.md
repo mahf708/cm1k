@@ -79,7 +79,7 @@ of its pixels near the ring are saturated; Fig. 5d is resampled to 56 m per pixe
 
 The paper gets a mean cell radius of 0.99 km (0.86 and 0.93 km in two sunglint scenes) from a watershed of a filtered field, and
 does not describe the filter. In cm1k the same measure gives 0.34 to 0.38 km with 100 m of smoothing and 1.01 to 1.07 km with 400 m. A random field with the same spectrum
-gives the same radii within 7%. So a radius near 1 km can be had from cm1k's rolls too, and says nothing about cells.
+gives the same radii within 8%. So a radius near 1 km can be had from cm1k's rolls too, and says nothing about cells.
 
 ## A moving grid gives more cloud water
 
