@@ -145,8 +145,8 @@ Config Config::from_namelist(const Namelist& nl) {
   for (int v : {c.advwenos, c.advwenov})
     if (v < 0 || v > 2) unported("advwenos/advwenov = " + std::to_string(v));
   // solve1.F, testcase_simple_phys.F: 4 and 5 have their own radiation, 10
-  // nudges theta and qv with domain means, 14 and 16 have time-dependent forcing
-  if (c.testcase == 4 || c.testcase == 5 || c.testcase == 10 || c.testcase == 14 || c.testcase == 16) unported("testcase = " + std::to_string(c.testcase));
+  // nudges theta and qv with domain means, 14 has time-dependent forcing
+  if (c.testcase == 4 || c.testcase == 5 || c.testcase == 10 || c.testcase == 14) unported("testcase = " + std::to_string(c.testcase));
   if (c.irdamp == 0) c.rdalpha = 0.0_r;   // param.F
 
   // the drag and the surface fluxes enter through the sub-grid scheme
@@ -156,7 +156,10 @@ Config Config::from_namelist(const Namelist& nl) {
   if (c.use_tke()) c.sgs = read_sgs(c, nl);
   if (c.bbc == 3) c.surface = read_surface(c, nl);
 
-  c.dolsw = (c.testcase >= 3 && c.testcase <= 7);
+  c.dolsw = (c.testcase >= 3 && c.testcase <= 7) || c.testcase == 16;
+  // Sandu and Stevens (2011): the subsidence needs the surface pressure of the sounding
+  if ((c.testcase == 16) != (nl.geti("isnd", 0) == 16)) unported("testcase = 16 without isnd = 16, or the reverse");
+  if (c.testcase == 16) c.sounding = InputSounding::read(nl.input_path("input_sounding"));
 
   const Real m = 1.0e-2_r, n = 1.0e6_r;
   switch (c.ptype) {

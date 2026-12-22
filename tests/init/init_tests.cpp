@@ -10,6 +10,8 @@
 
 #include <cmath>
 #include <filesystem>
+#include <fstream>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -213,4 +215,67 @@ TEST_CASE("Time control: long first step, acoustic cap, restart at the cap, NaN"
   n.start(0.01);
   n.begin_step(0.0);
   REQUIRE_THROWS(n.end_step(1.0, 0.01, std::numeric_limits<double>::infinity()));
+}
+
+TEST_CASE("input_sounding is read as base.F does, and bad files are refused", "[init][sounding]") {
+  const InputSounding s = InputSounding::read(CM1K_TEST_SHARE_DIR "/ss11/input_sounding");
+  REQUIRE(s.levels() == 20);
+  REQUIRE(s.p_sfc == 101600.0_r);
+  REQUIRE(s.z[0] == 0.0_r);
+  REQUIRE(s.z.back() == 14000.0_r);
+  REQUIRE(double(s.qt[1]) == Approx(0.0105));
+  REQUIRE(double(s.v[0]) == Approx(-5.5));       // from the two levels above
+  REQUIRE(s.checksum() > 0.0);
+  REQUIRE(InputSounding().checksum() == 0.0);
+
+  const std::string path = "init_tests_sounding_real" + std::to_string(sizeof(Real)) + "_" + std::to_string(testing::decomp(16, 16).myid);
+  auto read = [&](const std::string& text) { std::ofstream(path) << text; return InputSounding::read(path); };
+  const std::string top = "1000.0 290.0 10.0\n", l1 = "100.0 290.0 10.0 1.0 2.0\n", l2 = "300.0 291.0 9.0 2.0 2.0\n";
+  REQUIRE(read(top+l1+l2).levels() == 3);
+  REQUIRE(read(top+l1+l2).checksum() != read(top+l1+"300.0 291.0 9.0 2.0 2.1\n").checksum());
+  REQUIRE(read("\n"+top+l1+"\n"+l2+"\n").levels() == 3);
+  for (const std::string& bad : {top+l1, top+l2+l1, top+l1+l1, top+l1+"300.0 291.0 9.0 2.0\n", top+l1+"300.0 29x.0 9.0 2.0 2.0\n", top+l1+"300.0 nan 9.0 2.0 2.0\n", std::string()}) {
+    INFO(bad);
+    REQUIRE_THROWS(read(bad));
+  }
+  std::filesystem::remove(path);
+  REQUIRE_THROWS(InputSounding::read(path));
+}
+
+TEST_CASE("The sounding of the transition case: saturated layer, wind, subsidence", "[init][ss11]") {
+  Namelist nl = testing::ss11_case(8, 8);
+  nl.set("radopt", "0");
+  const Config c = Config::from_namelist(nl);
+  Model m(c, testing::decomp(c.nx, c.ny));
+  initialize_case(m, InitConfig::from_namelist(nl, c));
+  const auto& g = m.grid();
+  const auto zh = g.zh.to_host(), qv0 = g.qv0.to_host(), qc0 = g.qc0.to_host(), th0 = g.th0.to_host(), u0 = g.u0.to_host(), ug = m.forcing().ug.to_host();
+  const auto w0 = m.forcing().wprof.to_host();
+  for (int k = 1; k <= c.nz; ++k) {
+    INFO(k);
+    REQUIRE((qc0(k) > 0.0_r) == (zh(k) > 560.0_r && zh(k) < 950.0_r));
+    if (zh(k) < 940.0_r) REQUIRE(double(qv0(k)+qc0(k)) == Approx(0.0105));
+    if (qc0(k) > 0.0_r) REQUIRE(th0(k) > 291.0_r);
+    REQUIRE(double(u0(k)) == Approx(-2.0-0.0001*double(zh(k))+2.25).margin(1e-5));
+    REQUIRE(ug(k) == u0(k));
+  }
+  const auto qc = m.fields().f3.at("qa_qc").a.to_host();   // as in CM1: the cloud of the base state does not go into the fields
+  for (int k = 1; k <= c.nz; ++k) REQUIRE(qc(1, 1, k) == 0.0_r);
+  REQUIRE(w0(1) == 0.0_r);
+  REQUIRE(w0(c.nz + 1) == 0.0_r);
+  const Real start = w0(20);                    // (w0 may share the memory of wprof)
+  REQUIRE(start < 0.0_r);
+  subsidence_at(m, 0.0);
+  REQUIRE(m.forcing().wprof.to_host()(20) == start);
+  subsidence_at(m, 259200.0);                   // half of it is left after 3 days
+  REQUIRE(double(m.forcing().wprof.to_host()(20)/start) == Approx(0.5).epsilon(1e-3));
+  subsidence_at(m, 518400.0);
+  REQUIRE(m.forcing().wprof.to_host()(20) == 0.0_r);
+
+  // the case needs its sounding, and nothing else may use it
+  for (const auto& [k, v] : {std::pair{"isnd", "20"}, {"testcase", "7"}}) { Namelist bad = nl; bad.set(k, v); REQUIRE_THROWS(Config::from_namelist(bad)); }
+  nl.set("dz", "300.0");
+  const Config high = Config::from_namelist(nl);
+  Model h(high, testing::decomp(c.nx, c.ny));
+  REQUIRE_THROWS(initialize_case(h, InitConfig::from_namelist(nl, high)));
 }

@@ -4,6 +4,7 @@
 #include "io/cm1k_output_impl.hpp"
 #include "share/cm1k_libm.hpp"
 #include "share/cm1k_math.hpp"
+#include "share/cm1k_saturation.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -83,6 +84,68 @@ Sun sun_at(const Config::Radiation& o, int testcase, double mtime, Real dtrad) {
   return s;
 }
 
+Background background_above(const InputSounding& s, const Constants& c, Real ztm, Real pitop) {
+  auto bad = [](const std::string& what) { throw std::runtime_error("cm1k: input_sounding above the model top, for the radiation: " + what); };
+  const Real rd = c.rd, cp = c.cp, reps = c.reps, xlv = c.xlv, g = c.g, eps = c.eps, p00 = phys::p00, cpdrd = c.cpdrd;
+  std::size_t up = 1;
+  while (up < s.z.size() && !(s.z[up] > ztm)) ++up;
+  if (up == s.z.size()) bad("it has no level above " + std::to_string(double(ztm)) + " m");
+  for (std::size_t k = up - 1; k < s.z.size(); ++k)
+    if (!(s.qt[k] >= 0.0_r && s.qt[k] <= 0.1_r)) bad("water outside 0 to 100 g/kg at " + std::to_string(double(s.z[k])) + " m");
+  const Real wb = (ztm-s.z[up - 1])/std::max(s.z[up]-s.z[up - 1], 1.0e-6_r);
+  std::vector<Real> z{ztm}, th{s.thl[up - 1]+wb*(s.thl[up]-s.thl[up - 1])}, q{s.qt[up - 1]+wb*(s.qt[up]-s.qt[up - 1])};
+  z.insert(z.end(), s.z.begin() + long(up), s.z.end());
+  th.insert(th.end(), s.thl.begin() + long(up), s.thl.end());
+  q.insert(q.end(), s.qt.begin() + long(up), s.qt.end());
+  const std::size_t n = z.size();
+
+  struct Level { Real th, qv, qc; };
+  auto adjusted = [&](Real thl, Real qt, Real pi) -> Level {   // radbg_satadj
+    const Real p = p00*std::pow(pi, cpdrd), tl = thl*pi;
+    if (qt <= rslf(p, tl, eps)) return {thl, qt, 0.0_r};
+    Real lo = tl, hi = tl+xlv*qt/cp;
+    for (int it = 1; it <= 60; ++it) {
+      const Real t = 0.5_r*(lo+hi);
+      const Real f = t-tl-xlv*std::max(qt-rslf(p, t, eps), 0.0_r)/cp;
+      if (f < 0.0_r) lo = t; else hi = t;
+      if (hi-lo < 1.0e-4_r) break;
+    }
+    const Real t = 0.5_r*(lo+hi), qv = std::min(qt, rslf(p, t, eps));
+    return {t/pi, qv, qt-qv};
+  };
+  Background b;
+  std::vector<Real> pi{pitop};
+  Level below = adjusted(th[0], q[0], pitop);
+  auto keep = [&](std::size_t k, const Level& x) {
+    if (x.qc > 0.0_r) ++b.saturated;
+    th[k] = x.th; q[k] = x.qv;
+    below = x;
+  };
+  keep(0, below);
+  for (std::size_t k = 1; k < n; ++k) {
+    Level x{th[k], q[k], 0.0_r};
+    Real pk = 0.0_r;
+    for (int pass = 1; pass <= 3; ++pass) {      // pressure and condensate depend on each other
+      const Real thv1 = below.th*(1.0_r+below.qv*reps)/(1.0_r+below.qv+below.qc);
+      const Real thv2 = x.th*(1.0_r+x.qv*reps)/(1.0_r+x.qv+x.qc);
+      pk = pi[k - 1]-g*(z[k]-z[k - 1])/(cp*0.5_r*(thv1+thv2));
+      if (!(pk > 0.0_r)) bad("the pressure falls to zero at " + std::to_string(double(z[k])) + " m");
+      x = adjusted(th[k], q[k], pk);
+    }
+    pi.push_back(pk);
+    keep(k, x);
+  }
+  for (std::size_t k = 0; k < n; ++k) {
+    const Real t = th[k]*pi[k];
+    if (!(t >= 120.0_r && t <= 350.0_r)) bad("temperature " + std::to_string(double(t)) + " K at " + std::to_string(double(z[k])) + " m");
+    b.p.push_back(0.01_r*p00*std::pow(pi[k], cp/rd));
+    b.t.push_back(t);
+    b.q.push_back(std::max(q[k], 1.0e-7_r));
+    if (k > 0 && !(b.p[k] < b.p[k - 1])) bad("two levels with the same pressure at " + std::to_string(double(z[k])) + " m");
+  }
+  return b;
+}
+
 double Radiation::next_call_after(int nstep, double mtime, Real dt, Real dtrad) {
   auto advance = [&](double& radtim, double t) { do radtim += double(dtrad); while (!(radtim > t)); };
   double radtim = 0.0, t = 0.0;
@@ -126,6 +189,12 @@ void Radiation::setup(Model& m) {
   o.clear_sky = c.diagfrq > 0;
   o.scratch_bytes = size_t(c.radiation.scratch_gib*double(size_t(1) << 30));
   m_scheme = std::make_unique<rrtmg::Rrtmg>(o, m.decomp());
+  if (!c.sounding.empty()) {
+    const auto zf = g.zf.to_host(), pi0 = g.pi0.to_host();
+    const Background a = background_above(c.sounding, m.constants(), 0.5_r*(zf(b.nk)+zf(b.nk + 1)), pi0(b.nk));
+    m_scheme->set_background(a.p, a.t, a.q);
+    m_saturated = a.saturated;
+  }
 
   if (!m_lw.lwten.is_allocated()) {
     const std::vector<std::pair<const char*, FArray3*>> heating{{"lwten", &m_lw.lwten}, {"swten", &m_sw.swten}};   // named: for nvcc 12
@@ -161,6 +230,8 @@ std::vector<std::string> Radiation::warnings(const Model& m) const {
   if (!r.full_sun && !(std::log(0.005_r*p_top) <= 4.56_r))      // as ShortwaveScheme's tropopause, with the base state
     w.push_back("the model top (" + std::to_string(int(p_top/100)) + " hPa) is so low that RRTMG, like CM1's, loses 7.2% of the sunlight (rad_full_sun = 0, stock CM1); "
                 "rad_full_sun = 1, the default, corrects it");
+  if (m_saturated > 0)
+    w.push_back("input_sounding is saturated at " + std::to_string(m_saturated) + " levels above the model top; the radiation takes them as clear air");
   return w;
 }
 
@@ -218,7 +289,7 @@ void Radiation::load(const Model& m, const rrtmg::Columns& x) const {
     if (!f3.count(n)) throw std::runtime_error("cm1k: radiation needs the effective radii of the microphysics");
   if (!f2.count("tsk")) throw std::runtime_error("cm1k: radiation needs a surface model");
   const auto effc = f3.at("effc").a, effi = f3.at("effi").a, effs = f3.at("effs").a;
-  const auto tsk = f2.at("tsk");
+  const auto tsk = f2.at(f2.count("tsk_rad") ? "tsk_rad" : "tsk");   // tsk_rad: the surface runs before the radiation here, after it in CM1
   const auto& s = m.state();
   const auto& gr = m.grid();
   const auto tha = s.tha, ppi = s.ppi, prs = s.prs, rho = s.rho;

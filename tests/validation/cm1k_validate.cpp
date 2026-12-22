@@ -157,6 +157,7 @@ void set_state(Model& m, const DumpReader& r) {
     for (const char* n : {"qpten", "qtten", "qvten", "qcten"}) m.read_field(r, n, f.at(n).a, Stagger::C);
   m.dyn().initialize(false);
   m.dyn().set_mass1(r.mass1());
+  subsidence_at(m, r.mtime());                  // s1 has the time at which the step starts
 }
 std::vector<std::string> new_fields(const Model& m, bool diabatic) {
   std::vector<std::string> v{"u3d", "v3d", "w3d", "pp3d", "th3d", "rho", "prs", "ppx"};
@@ -263,6 +264,10 @@ void check_radiation(Model& m, Physics& ph, const std::string& root, int step) {
     const auto a = f3.at(n).a, ref = routine_array(in, n);
     if (step == 0) compare_arrays(m, n, a, ref, 1, nk, "rad_in");
     Kokkos::parallel_for("radii", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) { a(i, j, k) = ref(i, j, k); });
+  }
+  if (m.fields().f2.count("tsk_rad")) {         // the SST before this step's surface call: not in the state dump
+    const auto t = as_level(m.fields().f2.at("tsk_rad")), ref = routine_array(in, "tsk");
+    Kokkos::parallel_for("tsk_rad", box3(1, ni, 1, nj, 1, 1), KOKKOS_LAMBDA(int i, int j, int k) { t(i, j, k) = ref(i, j, k); });
   }
   const Sun sun = sun_at(m.config().radiation, m.config().testcase, m.mtime(), std::max(m.config().radiation.dtrad, m.dt()));
   compare_number("julian", sun.julian, in.getr("julian"));

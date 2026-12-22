@@ -2,6 +2,7 @@
 
 #include "cm1k_random.hpp"
 #include "share/cm1k_math.hpp"
+#include "share/cm1k_saturation.hpp"
 
 #include <cmath>
 #include <fstream>
@@ -63,9 +64,9 @@ InitConfig InitConfig::from_namelist(const Namelist& nl, const Config& c) {
   ic.stretch_z = nl.geti("stretch_z");
   // base.F: testcase 11 changes the sounding of isnd = 19; the other
   // testcases have forcing that is not ported
-  if (c.testcase != 3 && c.testcase != 7) unported("initial state of testcase = " + std::to_string(c.testcase) + " (only 3 and 7)");
-  if (ic.isnd != 19 && ic.isnd != 20) unported("isnd = " + std::to_string(ic.isnd) + " (only 19 and 20)");
-  if (ic.iwnd != 9 && ic.iwnd != 11) unported("iwnd = " + std::to_string(ic.iwnd) + " (only 9 and 11)");
+  if (c.testcase != 3 && c.testcase != 7 && c.testcase != 16) unported("initial state of testcase = " + std::to_string(c.testcase) + " (only 3, 7 and 16)");
+  if (ic.isnd != 16 && ic.isnd != 19 && ic.isnd != 20) unported("isnd = " + std::to_string(ic.isnd) + " (only 16, 19 and 20)");
+  if (ic.isnd != 16 && ic.iwnd != 9 && ic.iwnd != 11) unported("iwnd = " + std::to_string(ic.iwnd) + " (only 9 and 11)");
   if (ic.iinit < 0 || ic.iinit > 1) unported("iinit = " + std::to_string(ic.iinit) + " (only 0 and 1)");
   if (ic.irandp < 0 || ic.irandp > 1) unported("irandp = " + std::to_string(ic.irandp));
   if (ic.iorigin < 1 || ic.iorigin > 2) unported("iorigin = " + std::to_string(ic.iorigin));
@@ -176,6 +177,43 @@ void init_damping(const Config& c, Grid& g) {
   col.write_back();
 }
 
+namespace {
+
+// isnd = 16: input_sounding with theta_l and total water. Each level is adjusted
+// to saturation, and the condensate goes to qc0. The wind is in the ground frame.
+struct BaseColumns { Column pi0, th0, qv0, qc0, u0, v0; };
+void sounding_to_grid(const InputSounding& s, const Constants& cst, const Column& zh, int nk, const BaseColumns& b) {
+  const Real g = cst.g, cp = cst.cp, reps = cst.reps, xlv = cst.xlv;
+  if (s.z.back() < zh(nk))
+    throw std::runtime_error("cm1k: input_sounding ends at " + std::to_string(int(s.z.back())) + " m, below the highest level of the grid");
+  Real pilast = std::pow(s.p_sfc/phys::p00, cst.rovcp), zlast = 0.0_r;
+  Real thvlast = s.thl[0]*(1.0_r+s.qt[0]*reps)/(1.0_r+s.qt[0]);
+  for (int k = 1; k <= nk; ++k) {
+    std::size_t up = 1;
+    while (s.z[up] < zh(k)) ++up;
+    const Real frac = (zh(k)-s.z[up - 1])/(s.z[up]-s.z[up - 1]);
+    auto at = [&](const std::vector<Real>& a) { return a[up - 1]+(a[up]-a[up - 1])*frac; };
+    const Real thl = at(s.thl), qt = at(s.qt);
+    b.u0(k) = at(s.u);
+    b.v0(k) = at(s.v);
+    Real th = thl, qv = qt, qc = 0.0_r, last = 0.0_r, thv = 0.0_r, pi = 0.0_r;
+    for (int n = 0; std::abs(th-last) >= 0.0001_r;) {
+      last = th;
+      thv = th*(1.0_r+reps*qv)/(1.0_r+qv+qc);
+      pi = pilast-g*(zh(k)-zlast)/(cp*0.5_r*(thvlast+thv));
+      const Real t = th*pi, qvs = rslf(phys::p00*std::pow(pi, cst.cpdrd), t, cst.eps);
+      if (qt < qvs) { qv = qt; qc = 0.0_r; th = thl; }
+      else { qv = qvs; qc = qt-qvs; th = thl/(1.0_r-xlv*qc/(cp*t)); }
+      th = last+0.3_r*(th-last);
+      if (++n > 100) throw std::runtime_error("cm1k: input_sounding: no balance between vapour and cloud water at " + std::to_string(int(zh(k))) + " m");
+    }
+    b.pi0(k) = pi; b.th0(k) = th; b.qv0(k) = qv; b.qc0(k) = qc;
+    thvlast = thv; pilast = pi; zlast = zh(k);
+  }
+}
+
+} // namespace
+
 void init_base_state(const InitConfig& ic, const Config& c, const Constants& cst, Grid& gr) {
   using namespace phys;
   HostColumns col;
@@ -192,6 +230,9 @@ void init_base_state(const InitConfig& ic, const Config& c, const Constants& cst
   };
 
   // sounding
+  for (int k = kb; k <= ke; ++k) { qc0(k) = 0.0_r; qi0(k) = 0.0_r; }
+  if (ic.isnd == 16) sounding_to_grid(c.sounding, cst, zh, nk, {pi0, th0, qv0, qc0, u0, v0});
+  else {
   const Sounding s = sounding(ic.isnd);
   const int np = int(s.z.size());
   if (zh(nk) > s.z[np - 1])   // the Fortran would leave theta = 0 there
@@ -209,8 +250,8 @@ void init_base_state(const InitConfig& ic, const Config& c, const Constants& cst
   }
   pi0(1) = pi_sfc-g*zh(1)/(cp*0.5_r*(thv_sfc+thv0(1)));
   for (int k = 2; k <= nk; ++k) pi0(k) = pi0(k - 1)-g*(zh(k)-zh(k - 1))/(cp*0.5_r*(thv0(k)+thv0(k - 1)));
-  for (int k = kb; k <= ke; ++k) { qc0(k) = 0.0_r; qi0(k) = 0.0_r; }
-  extrap(pi0); extrap(th0); extrap(qv0);
+  }
+  extrap(pi0); extrap(th0); extrap(qv0); extrap(qc0);
 
   // pressure, density, virtual potential temperature
   for (int k = kb; k <= ke; ++k) {
@@ -227,6 +268,7 @@ void init_base_state(const InitConfig& ic, const Config& c, const Constants& cst
   for (int k = kb; k <= ke; ++k) { rrf0(k) = 1.0_r/rf0(k); rth0(k) = 1.0_r/th0(k); }
 
   // wind: linear shear of u between udep1 and udep2, constant v
+  if (ic.isnd != 16) {
   Real udep1, udep2, uconst1, uconst2, vconst;
   if (ic.iwnd == 9) { udep1 = 700.0_r; udep2 = 3000.0_r; uconst1 = -8.75_r; uconst2 = -4.61_r; vconst = 0.0_r; }
   else if (ic.iwnd == 11) { udep1 = 0.0_r; udep2 = 4000.0_r; uconst1 = -9.9_r; uconst2 = -1.9_r; vconst = -3.8_r; }
@@ -237,7 +279,9 @@ void init_base_state(const InitConfig& ic, const Config& c, const Constants& cst
     else if (zu < udep2) u0(k) = (uconst2-uconst1)*(zu-udep1)/(udep2-udep1)+uconst1;
     else u0(k) = uconst2;
     v0(k) = vconst;
-    // frame moving at (umove, vmove)
+  }
+  }
+  for (int k = 1; k <= nk; ++k) {   // frame moving at (umove, vmove)
     u0(k) = u0(k)-c.umove;
     v0(k) = v0(k)-c.vmove;
   }
@@ -245,7 +289,7 @@ void init_base_state(const InitConfig& ic, const Config& c, const Constants& cst
   col.write_back();
 }
 
-void init_forcing(const Config& c, const Grid& g, Forcing& f) {
+void init_forcing(const Config& c, const Constants& cst, const Grid& g, Forcing& f) {
   HostColumns col;
   const auto wprof = col(f.wprof), ufrc = col(f.ufrc), vfrc = col(f.vfrc), thfrc = col(f.thfrc), qvfrc = col(f.qvfrc);
   const auto ug = col(f.ug), vg = col(f.vg);
@@ -281,10 +325,18 @@ void init_forcing(const Config& c, const Grid& g, Forcing& f) {
       ug(k) = u0(k)+c.umove;
       vg(k) = v0(k)+c.vmove;
     }
+  } else if (c.testcase == 16) {   // Sandu and Stevens (2011); subsidence of Bretherton and Blossey (2014) at t = 0
+    const auto prs0 = g.prs0.to_host(), rf0 = g.rf0.to_host(), c1 = g.c1.to_host(), c2 = g.c2.to_host();
+    for (int k = 2; k <= nk; ++k) {
+      const Real p = c1(k)*prs0(k - 1)+c2(k)*prs0(k);
+      wprof(k) = std::min(1.84e-6_r*(c.sounding.p_sfc-p), 0.0180_r);    // Pa/s
+      wprof(k) = wprof(k)/(-rf0(k)*cst.g);
+    }
   } else {
     unported("forcing of testcase = " + std::to_string(c.testcase));
   }
   for (int k = kb; k <= ke; ++k) { ug(k) = ug(k)-c.umove; vg(k) = vg(k)-c.vmove; }
+  if (c.testcase == 16) for (int k = 1; k <= nk; ++k) { ug(k) = u0(k); vg(k) = v0(k); }   // the initial wind
   wprof(1) = 0.0_r;
   wprof(nk + 1) = 0.0_r;
   col.write_back();
@@ -405,7 +457,7 @@ void initialize_case(Model& m, const InitConfig& ic) {
   init_vertical_grid(ic, g);
   init_damping(m.config(), g);
   init_base_state(ic, m.config(), m.constants(), g);
-  init_forcing(m.config(), g, f);
+  init_forcing(m.config(), m.constants(), g, f);
   init_fields(ic, m.config(), m.constants(), m.decomp(), g, s);
   m.start();
 }

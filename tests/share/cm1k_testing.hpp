@@ -95,6 +95,18 @@ inline Namelist rico_case(int nx, int ny) {
   return nl;
 }
 
+// The transition case of Sandu and Stevens (2011), testcase = 16: rising SST, weakening subsidence, moving grid,
+// RRTMG with the sounding above the model top (3.6 km). The sounding is made up, not that of the case.
+inline Namelist ss11_case(int nx, int ny) {
+  Namelist nl = rico_case(nx, ny);
+  const std::pair<const char*, const char*> kv[] = {{"testcase", "16"}, {"isnd", "16"}, {"iwnd", "0"}, {"irain", "1"}, {"sfcmodel", "3"},
+    {"tconfig", "2"}, {"imove", "1"}, {"umove", "-2.25"}, {"vmove", "-5.0"}, {"tsk0", "293.75"}, {"year", "2006"}, {"month", "7"}, {"day", "15"},
+    {"hour", "18"}, {"ctrlat", "25.0"}, {"ctrlon", "-125.0"}, {"fcor", "0.61e-4"}};
+  for (const auto& x : kv) nl.set(x.first, x.second);
+  nl.set_dir(CM1K_TEST_SHARE_DIR "/ss11");
+  return nl;
+}
+
 } // namespace cm1k::testing
 
 #endif

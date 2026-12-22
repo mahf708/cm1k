@@ -6,6 +6,7 @@
 #include "driver/cm1k_model.hpp"
 #include "init/cm1k_init.hpp"
 #include "radiation/cm1k_radiation.hpp"
+#include "surface/cm1k_surface.hpp"
 
 #include <catch2/catch.hpp>
 
@@ -278,7 +279,67 @@ TEST_CASE("Radiation in the time step: schedule, heating, any decomposition", "[
     }
 }
 
+TEST_CASE("The sounding above the model top", "[radiation][sounding]") {
+  const Config c = Config::from_namelist(testing::ss11_case(8, 8));
+  const Constants k = Constants::make(c.testcase);
+  const InputSounding& s = c.sounding;
+  const Real top = 3570.0_r, pitop = std::pow(0.65_r, k.rovcp);
+  const Background b = background_above(s, k, top, pitop);
+  REQUIRE(b.p.size() == 9);                       // the model top and the 8 levels above it
+  REQUIRE(b.saturated == 0);
+  REQUIRE(double(b.p[0]) == Approx(650.0));
+  for (std::size_t n = 1; n < b.p.size(); ++n) {
+    const std::size_t l = s.z.size()-b.p.size()+n;
+    REQUIRE(double(b.t[n]) == Approx(double(s.thl[l])*std::pow(double(b.p[n])/1000.0, double(k.rovcp))).epsilon(1e-4));
+    REQUIRE(b.q[n] == s.qt[l]);
+    const double z1 = n == 1 ? double(top) : double(s.z[l - 1]), h = double(k.rd)*0.5*double(b.t[n]+b.t[n - 1])/double(k.g);
+    REQUIRE(std::log(double(b.p[n - 1]/b.p[n])) == Approx((double(s.z[l])-z1)/h).epsilon(0.03));   // hydrostatic
+  }
+  InputSounding wet = s;
+  wet.qt[17] = 0.02_r;                            // far more than the air at 8 km can hold
+  const Background w = background_above(wet, k, top, pitop);
+  REQUIRE(w.saturated == 1);
+  REQUIRE(w.q[6] < 0.75_r*wet.qt[17]);
+  REQUIRE(w.t[6] > b.t[6]);
+  REQUIRE_THROWS(background_above(s, k, 14000.0_r, 0.6_r));   // nothing above
+  wet.qt[17] = 0.2_r;
+  REQUIRE_THROWS(background_above(wet, k, top, pitop));
+  wet = s;
+  wet.thl[17] = 900.0_r;
+  REQUIRE_THROWS(background_above(wet, k, top, pitop));
+}
+
 #ifdef CM1K_HAVE_PNETCDF
+TEST_CASE("The transition case: any decomposition, exact restart, SST and subsidence of the time", "[radiation][ss11][restart]") {
+  const Namelist nl = testing::ss11_case(18, 16);
+  Config c = Config::from_namelist(nl);
+  const InitConfig ic = InitConfig::from_namelist(nl, c);
+  const Decomp d = testing::decomp(c.nx, c.ny), s = Decomp::serial(c.nx, c.ny);
+  const std::string path = "rrtmg_tests_ss11_real" + std::to_string(sizeof(Real)) + "_np" + std::to_string(d.numprocs) + ".nc";
+  Model m(c, d), one(c, s);
+  for (Model* x : {&m, &one}) { x->add_default_processes(); initialize_case(*x, ic); }
+  for (int n = 0; n < 4; ++n) for (Model* x : {&m, &one}) x->step();
+  m.write_restart(path);
+  for (int n = 0; n < 4; ++n) for (Model* x : {&m, &one}) x->step();
+  const auto end = m.restart_checksums();
+  REQUIRE(end == one.restart_checksums());
+  REQUIRE(m.fields().f2.at("tsk").to_host()(1, 1) == ss11_sst(Real(m.mtime())));
+  REQUIRE(m.fields().f2.at("tsk_rad").to_host()(1, 1) < m.fields().f2.at("tsk").to_host()(1, 1));
+  for (const Decomp& to : {d, s}) {
+    Model again(c, to);
+    again.add_default_processes();
+    again.load_restart(path);
+    for (int n = 0; n < 4; ++n) again.step();
+    REQUIRE(again.restart_checksums() == end);
+  }
+  c.sounding.qt.back() *= 2.0_r;                  // another atmosphere above the model top: reported
+  Model other(c, d);
+  other.add_default_processes();
+  REQUIRE(other.load_restart(path).changed.size() == 1);
+  MPI_Barrier(MPI_COMM_WORLD);
+  if (d.myid == 0) std::remove(path.c_str());
+}
+
 // What a production run switches on, together: radiation, Morrison with
 // Seifert-Beheng rain, adaptive step, moving grid, sfcmodel = 3, both totals of rain
 TEST_CASE("All physics on a moving grid with an adaptive step: restart files on any decomposition", "[radiation][restart]") {

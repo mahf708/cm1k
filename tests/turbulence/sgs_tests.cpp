@@ -189,6 +189,19 @@ TEST_CASE("The surface moves with the grid", "[sgs]") {
   REQUIRE(error(ci, -cj, false) > 0.2);
 }
 
+TEST_CASE("The sea-surface temperature of Sandu and Stevens (2011)", "[sst]") {
+#ifndef CM1K_DOUBLE_PRECISION
+  // ss11_sst of sfcphys.F with gfortran
+  const std::pair<Real, std::uint32_t> ref[] = {{0.0f, 0x4392E000u}, {21600.0f, 0x4393147Bu}, {21603.5f, 0x4393147Du}, {100000.0f, 0x4393F3ADu},
+                                                {259200.0f, 0x439595C3u}, {300000.0f, 0x4395C3D7u}};
+  for (const auto& [t, bits] : ref) { INFO(t); REQUIRE(Kokkos::bit_cast<std::uint32_t>(ss11_sst(t)) == bits); }
+#else
+  REQUIRE(ss11_sst(0.0) == 293.75);
+  REQUIRE(ss11_sst(100000.0) == Approx(295.903704));
+  REQUIRE(ss11_sst(300000.0) == Approx(299.53));
+#endif
+}
+
 TEST_CASE("No surface fluxes with isfcflx = 0", "[sgs]") {
   Namelist nl = les_case(16, 16, 12);
   nl.set("isfcflx", "0");

@@ -24,7 +24,7 @@ struct InitConfig {
 void init_vertical_grid(const InitConfig& ic, Grid& g);                                       // param.F
 void init_damping(const Config& c, Grid& g);                                                  // param.F
 void init_base_state(const InitConfig& ic, const Config& c, const Constants& k, Grid& g);     // base.F, isnd and iwnd
-void init_forcing(const Config& c, const Grid& g, Forcing& f);                                // base.F, by testcase
+void init_forcing(const Config& c, const Constants& k, const Grid& g, Forcing& f);            // base.F, by testcase
 void init_fields(const InitConfig& ic, const Config& c, const Constants& k, const Decomp& d, const Grid& g, State& s);   // init3d.F
 
 // All of the above, then Model::start().

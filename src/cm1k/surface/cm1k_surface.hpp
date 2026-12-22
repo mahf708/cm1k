@@ -33,6 +33,10 @@ struct SurfaceFields {
   }
 };
 
+// testcase = 16: the sea-surface temperature (K) of Sandu and Stevens (2011) at a
+// time in s, from values every 6 h; constant after 78 h (ss11_sst of sfcphys.F)
+Real ss11_sst(Real time);
+
 // The surface layer over water: the part of turb.F (sfc_and_turb) before the
 // turbulence scheme, with
 //   sfcmodel = 1   sfcphys.F: getcecd, sfcflux, sfcdiags (neutral bulk scheme,
@@ -53,6 +57,7 @@ public:
   const SurfaceFields& fields() const { return m_f; }
 
   // public for nvcc (device lambdas)
+  void prescribed_sst(Model& m);        // testcase = 16
   void lowest_level(Model& m);
   void bulk(Model& m);                  // sfcmodel = 1
   void mm5_revised(Model& m);           // sfcmodel = 3
@@ -61,6 +66,7 @@ public:
 
 private:
   SurfaceFields m_f;
+  FArray2 m_tsk_rad;                    // testcase = 16: tsk before this step's change. CM1 calls the radiation before the surface
   sfclayrev::Tables m_tables;
   HaloExchange m_halo;
   SurfaceMover m_mover;                 // translate()

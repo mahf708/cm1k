@@ -4,6 +4,7 @@
 #include "driver/cm1k_process.hpp"
 #include "radiation/cm1k_rrtmg.hpp"
 #include "share/cm1k_config.hpp"
+#include "share/cm1k_constants.hpp"
 
 #include <memory>
 #include <string>
@@ -20,6 +21,16 @@ struct Sun {
   Real coszen = 0;      // cosine of the zenith angle, half a radiation interval ahead
 };
 Sun sun_at(const Config::Radiation& o, int testcase, double mtime, Real dtrad);
+
+// The atmosphere above the model top for RRTMG, from the input_sounding of the
+// run (rad_background_from_sounding): starts at the top scalar level, height ztm
+// and Exner function pitop, and goes on with the sounding's levels above it.
+// Throws if there are none or the result is not physical.
+struct Background {
+  std::vector<Real> p, t, q;     // hPa, K, kg/kg; bottom first
+  int saturated = 0;             // levels where condensate was taken out
+};
+Background background_above(const InputSounding& s, const Constants& c, Real ztm, Real pitop);
 
 // radopt = 2 in the time step (radiation_driver.F and its use in solve1.F):
 // RRTMG at the start and then every dtrad seconds, at the end of the step, from
@@ -72,6 +83,7 @@ private:
   bool m_adaptive = false;
   double m_radtim = 0, m_seconds = 0;
   int m_calls = 0;
+  int m_saturated = 0;      // Background::saturated
   FArray3 m_cldfra;         // output_radten_cldfra = 1
   FArray1 m_mean[3];
 };
