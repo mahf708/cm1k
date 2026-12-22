@@ -249,6 +249,9 @@ TEST_CASE("Radiation in the time step: schedule, heating, any decomposition", "[
   {
     const std::string dump = "rrtmg_tests_dump_real" + std::to_string(sizeof(Real)) + "_np" + std::to_string(m.decomp().numprocs);
     m.write_dump(dump);
+#ifdef CM1K_HAVE_MPI
+    MPI_Barrier(MPI_COMM_WORLD);                  // load_dump looks for the files of rank 0
+#endif
     Model again(c, testing::decomp(c.nx, c.ny));
     again.add_default_processes();
     again.load_dump(dump, 7);
