@@ -161,7 +161,7 @@ Numbers options(const Config& c) {
           {"dtrad", r.dtrad}, {"ctrlat", r.ctrlat}, {"ctrlon", r.ctrlon}, {"year", r.year}, {"month", r.month}, {"day", r.day},
           {"hour", r.hour}, {"minute", r.minute}, {"second", r.second}, {"rad_full_sun", r.full_sun},
           {"rad_index_seeds", r.index_seeds}, {"fix_wdiff", c.fix_wdiff}, {"fix_free_slip", c.fix_free_slip}, {"fix_calm_znt", c.fix_calm_znt},
-          {"input_sounding", c.sounding.checksum()}};
+          {"input_sounding", c.sounding.checksum()}, {"fix_cloud_start", c.fix_cloud_start}};
 }
 
 void put_checksum(NcFile& f, int var, std::uint64_t sum) {
