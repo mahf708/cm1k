@@ -5,7 +5,7 @@ Koren, Altaratz, Arieli and Moisa, "Sunglint imprints of steady subcloud cells a
 hours, with the clouds rising from the cell walls.
 
 **Verdict: the two models agree on how long the pattern lasts, under an hour, but not on its shape.** cm1k gives rolls along the wind; SAM's updrafts are only
-slightly stretched. In both, updrafts at 1200 m gather over the updrafts at 240 m (SAM: over cloud water, below). Why the shapes differ is not known; tests are running.
+slightly stretched. In both, updrafts at 1200 m gather over the updrafts at 240 m (SAM: over cloud water, below). Halving the surface friction velocity in cm1k gives SAM's shape, but not its low skewness; which stress SAM really had is not known.
 
 **Corrected on 22 Dec, evening.** The first version compared with the printed figures only. It said that SAM's pattern has hardly any direction and lasts for hours.
 The authors' own field says otherwise on both; see "The authors' SAM field".
@@ -74,8 +74,8 @@ of its pixels near the ring are saturated; Fig. 5d is resampled to 56 m per pixe
 - They are plausible for this case. The stress and fluxes are prescribed (u* = 0.28 m/s, virtual temperature flux 0.0176 K m/s), so
   L = -96 m and -zi/L is about 6 with zi = 560 to 600 m. Rolls give way to cells gradually, with most of the change up to -zi/L of about 15 to 20
   ([Salesky et al. 2017](https://doi.org/10.1007/s10546-016-0220-3)).
-- That SAM is so much less stretched at the same nominal forcing is the open question. The paper mentions a fixed SST of 300 K; if SAM computed
-  its surface fluxes from it, the forcing would differ from the prescribed one. This is a guess.
+- That SAM is so much less stretched at the same nominal forcing is the open question. The paper mentions a fixed SST of 300 K; computed fluxes do not
+  explain it (tests below).
 
 ## The authors' SAM field
 
@@ -105,6 +105,29 @@ From the [archive of the paper](https://doi.org/10.34933/c2ff596a-eb3b-4f77-882d
 - The variance and skewness are not those the paper gives for 240 m (0.21 and 0.42). The height may be another one, or the field was changed by the drift removal.
 - There is no field at 1200 m, so Fig. 4c cannot be redone. The 100-minute means of w and liquid water path correlate at 0.24 to 0.29, like the 0.14 to 0.30 of w at two heights in cm1k.
 - Measured by `scripts/subcloud/sam_archive.py`.
+
+## What removes the rolls
+
+One change at a time to run A: 50 m by 40 m, 12.8 km, 5 h, `umove = -8.2`, 3 members, hours 3 to 5. Job 6218235, 0.44 node-hours.
+
+| | Control | `cnst_ust = 0.14` | SST 300 K, computed stress and fluxes | no WENO for velocity | WENO at every stage | SAM archive |
+|---|---|---|---|---|---|---|
+| variance share along / between / across (%) | 11 / 23 / 66 | **26 / 34 / 40** | 9 / 20 / 71 | 13 / 25 / 62 | 11 / 24 / 65 | 22 to 24 / 33 to 37 / 40 to 44 |
+| autocorrelation 0.5, along / across (m) | 240 / 112 | **139 / 117** | 274 / 110 | 199 / 103 | 238 / 112 | about 140 / 92 |
+| autocorrelation 0.2, along / across (m) | 574 / 167 | **246 / 187** | 683 / 161 | 510 / 156 | 554 / 167 | about 210 / 180 |
+| w variance at 240 m (m²/s²) | 0.167 | 0.164 | 0.094 | 0.184 | 0.168 | 0.12 to 0.13 |
+| w skewness at 240 m | 1.01 | 0.99 | 1.01 | 0.92 | 1.00 | 0.31 to 0.38 |
+| u* (m/s) | 0.28 | 0.14 | 0.235 | 0.28 | 0.28 | not known |
+| heat, vapour flux (W/m²) | 9.4, 145 | 9.4, 145 | 1.9, 101 | 9.4, 145 | 9.4, 145 | not known |
+| -zi/L | 5.8 | 47 | 4.0 | 5.8 | 5.8 | |
+| liquid water path (g/m²) | 8.38 | 7.59 | 5.03 | 6.91 | 8.23 | 7.8 to 8.9 |
+
+- **The surface stress sets the stretching.** With half the friction velocity the pattern is stretched as little as SAM's, as expected when -zi/L goes from 6 to 47.
+- This shows that a weaker stress is enough, not that SAM had one. BOMEX prescribes 0.28 m/s; 0.14 is a test, not a better BOMEX.
+- Fluxes computed from a fixed SST of 300 K, which the paper's text could mean, make the rolls slightly stronger. The advection scheme changes little in the pattern.
+- **The skewness stays unexplained**: about 1 in every cm1k run, about a third of that in SAM. So the stress is not the whole answer.
+- Without WENO for velocity, liquid water falls by 1.5 g/m² (18%).
+- Not tested: less mean wind, which is fixed in the code.
 
 ## The cell radius is no test
 
@@ -164,8 +187,9 @@ Jobs 6217602 to 6217605, 6217863, 6217864, 6217900, 6217901, 6218047, 6218050, 6
 
 ## Open
 
-- Why cm1k's updrafts are so much more stretched than SAM's. Runs with other surface forcing, stress, advection and wind are under way.
+- Which surface stress the SAM run had. Its settings, u* or near-surface momentum flux would settle it; only the authors have them.
+- Why w at 240 m is so much less skewed in SAM, and which height the archive's w is.
 - Whether a fixed or a moving grid is closer to the converged answer. It needs one domain at 100, 50, 25 and 12.5 m in both frames; the runs here differ in domain and vertical grid too.
 - Why cloud cover keeps rising with the speed of the grid.
 
-Files: `F/subcloud` on Frontier (`F` in [LOCATIONS.md](../LOCATIONS.md)): `runs/{A,B,Afix,stock}`, `ana/`, `jobs/`.
+Files: `F/subcloud` on Frontier (`F` in [LOCATIONS.md](../LOCATIONS.md)): `runs/{A,B,Afix,stock,why}`, `ana/`, `jobs/`.
