@@ -409,7 +409,7 @@ void Output::put_config(NcFile& f) const {
       {"nql2", c.nql2}, {"nqs1", c.nqs1}, {"nqs2", c.nqs2}, {"dolsw", int(c.dolsw)}};
   if (c.radopt == 2) f.att(G, "rad_full_sun", int(c.radiation.full_sun));
   // other settings that CM1 does not have, if on
-  const std::pair<const char*, bool> settings[] = {{"rad_index_seeds", c.radiation.index_seeds}, {"budgets", c.budgets},
+  const std::pair<const char*, bool> settings[] = {{"rad_index_seeds", c.radiation.index_seeds}, {"budgets", c.budgets}, {"tke_shear", c.tke_shear == 1},
       {"fix_wdiff", c.fix_wdiff}, {"fix_cloud_start", c.fix_cloud_start}, {"fix_clip_water", c.fix_clip_water}};
   for (const auto& [n, on] : settings) if (on) f.att(G, n, 1);
   // on by default since cm1-ucla 1915afa: always written

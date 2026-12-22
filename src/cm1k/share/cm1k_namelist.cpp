@@ -80,7 +80,7 @@ const std::map<std::string, std::string>& known_names() {
 #include "cm1k_namelist_groups.inc"
     {"param11", "rad_full_sun"},   // cm1-ucla since e640474; stock CM1 stops on it
     // cm1k's own; CM1 stops on them
-    {"cm1k", "rad_index_seeds"}, {"cm1k", "budgets"},
+    {"cm1k", "rad_index_seeds"}, {"cm1k", "budgets"}, {"cm1k", "tke_shear"},
     {"cm1k", "fix_swddni"}, {"cm1k", "fix_wdiff"}, {"cm1k", "fix_free_slip"}, {"cm1k", "fix_calm_znt"}, {"cm1k", "fix_cloud_start"}, {"cm1k", "fix_clip_water"},
     {"cm1k", "nodex"},
     {"cm1k", "output_maps"}, {"cm1k", "map_z1"}, {"cm1k", "map_z2"}, {"cm1k", "map_z3"},

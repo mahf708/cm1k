@@ -187,6 +187,8 @@ Config Config::from_namelist(const Namelist& nl) {
   for (const char* n : {"sws", "svs", "sps", "srs", "sgs", "sus", "shs"})
     if (nl.geti(std::string("output_") + n, 0) >= 1) c.swaths.push_back(n);
   c.budgets = nl.geti("budgets", 0) != 0;
+  c.tke_shear = nl.geti("tke_shear", 0);
+  require_01("tke_shear", c.tke_shear);
   c.fix_wdiff = nl.geti("fix_wdiff", 0) != 0;
   c.fix_free_slip = nl.geti("fix_free_slip", 1) != 0;   // on since cm1-ucla 1915afa (22 Dec 2026)
   c.fix_calm_znt = nl.geti("fix_calm_znt", 1) != 0;
