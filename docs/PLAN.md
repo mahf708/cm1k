@@ -9,7 +9,7 @@ This file records the phases and the decisions, so they are versioned with the c
 |---|---|
 | 0. **Decisions and setup.** Grid, machines, precision, repo, logging | done |
 | 1. **Consolidate cm1k on the cm1-ucla oracle.** Retarget every test to cm1-ucla dumps; port the UCLA changes that act in our cases | done (reports 01 to 04) |
-| 2. **BOMEX and RICO correctness** (brief tests 1 to 4, then SS11) | tests 1 to 4 passed (reports 01 to 04, 08). SS11: its microphysics, radiation and surface translation pass on dumped input; the initial state (`testcase = 16`) is not ported, so the case has not run |
+| 2. **BOMEX and RICO correctness** (brief tests 1 to 4, then SS11) | tests 1 to 4 passed (reports 01 to 04, 08). SS11: its microphysics, radiation and surface translation pass on dumped input; the case runs since 22 Dec ([report 14](reports/14_ss11.md)); no comparison of its 72 h with the Fortran yet |
 | 3. **MAGPIE physics and I/O** (RRTMG, sfcmodel 3, moving grid, testcase 17, parallel output; tests 5 and 6) | physics, output and restart done (reports 04 to 07). `testcase = 17` waits for its inputs ([cm1-ucla issue 4](https://github.com/mchinita/cm1-ucla/issues/4)) |
 | 4. **Performance and scaling** (test 7) and a costed production plan | scaling to 4096 GPUs and a first cost estimate done with RICO-like forcing (reports 09 to 11); to repeat with the MAGPIE case |
 | 5. **Production** on the ALCC allocation (test 8, MAGPIE giga-LES runs, data plan) | not started |

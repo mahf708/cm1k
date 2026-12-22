@@ -243,7 +243,7 @@ TEST_CASE("input_sounding is read as base.F does, and bad files are refused", "[
 }
 
 TEST_CASE("The sounding of the transition case: saturated layer, wind, subsidence", "[init][ss11]") {
-  Namelist nl = testing::ss11_case(8, 8);
+  Namelist nl = testing::ss11_case(18, 16);
   nl.set("radopt", "0");
   const Config c = Config::from_namelist(nl);
   Model m(c, testing::decomp(c.nx, c.ny));
