@@ -336,7 +336,7 @@ void Sgs::surface_stress(Model& m) {
   const int ni = b.ni, nj = b.nj, nk = b.nk;
   const auto f = m_f;
   const bool semi_slip = m.config().bbc == 3, rico = m.config().testcase == 7;
-  const Real copy = m.config().fix_free_slip ? 0.0_r : 1.0_r;      // stress at a free-slip boundary over that of the next level
+  const bool zero = m.config().fix_free_slip;      // free slip: no stress at the boundary (cm1-ucla 1915afa), or that of the next level
   const Real umove = m.config().umove, vmove = m.config().vmove;
   const auto ua = m.state().ua, va = m.state().va, rf = m.state().rf;
   FArray2 ust, u1, v1, s1;
@@ -349,22 +349,22 @@ void Sgs::surface_stress(Model& m) {
       return (ust(ii, jj)*ust(ii, jj))*(vel(ii, jj)/Kokkos::fmax(s1(ii, jj), 0.01_r));
     };
     if (j <= nj) {
-      if (!semi_slip) f.t13(i, j, 1) = copy*f.t13(i, j, 2);
+      if (!semi_slip) f.t13(i, j, 1) = zero ? 0.0_r : f.t13(i, j, 2);
       else if (rico)  // van Zanten et al. 2011
         f.t13(i, j, 1) = ( 0.001229_r*0.5_r*(s1(i - 1, j)+s1(i, j))*(ua(i, j, 1)+umove) )
                          *0.5_r*( rf(i - 1, j, 1)+rf(i, j, 1) );
       else
         f.t13(i, j, 1) = 0.25_r*( drag(i - 1, j, u1)+drag(i, j, u1) )*( rf(i - 1, j, 1)+rf(i, j, 1) );
-      f.t13(i, j, nk + 1) = copy*f.t13(i, j, nk);
+      f.t13(i, j, nk + 1) = zero ? 0.0_r : f.t13(i, j, nk);
     }
     if (i <= ni) {
-      if (!semi_slip) f.t23(i, j, 1) = copy*f.t23(i, j, 2);
+      if (!semi_slip) f.t23(i, j, 1) = zero ? 0.0_r : f.t23(i, j, 2);
       else if (rico)
         f.t23(i, j, 1) = ( 0.001229_r*0.5_r*(s1(i, j - 1)+s1(i, j))*(va(i, j, 1)+vmove) )
                          *0.5_r*( rf(i, j - 1, 1)+rf(i, j, 1) );
       else
         f.t23(i, j, 1) = 0.25_r*( drag(i, j - 1, v1)+drag(i, j, v1) )*( rf(i, j - 1, 1)+rf(i, j, 1) );
-      f.t23(i, j, nk + 1) = copy*f.t23(i, j, nk);
+      f.t23(i, j, nk + 1) = zero ? 0.0_r : f.t23(i, j, nk);
     }
   });
 }

@@ -128,8 +128,15 @@ The cost of the surface layer and turbulence alone was not measured.
 - With `set_ust = 1`, `exp(x) - 1` is zero in single precision if the wind is
   nearly calm, and the roughness length becomes infinite. BOMEX never gets there.
 
-Each has an option in cm1k that corrects it, off by default: `fix_wdiff = 1`, `fix_free_slip = 1` and `fix_calm_znt = 1`
+Each has an option in cm1k that corrects it: `fix_wdiff = 1`, `fix_free_slip = 1` and `fix_calm_znt = 1`
 ([STATE.md](../STATE.md), "Settings that CM1 does not have"). Unit tests check that each does what it says.
+
+**The last two are now the default (22 Dec).** Maria fixed both in cm1-ucla `1915afa`
+([cm1-ucla 6](https://github.com/mchinita/cm1-ucla/issues/6)), with no switch: zero stress at a free-slip boundary
+(`tbc = 1` and `bbc = 1`; also the NBA models, which cm1k does not have) and `znt = za/max(1, exp(...) - 1)`.
+cm1k follows: `fix_free_slip` and `fix_calm_znt` are on unless set to 0, the stress is set to an exact 0 as in the Fortran,
+and the roughness is computed with her expression. `cm1k_validate` reads the code version in a reference's `cm1.log`
+and turns both off for a reference built before `1915afa`, so that the older references still match.
 
 **`fix_wdiff` in BOMEX (22 Dec).** Maria judges the horizontal K a choice of closure rather than a defect and keeps it
 ([cm1-ucla 7](https://github.com/mchinita/cm1-ucla/issues/7)); she asked whether clouds change. BOMEX with `tconfig = 2`, 6 h, means over hours 3 to 6,

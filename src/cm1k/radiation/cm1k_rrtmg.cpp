@@ -107,7 +107,7 @@ Rrtmg::Rrtmg(const Options& o, const Decomp& d) : m_o(o) {
   const Profiles none;
   const Real co2 = co2_vmr(o.year);
   m_lw = std::make_unique<LongwaveScheme>(m_lw_tables->dev, none, o.nk, m_nlayers, co2);
-  m_sw = std::make_unique<ShortwaveScheme>(m_sw_tables->dev, none, o.nk, co2, o.full_sun, o.limit_direct);
+  m_sw = std::make_unique<ShortwaveScheme>(m_sw_tables->dev, none, o.nk, co2, o.full_sun);
   m_rank = d.myid;
   set_background({}, {}, {});
 

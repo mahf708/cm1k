@@ -185,7 +185,6 @@ void Radiation::setup(Model& m) {
   o.p_top = g.cgt1*prs0(b.nk) + g.cgt2*prs0(b.nk - 1) + g.cgt3*prs0(b.nk - 2);
   o.year = c.radiation.year;
   o.full_sun = c.radiation.full_sun;
-  o.limit_direct = c.radiation.fix_swddni;
   o.clear_sky = c.diagfrq > 0;
   o.scratch_bytes = size_t(c.radiation.scratch_gib*double(size_t(1) << 30));
   m_scheme = std::make_unique<rrtmg::Rrtmg>(o, m.decomp());
@@ -230,6 +229,8 @@ std::vector<std::string> Radiation::warnings(const Model& m) const {
   if (!r.full_sun && !(std::log(0.005_r*p_top) <= 4.56_r))      // as ShortwaveScheme's tropopause, with the base state
     w.push_back("the model top (" + std::to_string(int(p_top/100)) + " hPa) is so low that RRTMG, like CM1's, loses 7.2% of the sunlight (rad_full_sun = 0, stock CM1); "
                 "rad_full_sun = 1, the default, corrects it");
+  if (r.fix_swddni)
+    w.push_back("fix_swddni has no effect since 22 Dec 2026: swddni is bounded, since swddir has the factor coszen (cm1-ucla issue 6)");
   if (m_saturated > 0)
     w.push_back("input_sounding is saturated at " + std::to_string(m_saturated) + " levels above the model top; the radiation takes them as clear air");
   return w;

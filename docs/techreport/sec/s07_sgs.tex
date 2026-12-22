@@ -90,9 +90,10 @@ products, interpolated to $w$ levels, and added to \fn{tkesrc}.
 \end{equation}
 with $u_1$, $s_1$ the ground-relative wind and speed at the lowest level (\S\ref{sec:surface})
 and the overbar an average to the $u$ point; $\tau_{23}$ likewise. With \nl{bbc=1} (free slip),
-$\tau_{13}(1)=\tau_{13}(2)$. At the top (\nl{tbc=1}) $\tau_{13}(n_k{+}1)=\tau_{13}(n_k)$.
-Copying the stress of the next level is CM1's choice; with \nl{fix_free_slip=1} (group \fn{\&cm1k})
-the stress at a free-slip boundary is zero instead, at the bottom and the top.
+$\tau_{13}(1)=0$, and at the top (\nl{tbc=1}) $\tau_{13}(n_k{+}1)=0$: no stress at a free-slip boundary,
+as in cm1-ucla since commit \fn{1915afa}. With \nl{fix_free_slip=0} (group \fn{\&cm1k}) the stress of the
+next level is copied instead, $\tau_{13}(1)=\tau_{13}(2)$ and $\tau_{13}(n_k{+}1)=\tau_{13}(n_k)$, as in
+CM1 and in cm1-ucla before.
 
 \impl{turbulence/cm1k_sgs.cpp}{Sgs::surface_stress}
 

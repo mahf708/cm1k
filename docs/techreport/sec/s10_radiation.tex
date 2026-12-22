@@ -66,9 +66,7 @@ which is not a CM1 option. The 20\,m grid with an 8\,km top is affected
 
 When the pressures of the model levels and the 96\,hPa level alternate with height (pressure
 rising with height there), the Fortran picks a layer silently; cm1k stops with the error
-\fn{kTropopause}. The direct normal flux \fn{swddni} is the direct flux at the surface divided
-by $\cos\zeta$, which is unbounded as the sun reaches the horizon; \nl{fix_swddni=1} uses
-$\max(\cos\zeta,0.025)$ in that division only. It changes a diagnostic, not the heating.
+\fn{kTropopause}. The direct normal flux \fn{swddni} is the direct flux at the surface divided by $\cos\zeta$; since that flux carries the factor $\cos\zeta$, \fn{swddni} stays bounded as the sun reaches the horizon (\nl{fix_swddni} is retired).
 
 \subsection{Execution}
 

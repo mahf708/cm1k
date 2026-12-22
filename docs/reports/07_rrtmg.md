@@ -120,8 +120,11 @@ the first two, and cm1k follows it; the references made before then have both.
 2. **The start minute did not move the sun.** Until `e640474` the hour angle used `hour` but not
    `minute` and `second`: a start at 21:38 had the sun of 21:00. Both models now count them.
 
-3. **Direct beam at sunrise.** `swddni` is divided by the sine of the sun's height without a limit. It is output only.
-   `fix_swddni = 1` keeps it below the sunlight that arrives.
+3. **Direct beam at sunrise: not a defect.** `swddni` is `swddir` divided by the cosine of the zenith angle, and
+   `swddir` already has that factor, so `swddni` is the beam on a surface that faces the sun and stays bounded.
+   We had read this from the code, not seen it in a run; Maria pointed it out
+   ([cm1-ucla 6](https://github.com/mchinita/cm1-ucla/issues/6)). `fix_swddni` was retired on 22 Dec: it is still
+   accepted, has no effect and gives a warning.
 4. **Pressure that rises with height near 96 hPa** would read outside the gas tables. cm1k stops with a message instead.
 
 ## What the corrected sunlight changes

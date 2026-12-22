@@ -62,11 +62,13 @@ reported there kept every bit of the result.
   default-integer $n_xn_yn_z$ overflows above $2^{31}$ points (\fn{Dyncore::conserve_mass}).
 \item \textbf{Global sums are exact} and independent of the order of addition (\fn{ExactSum}).
   The Fortran's are not; see Appendix~\ref{app:validation}.
-\item \textbf{\nl{rad_full_sun=1}} restores the sunlight that CM1's shortwave loses under a low
-  model top (\S\ref{sec:radiation}). The default keeps CM1's behaviour.
-\item \textbf{Corrections that are off by default}: \nl{fix_wdiff}, \nl{fix_free_slip},
-  \nl{fix_calm_znt}, \nl{fix_swddni} and \nl{rad_index_seeds} (Table in \S\ref{sec:options}).
-  With all of them off, cm1k matches the Fortran bit for bit.
+\item \textbf{\nl{rad_full_sun=1}}, the default as in cm1-ucla since \fn{e640474}, restores the sunlight
+  that CM1's shortwave loses under a low model top (\S\ref{sec:radiation}); 0 keeps CM1's behaviour.
+\item \textbf{\nl{fix_free_slip=1} and \nl{fix_calm_znt=1}}, the default as in cm1-ucla since \fn{1915afa}:
+  no stress at a free-slip boundary, and $z_0\le z_a$ with \nl{set_ust=1}; 0 keeps CM1's behaviour.
+\item \textbf{Corrections that are off by default}: \nl{fix_wdiff}, \nl{fix_clip_water}, \nl{fix_cloud_start}
+  and \nl{rad_index_seeds} (Table in \S\ref{sec:options}).
+  With them off, cm1k matches cm1-ucla bit for bit.
 \item \textbf{RRTMG stops} (\fn{kTropopause}) where the Fortran would pick a layer silently when
   pressure rises with height near 96\,hPa.
 \item \textbf{Restart files} are cm1k's own: one CDF-5 file, independent of the decomposition,

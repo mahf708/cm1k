@@ -47,7 +47,7 @@ struct Shortwave : SwTables {
   SwOutput out;
   int nk = 0, nlayers = 0;
   Real co2 = 0, solcon = 0;
-  bool full_sun = false, limit_direct = false;                  // Rrtmg::Options
+  bool full_sun = false;                                        // Rrtmg::Options
 
   CI0 ierr;
   // gas state: rrtmg_sw's inatm_sw and setcoef_sw
@@ -513,9 +513,8 @@ struct Shortwave : SwTables {
     heating(zbbfu, zbbfd, [&](int k, Real v) { out.swten(i, j, k) = v; });
     if (out.swtenc.is_allocated()) heating(zbbcu, zbbcd, [&](int k, Real v) { out.swtenc(i, j, k) = v; });
     if (x.clear_sky) heating(zbbcu, zbbcd, [&](int k, Real v) { x.swtenc(c, k) = v; });
-    // With the sun at the horizon CM1 divides by almost 0. The path through the
-    // curved atmosphere is at most about 40 times the vertical one.
-    const Real cosz = limit_direct ? Kokkos::max(x.coszen(c), 0.025_r) : x.coszen(c);
+    // swddir has the factor coszen, so swddni, the beam on a surface that faces the sun, is bounded (cm1-ucla 6)
+    const Real cosz = x.coszen(c);
     out.swupt(i, j) = zbbfu(c, nt);
     out.swuptc(i, j) = zbbcu(c, nt);
     out.swdnt(i, j) = zbbfd(c, nt);
@@ -564,7 +563,6 @@ int ShortwaveScheme::run(const Columns& x, const Clouds& clouds, Real solcon, ch
   f.nlayers = m_nk + 1;
   f.co2 = m_co2;
   f.full_sun = m_full_sun;
-  f.limit_direct = m_limit_direct;
   f.solcon = solcon;
   const auto coszen = x.coszen;
   Real highest = 0.0_r;

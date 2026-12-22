@@ -1,5 +1,5 @@
 diff --git a/cm1r21.0/src/Makefile b/cm1r21.0/src/Makefile
-index 79e2735..b223cef 100644
+index c46308e..da3a818 100644
 --- a/cm1r21.0/src/Makefile
 +++ b/cm1r21.0/src/Makefile
 @@ -130,6 +130,10 @@ DM = -DMPI
@@ -13,7 +13,7 @@ index 79e2735..b223cef 100644
  	codever.F \
  	input.F \
  	adv.F \
-@@ -269,7 +273,7 @@ FORCE:
+@@ -270,7 +274,7 @@ FORCE:
  
  cm1:			$(OBJS)
  			$(FC) $(OBJS) $(FFLAGS) $(OUTPUTINC) $(OUTPUTLIB) $(LINKOPTS) -o ../run/cm1.exe
@@ -22,7 +22,7 @@ index 79e2735..b223cef 100644
  			mv onefile.F ../run
  
  .F.o:
-@@ -286,13 +290,14 @@ clean:
+@@ -287,13 +291,14 @@ clean:
  # DEPENDENCIES : only dependencies after this line (don't remove the word DEPENDENCIES)
  
  adv.o: constants.o input.o pdef.o adv_routines.o ib_module.o numdiss.o
@@ -38,7 +38,7 @@ index 79e2735..b223cef 100644
  cm1libs.o: input.o constants.o
  comm.o: input.o bc.o
  diff2.o: constants.o input.o
-@@ -323,22 +328,25 @@ module_bl_mynn.o: module_ra_etc.o
+@@ -324,22 +329,25 @@ module_bl_mynn.o: module_ra_etc.o
  module_sf_mynn.o: module_ra_etc.o module_bl_mynn.o
  module_bl_myjpbl.o: module_ra_etc.o
  module_sf_myjsfc.o: module_ra_etc.o
@@ -2026,7 +2026,7 @@ index 5f375d5..5e7aa4d 100644
  ! Maximum horizontal wind speed at lowest model level: 
  ! (include domain movement in calculation)
 diff --git a/cm1r21.0/src/turb.F b/cm1r21.0/src/turb.F
-index e0a9892..46c9a1f 100644
+index 25f6d54..3309395 100644
 --- a/cm1r21.0/src/turb.F
 +++ b/cm1r21.0/src/turb.F
 @@ -4,6 +4,7 @@

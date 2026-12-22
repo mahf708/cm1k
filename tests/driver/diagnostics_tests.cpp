@@ -245,9 +245,10 @@ TEST_CASE("Twelve steps with all physics give the known bits", "[bits]") {
   if (d.myid == 0) std::printf("bits: 0x%016llxull, 0x%016llxull\n", (unsigned long long)a, (unsigned long long)b);
   const bool sp = sizeof(Real) == 4;
   // rad_full_sun = 1 since 21 Dec 2026 (cm1-ucla e640474); with 0 the sums were 0x7c4512e5cc3126ba, 0x5af7a80db5df128b (SP)
-  // and 0x7702ec2b960a35b2, 0x5fe4a222b38f1c35 (DP)
-  CHECK(a == (sp ? 0x3764274f51378f47ull : 0x199a53b593159fa5ull));
-  CHECK(b == (sp ? 0x626aa28b3677bf5cull : 0xd52f2df96ae3130full));
+  // and 0x7702ec2b960a35b2, 0x5fe4a222b38f1c35 (DP). Zero stress at the free-slip top since 22 Dec 2026 (cm1-ucla 1915afa):
+  // the same in SP, where the stress up there is 0 anyway; in DP the sums were 0x199a53b593159fa5, 0xd52f2df96ae3130f
+  CHECK(a == (sp ? 0x3764274f51378f47ull : 0x6b6f56006f194146ull));
+  CHECK(b == (sp ? 0x626aa28b3677bf5cull : 0x8542e81f1d859173ull));
 }
 
 #ifdef CM1K_HAVE_PNETCDF
@@ -280,10 +281,12 @@ TEST_CASE("Restart files with and without the optional fields", "[restart]") {
 
 TEST_CASE("The corrections of CM1 act only where they should", "[fixes]") {
   const Decomp d = testing::decomp(18, 16);
-  auto sum = [&](const char* option) {
+  auto sum = [&](const char* option, const char* value = "1", const char* bbc = "3") {
     Namelist nl = wet();
     nl.set("horizturb", "0");
-    if (option) nl.set(option, "1");
+    nl.set("bbc", bbc);
+    if (bbc[0] == '1') nl.set("radopt", "0");   // cm1k has radiation only with a surface model
+    if (option) nl.set(option, value);
     auto m = start(nl, d);
     for (int n = 0; n < 4; ++n) m->step();
     REQUIRE(m->nonfinite().empty());
@@ -291,7 +294,9 @@ TEST_CASE("The corrections of CM1 act only where they should", "[fixes]") {
   };
   const auto stock = sum(nullptr);
   REQUIRE(sum("fix_wdiff") != stock);
-  REQUIRE(sum("fix_calm_znt") == stock);        // there is wind everywhere
+  // cm1-ucla before 1915afa: a free-slip boundary has the stress of the next level (at the top it is 0 in SP)
+  REQUIRE(sum("fix_free_slip", "0", "1") != sum(nullptr, "1", "1"));
+  REQUIRE(sum("fix_calm_znt", "0") == stock);   // there is wind everywhere
   REQUIRE(sum("fix_clip_water") != stock);      // advection leaves negative cloud water next to clouds
 }
 
