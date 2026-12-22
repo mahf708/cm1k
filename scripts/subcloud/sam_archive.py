@@ -2,7 +2,8 @@
 """The numbers of report 15 for the SAM fields of Koren et al. (2026): sam_archive.py <dir with Wcorrected.mat and LWPcorrected.mat>
 
 Direction shares, autocorrelation widths, left-over drift, memory (displacement free, and through koren2026.one_window) and moments.
-Rows of the arrays are taken as the wind direction. 50 m and 1 minute are assumed; the files do not say.
+Rows of the arrays are taken as the wind direction. The files have no labels. The archive's first paper (2025,
+doi 10.1038/s41612-025-00924-1) says 50 m, 1 minute and w averaged over the lowest 400 m: compare with the same mean of a model, not a slice.
 """
 import sys, scipy.io
 import numpy as np, koren2026 as K
