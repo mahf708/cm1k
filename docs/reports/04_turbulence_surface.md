@@ -129,8 +129,19 @@ The cost of the surface layer and turbulence alone was not measured.
   nearly calm, and the roughness length becomes infinite. BOMEX never gets there.
 
 Each has an option in cm1k that corrects it, off by default: `fix_wdiff = 1`, `fix_free_slip = 1` and `fix_calm_znt = 1`
-([STATE.md](../STATE.md), "Settings that CM1 does not have"). Unit tests check that each does what it says. Their effect on
-a full run is not measured.
+([STATE.md](../STATE.md), "Settings that CM1 does not have"). Unit tests check that each does what it says.
+
+**`fix_wdiff` in BOMEX (22 Dec).** Maria judges the horizontal K a choice of closure rather than a defect and keeps it
+([cm1-ucla 7](https://github.com/mchinita/cm1-ucla/issues/7)); she asked whether clouds change. BOMEX with `tconfig = 2`, 6 h, means over hours 3 to 6,
+single precision, members with other random perturbations, standard error of the difference:
+
+| Grid | Members | Cover | LWP (g/m2) | Cloud top (m) | Largest w variance (m2/s2) | Boundary layer (m) |
+|---|---|---|---|---|---|---|
+| 100 m x 40 m | 16 + 16 | 0.0955 / 0.0961 (0.002) | 7.06 / 7.00 (0.18) | 1863 / 1843 (12) | 0.150 / 0.152 (0.002) | 1783 / 1782 (4) |
+| 100 m x 20 m | 8 + 8 | 0.110 / 0.111 (0.002) | 7.12 / 7.55 (0.23) | 1860 / 1865 (16) | 0.167 / 0.169 (0.004) | 1773 / 1770 (6) |
+
+(stock / `fix_wdiff = 1`.) No difference reaches 2 standard errors. Rain, cloud base and the cloud fraction profile do not change either.
+The effect may be larger where dx/dz is larger, as on Maria's 35 m x 5 m SS11 grid. Runs and scripts: `/pscratch/sd/m/mahf708/cm1port/issues/w41`.
 
 ## Not ported, and not tested
 

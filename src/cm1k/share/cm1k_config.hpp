@@ -36,6 +36,7 @@ struct Config {
   // corrections of CM1's formulas (docs/reports/04_turbulence_surface.md)
   bool fix_wdiff = false;             // vertical diffusion of w with the vertical viscosity (tconfig = 2)
   bool fix_free_slip = false;         // no stress at a free-slip boundary, instead of that of the level next to it
+  bool fix_clip_water = false;        // Morrison: negative condensate is refilled from the vapour of its point, energy kept (issue 41)
   bool fix_calm_znt = false;          // set_ust = 1: roughness at most the height of the lowest level
 
   // Morrison microphysics (ptype = 5): 0 graupel, 1 hail; warm rain of

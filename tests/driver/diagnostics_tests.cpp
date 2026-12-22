@@ -292,6 +292,7 @@ TEST_CASE("The corrections of CM1 act only where they should", "[fixes]") {
   const auto stock = sum(nullptr);
   REQUIRE(sum("fix_wdiff") != stock);
   REQUIRE(sum("fix_calm_znt") == stock);        // there is wind everywhere
+  REQUIRE(sum("fix_clip_water") != stock);      // advection leaves negative cloud water next to clouds
 }
 
 TEST_CASE("Index seeds do not depend on the decomposition", "[rad_index_seeds]") {
