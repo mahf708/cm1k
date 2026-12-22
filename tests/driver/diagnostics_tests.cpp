@@ -294,6 +294,8 @@ TEST_CASE("The corrections of CM1 act only where they should", "[fixes]") {
   };
   const auto stock = sum(nullptr);
   REQUIRE(sum("fix_wdiff") != stock);
+  REQUIRE(sum("tke_shear") != stock);
+  REQUIRE(sum("tke_shear", "0") == stock);
   // cm1-ucla before 1915afa: a free-slip boundary has the stress of the next level (at the top it is 0 in SP)
   REQUIRE(sum("fix_free_slip", "0", "1") != sum(nullptr, "1", "1"));
   REQUIRE(sum("fix_calm_znt", "0") == stock);   // there is wind everywhere

@@ -1,0 +1,21 @@
+--- a/cm1r21.0/src/solve1.F
++++ b/cm1r21.0/src/solve1.F
+@@ -320,9 +320,17 @@
+           !  Buoyancy, Dissipation, and mean-gradient (ie, shear) terms:
+           do j=1,nj
+           do i=1,ni
++          ! cm1r21.1 (oracle/tke_shear.patch of cm1k): shear production from the strain rates
++          if( tconfig.eq.1 )then
+             tketen(i,j,k) = -khv(i,j,k)*nm(i,j,k)  &
+                             -dissten(i,j,k)  &
+-                            +epst(i,j,k)
++                            +kmv(i,j,k)*max(0.0,(defv(i,j,k)+defh(i,j,k)))
++          else
++            tketen(i,j,k) = -khv(i,j,k)*nm(i,j,k)  &
++                            -dissten(i,j,k)  &
++                            +kmv(i,j,k)*max(0.0,defv(i,j,k))   &
++                            +kmh(i,j,k)*max(0.0,defh(i,j,k))
++          endif
+           enddo
+           enddo
+         ENDDO

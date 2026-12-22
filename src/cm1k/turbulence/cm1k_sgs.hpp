@@ -52,6 +52,7 @@ public:
   void stresses(Model& m);
   void surface_stress(Model& m);
   void shear_production(Model& m);
+  void shear_production_strain(Model& m);
   void diffuse_tke(Model& m);
   void diffuse_u(Model& m);
   void diffuse_v(Model& m);

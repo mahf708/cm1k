@@ -183,6 +183,7 @@ void Sgs::diagnose(Model& m) {
   stresses(m);
   surface_stress(m);
   shear_production(m);
+  if (m.config().tke_shear == 1) shear_production_strain(m);
 }
 
 //===========================================================================
@@ -369,7 +370,8 @@ void Sgs::surface_stress(Model& m) {
   });
 }
 
-// getepst: tau_ij du_i/dx_j at w levels; completes the TKE source
+// getepst: tau_ij du_i/dx_j at w levels; completes the TKE source unless
+// tke_shear = 1, when it is only a diagnostic
 void Sgs::shear_production(Model& m) {
   const auto& b = m.grid().b;
   const auto c1 = m.grid().c1, c2 = m.grid().c2;
@@ -377,7 +379,8 @@ void Sgs::shear_production(Model& m) {
   const auto& w = m.dyn().scratch();
   const auto exy = w.w3, exz = w.w4, eyz = w.w5, ediv = w.w1, ezz = w.w2;
   const auto f = m_f;
-  const bool keep = m_keep;
+  const bool keep = m_keep, strain = m.config().tke_shear == 1;
+  if (strain && !keep) return;
   Kokkos::parallel_for("sgs_epst", box3(1, b.ni, 1, b.nj, 2, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
     auto corners = [&](int kk) {
       return (exy(i, j, kk)+exy(i + 1, j + 1, kk))+(exy(i, j + 1, kk)+exy(i + 1, j, kk));
@@ -388,8 +391,57 @@ void Sgs::shear_production(Model& m) {
     e = e+(c1(k)*ezz(i, j, k - 1)+c2(k)*ezz(i, j, k));
     const Real rrf = 1.0_r/rf(i, j, k);
     e = e*rrf;
-    f.tkesrc(i, j, k) = f.tkesrc(i, j, k)+e;
+    if (!strain) f.tkesrc(i, j, k) = f.tkesrc(i, j, k)+e;
     if (keep) f.epst(i, j, k) = e;
+  });
+}
+
+// calcdef and the shear term of r21.1's solve1.F (tke_shear = 1): viscosity at
+// the w level times the averaged squared strain rates. defv has S13 and S23,
+// defh the others; fix_wdiff takes S33 to defv's viscosity, as in stresses().
+void Sgs::shear_production_strain(Model& m) {
+  const auto& g = m.grid();
+  const auto& b = g.b;
+  const Real rdx = g.rdx, rdy = g.rdy, rdz = g.rdz;
+  const auto ua = m.state().ua, va = m.state().va, wa = m.state().wa, rho = m.state().rho, rf = m.state().rf;
+  const auto mh = g.mh, mf = g.mf, c1 = g.c1, c2 = g.c2;
+  const auto kmh = m_f.kmh, kmv = m_f.kmv, src = m_f.tkesrc;
+  const bool aniso = m.config().sgs.tconfig == 2, wdiff = m.config().fix_wdiff;
+  Kokkos::parallel_for("sgs_shear_strain", box3(1, b.ni, 1, b.nj, 2, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+    auto sq = [](Real x) { return x*x; };
+    // squares of rho S_ij, order of operations as in calcdef
+    auto s11 = [&](int kk) { return sq(rho(i, j, kk)*(ua(i + 1, j, kk)-ua(i, j, kk))*rdx); };
+    auto s22 = [&](int kk) { return sq(rho(i, j, kk)*(va(i, j + 1, kk)-va(i, j, kk))*rdy); };
+    auto s33 = [&](int kk) { return sq(rho(i, j, kk)*(wa(i, j, kk + 1)-wa(i, j, kk))*(rdz*mh(kk))); };
+    auto s12 = [&](int ii, int jj, int kk) {
+      return sq(0.5_r*( (ua(ii, jj, kk)-ua(ii, jj - 1, kk))*rdy+(va(ii, jj, kk)-va(ii - 1, jj, kk))*rdx )
+                *0.25_r*( (rho(ii - 1, jj - 1, kk)+rho(ii, jj, kk))+(rho(ii - 1, jj, kk)+rho(ii, jj - 1, kk)) ));
+    };
+    auto corners = [&](int kk) {
+      return (s12(i, j, kk)+s12(i + 1, j + 1, kk))+(s12(i, j + 1, kk)+s12(i + 1, j, kk));
+    };
+    auto s13 = [&](int ii) {
+      return sq(0.5_r*( (wa(ii, j, k)-wa(ii - 1, j, k))*rdx+(ua(ii, j, k)-ua(ii, j, k - 1))*rdz*mf(k) )
+                *0.5_r*( rf(ii - 1, j, k)+rf(ii, j, k) ));
+    };
+    auto s23 = [&](int jj) {
+      return sq(0.5_r*( (wa(i, jj, k)-wa(i, jj - 1, k))*rdy+(va(i, jj, k)-va(i, jj, k - 1))*rdz*mf(k) )
+                *0.5_r*( rf(i, jj - 1, k)+rf(i, jj, k) ));
+    };
+    const Real tmp11 = c1(k)*s11(k - 1)+c2(k)*s11(k);
+    const Real tmp22 = c1(k)*s22(k - 1)+c2(k)*s22(k);
+    const Real tmp33 = c1(k)*s33(k - 1)+c2(k)*s33(k);
+    const Real tmp12 = 0.25_r*( c1(k)*corners(k - 1)+c2(k)*corners(k) );
+    const Real tmp13 = 0.5_r*( s13(i)+s13(i + 1) );
+    const Real tmp23 = 0.5_r*( s23(j)+s23(j + 1) );
+    const Real rrf = 1.0_r/sq(rf(i, j, k));
+    const bool s33_to_v = aniso && wdiff;
+    Real defv = 4.0_r*( tmp13+tmp23 )*rrf;
+    if (s33_to_v) defv = defv+2.0_r*tmp33*rrf;
+    const Real defh = ( 2.0_r*( s33_to_v ? tmp11+tmp22 : (tmp11+tmp22)+tmp33 )+4.0_r*tmp12 )*rrf;
+    // the squares are never negative: the Fortran's max(0, def) does nothing
+    if (aniso) src(i, j, k) = src(i, j, k)+kmv(i, j, k)*defv+kmh(i, j, k)*defh;
+    else       src(i, j, k) = src(i, j, k)+kmv(i, j, k)*( defv+defh );
   });
 }
 
