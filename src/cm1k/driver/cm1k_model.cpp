@@ -374,7 +374,25 @@ std::uint64_t Model::checksum() const {
 
 //---------------------------------------------------------------------------
 
+void subsidence_at(Model& m, double mtime) {
+  if (m.config().testcase != 16 || !(mtime > 0.0)) return;
+  const auto& gr = m.grid();
+  const int nk = gr.b.nk;
+  const auto wprof = m.forcing().wprof, prs0 = gr.prs0, rf0 = gr.rf0, zh = gr.zh, zf = gr.zf;
+  const Real g = m.constants().g, cgs1 = gr.cgs1, cgs2 = gr.cgs2, cgs3 = gr.cgs3;
+  const Real rate = 1.84e-6_r*(1.0_r-Real(mtime)/518400.0_r);
+  Kokkos::parallel_for("subsidence", Kokkos::RangePolicy<ExeSpace>(1, nk + 2), KOKKOS_LAMBDA(int k) {
+    if (k == 1 || k == nk + 1) { wprof(k) = 0.0_r; return; }
+    const Real prs_sfc = cgs1*prs0(1)+cgs2*prs0(2)+cgs3*prs0(3);
+    const Real c2 = (zf(k)-zh(k - 1))/(zh(k)-zh(k - 1));
+    const Real p = (1.0_r-c2)*prs0(k - 1)+c2*prs0(k);
+    const Real omega = Kokkos::min(rate*(prs_sfc-p), 0.0180_r);     // Pa/s
+    wprof(k) = omega/(-rf0(k)*g);
+  });
+}
+
 void LargeScaleForcing::add_tendencies(Model& m) {
+  subsidence_at(m, m.mtime());
   const auto& b = m.grid().b;
   const int ni = b.ni, nj = b.nj, nk = b.nk, nqv = m.config().nqv;
   const auto uten1 = m.ten().uten1, vten1 = m.ten().vten1, thten1 = m.ten().thten1;

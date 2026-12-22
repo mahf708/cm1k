@@ -25,7 +25,8 @@ function(cm1k_add_test name)
     THREADS ${threads}
     LABELS cm1k ${T_LABELS}
     ${exe_args} ${ranks}
-    COMPILER_CXX_DEFS CM1K_DEFAULT_REF_DIR="${CM1K_REF_DIR}" CM1K_DEFAULT_CASES_DIR="${CMAKE_SOURCE_DIR}/cases")
+    COMPILER_CXX_DEFS CM1K_DEFAULT_REF_DIR="${CM1K_REF_DIR}" CM1K_DEFAULT_CASES_DIR="${CMAKE_SOURCE_DIR}/cases"
+                      CM1K_TEST_SHARE_DIR="${CMAKE_SOURCE_DIR}/tests/share")
 endfunction()
 
 add_library(cm1k_testing INTERFACE)

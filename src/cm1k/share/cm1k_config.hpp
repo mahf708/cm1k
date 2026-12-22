@@ -3,6 +3,7 @@
 
 #include "cm1k_comm.hpp"
 #include "cm1k_namelist.hpp"
+#include "cm1k_sounding.hpp"
 
 #include <string>
 #include <vector>
@@ -38,6 +39,7 @@ struct Config {
   bool fix_free_slip = false;         // no stress at a free-slip boundary, instead of that of the level next to it
   bool fix_clip_water = false;        // Morrison: negative condensate is refilled from the vapour of its point, energy kept (issue 41)
   bool fix_calm_znt = false;          // set_ust = 1: roughness at most the height of the lowest level
+  bool fix_cloud_start = false;       // isnd = 16: the cloud water of the base state is in the first state too (docs/reports/14_ss11.md)
 
   // Morrison microphysics (ptype = 5): 0 graupel, 1 hail; warm rain of
   // 0 Khairoutdinov-Kogan, 1 Seifert-Beheng; droplet number (cm-3)
@@ -46,6 +48,7 @@ struct Config {
 
   bool use_tke() const { return cm1setup == 1 && sgsmodel == 1; }
   bool dolsw = false;       // large-scale subsidence (param.F, by testcase)
+  InputSounding sounding;   // isnd = 16 only; also the atmosphere above the model top for the radiation
 
   // water species (param.F): q(:,:,:,n), n = 1..numq; liquid nql1..nql2, ice nqs1..nqs2
   int numq = 1, nqv = 1, nqc = 0, nql1 = 0, nql2 = -1, nqs1 = 0, nqs2 = -1;

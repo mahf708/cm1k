@@ -217,6 +217,13 @@ int run(int argc, char** argv) {
     if (root) std::printf("cm1k_run: WARNING: rstfrq = %g, but this build cannot write restart files (CM1K_ENABLE_PNETCDF)\n", rstfrq);
     rstfrq = 0;
   }
+  if (const double hf = nl.getd("hifrqfrq", 0); root && hf >= 1.0e-6 && hf <= timax) {
+    std::printf("cm1k_run: WARNING: hifrqfrq = %g, but cm1k does not write the cm1out_hf files\n", hf);
+    // CM1 shortens the adaptive step to land on them. The same steps only if another output falls on the same times
+    bool same = cfg.adapt_dt == 0;
+    for (double every : {cfg.tapfrq, cfg.rstfrq, cfg.statfrq, cfg.diagfrq}) same = same || (every > 0 && std::fmod(hf, every) == 0.0);
+    if (!same) std::printf("cm1k_run: WARNING: CM1 also ends a time step every %g s for these files, cm1k does not, so the two take different steps\n", hf);
+  }
   if (rstfrq > 0) m.restart_checksums();   // an incomplete Process::restart_fields stops the run now, not after hours
 
   std::unique_ptr<Output> nc;

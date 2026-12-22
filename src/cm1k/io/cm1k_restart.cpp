@@ -160,7 +160,8 @@ Numbers options(const Config& c) {
           {"adapt_dt", c.adapt_dt}, {"tapfrq", c.tapfrq}, {"rstfrq", c.rstfrq}, {"statfrq", c.statfrq}, {"diagfrq", c.diagfrq},
           {"dtrad", r.dtrad}, {"ctrlat", r.ctrlat}, {"ctrlon", r.ctrlon}, {"year", r.year}, {"month", r.month}, {"day", r.day},
           {"hour", r.hour}, {"minute", r.minute}, {"second", r.second}, {"rad_full_sun", r.full_sun},
-          {"rad_index_seeds", r.index_seeds}, {"fix_wdiff", c.fix_wdiff}, {"fix_free_slip", c.fix_free_slip}, {"fix_calm_znt", c.fix_calm_znt}, {"fix_clip_water", c.fix_clip_water}};
+          {"rad_index_seeds", r.index_seeds}, {"fix_wdiff", c.fix_wdiff}, {"fix_free_slip", c.fix_free_slip}, {"fix_calm_znt", c.fix_calm_znt},
+          {"input_sounding", c.sounding.checksum()}, {"fix_cloud_start", c.fix_cloud_start}, {"fix_clip_water", c.fix_clip_water}};
 }
 
 void put_checksum(NcFile& f, int var, std::uint64_t sum) {
@@ -652,6 +653,8 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
     if (old != r->numbers.end() && old->second == v) continue;
     if (n < kRequired) throw std::runtime_error("cm1k restart: " + path + " was written with another " + name);
     if (old == r->numbers.end()) continue;     // an option that the old version did not have
+    // the base state in the file is that of the old sounding; the radiation would use the new one above the model top
+    if (name == "input_sounding") throw std::runtime_error("cm1k restart: " + path + " was written with another input_sounding");
     char line[160];
     std::snprintf(line, sizeof line, "%s from %.9g to %.9g", name.c_str(), old->second, v);
     r->st.changed.push_back(line);

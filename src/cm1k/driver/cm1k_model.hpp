@@ -137,8 +137,13 @@ private:
   bool m_started = false, m_complete = false;
 };
 
+// testcase = 16: the subsidence wprof at time mtime, which weakens to zero over
+// 6 days (Bretherton and Blossey 2014, A1 and A2). At t = 0 it stays as
+// init_forcing() set it.
+void subsidence_at(Model& m, double mtime);
+
 // testcase_simple_phys.F: adds the prescribed large-scale tendencies ufrc,
-// vfrc, thfrc, qvfrc.
+// vfrc, thfrc, qvfrc. Updates the subsidence first if it depends on time.
 class LargeScaleForcing : public Process {
 public:
   std::string name() const override { return "large_scale_forcing"; }

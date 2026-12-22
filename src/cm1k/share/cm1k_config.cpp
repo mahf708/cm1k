@@ -101,8 +101,8 @@ Config Config::from_namelist(const Namelist& nl) {
     c.viscosity = nl.getr("viscosity"); c.pr_num = nl.getr("pr_num");
     if (!(c.pr_num > 0.0_r)) throw std::runtime_error("cm1k: pr_num must be positive");
     if (c.nx <= 3 || c.ny <= 3) unported("adapt_dt = 1 with nx or ny <= 3");
-    // getnewdt shortens the step for these outputs too
-    for (const char* k : {"doazimavg", "dohifrq"}) if (nl.getb(k, false)) unported(std::string(k) + " = .true. with adapt_dt = 1");
+    // getnewdt shortens the step for this output too (and for hifrqfrq: cm1k_run warns)
+    if (nl.getb("doazimavg", false)) unported("doazimavg = .true. with adapt_dt = 1");
   }
   c.testcase = nl.geti("testcase");
   c.sgsmodel = nl.geti("sgsmodel");
@@ -145,8 +145,8 @@ Config Config::from_namelist(const Namelist& nl) {
   for (int v : {c.advwenos, c.advwenov})
     if (v < 0 || v > 2) unported("advwenos/advwenov = " + std::to_string(v));
   // solve1.F, testcase_simple_phys.F: 4 and 5 have their own radiation, 10
-  // nudges theta and qv with domain means, 14 and 16 have time-dependent forcing
-  if (c.testcase == 4 || c.testcase == 5 || c.testcase == 10 || c.testcase == 14 || c.testcase == 16) unported("testcase = " + std::to_string(c.testcase));
+  // nudges theta and qv with domain means, 14 has time-dependent forcing
+  if (c.testcase == 4 || c.testcase == 5 || c.testcase == 10 || c.testcase == 14) unported("testcase = " + std::to_string(c.testcase));
   if (c.irdamp == 0) c.rdalpha = 0.0_r;   // param.F
 
   // the drag and the surface fluxes enter through the sub-grid scheme
@@ -156,7 +156,10 @@ Config Config::from_namelist(const Namelist& nl) {
   if (c.use_tke()) c.sgs = read_sgs(c, nl);
   if (c.bbc == 3) c.surface = read_surface(c, nl);
 
-  c.dolsw = (c.testcase >= 3 && c.testcase <= 7);
+  c.dolsw = (c.testcase >= 3 && c.testcase <= 7) || c.testcase == 16;
+  // Sandu and Stevens (2011): the subsidence needs the surface pressure of the sounding
+  if ((c.testcase == 16) != (nl.geti("isnd", 0) == 16)) unported("testcase = 16 without isnd = 16, or the reverse");
+  if (c.testcase == 16) c.sounding = InputSounding::read(nl.input_path("input_sounding"));
 
   const Real m = 1.0e-2_r, n = 1.0e6_r;
   switch (c.ptype) {
@@ -187,6 +190,7 @@ Config Config::from_namelist(const Namelist& nl) {
   c.fix_wdiff = nl.geti("fix_wdiff", 0) != 0;
   c.fix_free_slip = nl.geti("fix_free_slip", 0) != 0;
   c.fix_calm_znt = nl.geti("fix_calm_znt", 0) != 0;
+  c.fix_cloud_start = nl.geti("fix_cloud_start", 0) != 0;
   c.fix_clip_water = nl.geti("fix_clip_water", 0) != 0;
   // param.F checks rad_full_sun whatever radopt is
   if (const int fs = nl.geti("rad_full_sun", 1); fs != 0 && fs != 1)

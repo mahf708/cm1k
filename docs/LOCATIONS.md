@@ -75,7 +75,7 @@ outputs bit for bit (BOMEX and RICO, SP and DP); `cm1k_validate` at the version 
 the four cloudy cases, and all comparisons (205 or 123) identical on the six `rico_sfc3` cases
 and on the `rico_mv*`, `rico_radday`, `rico_raddusk` and `rico_irain1` cases. On `rico_radset_dp` 3 fields of `solve2` differ in the last bit (relative 1e-16), because
 this Fortran build does not have the exact dry-mass sum; with it all are identical ([report 12](reports/12_audit.md)).
-`cm1k_validate` runs the supercells (graupel and hail) too, but not `ss11` (`testcase=16`).
+`cm1k_validate` runs the supercells (graupel and hail) and `ss11` (`testcase=16`) too.
 
 ## Seed ensembles
 

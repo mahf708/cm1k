@@ -70,8 +70,7 @@ and in single precision on the A100. The same holds for the supercell with hail
 (348 of 348) and RICO with `irain = 1` (319 of 319); the validator compares more
 fields since the turbulence was added.
 
-The whole step of SS11 was not run: the validator does not support
-`testcase = 16`. SS11 has two rain totals because its domain moves. The second was ported
+The whole step of SS11 was compared later ([report 14](14_ss11.md)). SS11 has two rain totals because its domain moves. The second was ported
 later and is checked on RICO with a moving grid ([report 12](12_audit.md)).
 
 **Verdict: pass** for warm clouds with both rain options, and for ice with

@@ -4,6 +4,7 @@
 #include "dynamics/cm1k_flux.hpp"
 #include "share/cm1k_saturation.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -48,6 +49,10 @@ void Surface::initialize(Model& m) {
     std::vector<HaloField> h;
     for (const auto& a : {m_f.ust, m_f.u1, m_f.v1, m_f.s1, m_f.znt}) h.push_back(HaloField{as_level(a), Stagger::C, 1, kAll, 1, 1});
     m_halo = HaloExchange("surface", m.decomp(), std::move(h));
+    if (m.config().testcase == 16) {
+      m_tsk_rad = FArray2("tsk_rad", {m.grid().b.ib, m.grid().b.jb}, {m.grid().b.ie, m.grid().b.je});
+      m.fields().add("tsk_rad", m_tsk_rad);
+    }
     if (o.sfcmodel == 3) m_tables.build();
     if (o.sfcmodel == 3 && m.config().imove == 1) m_mover = SurfaceMover(m, {0.0001_r, 1.0_r, 200.0_r});
   }
@@ -84,6 +89,7 @@ void Surface::restart_fields(RestartFields& r) {
     const bool halo = n == "ust" || n == "znt" || n == "u1" || n == "v1" || n == "s1";
     r.carry(n, halo ? unsigned(kAll) : 0u);
   });
+  if (m_tsk_rad.is_allocated()) r.derived("tsk_rad");     // diagnose() sets it before the radiation reads it
 }
 
 void Surface::adjust(Model& m) {
@@ -97,9 +103,27 @@ void Surface::translate(Model& m) { m_mover.move(m, {m_f.znt, m_f.ust, m_f.tsk})
 void Surface::diagnose(Model& m) {
   lowest_level(m);
   boundary_layer_height(m);
+  if (m.config().testcase == 16) prescribed_sst(m);
   if (m.config().surface.sfcmodel == 1) bulk(m);
   else mm5_revised(m);
   m_halo.exchange();
+}
+
+Real ss11_sst(Real time) {
+  constexpr int n = 14;
+  constexpr Real every = 6.0_r*3600.0_r;
+  constexpr Real sst[n] = {293.75_r, 294.16_r, 294.55_r, 295.08_r, 295.57_r, 296.10_r, 296.55_r,
+                           297.02_r, 297.54_r, 298.06_r, 298.44_r, 298.80_r, 299.17_r, 299.53_r};
+  const Real t = std::min(time, Real(n - 1)*every);
+  int k = 1;
+  while (t > Real(k)*every && k < n - 1) ++k;
+  const Real t1 = Real(k - 1)*every, t2 = Real(k)*every;
+  return sst[k - 1]+(sst[k]-sst[k - 1])*(t-t1)/(t2-t1);
+}
+
+void Surface::prescribed_sst(Model& m) {
+  m_tsk_rad.deep_copy_from(m_f.tsk);
+  m_f.tsk.fill(ss11_sst(Real(m.mtime())));
 }
 
 void Surface::lowest_level(Model& m) {

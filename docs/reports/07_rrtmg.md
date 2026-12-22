@@ -171,8 +171,7 @@ the memory fallback, the rank and columns in error messages, the cost of the slo
 
 ## Open
 
-- **Not supported:** a background from `input_sounding` in the time step (SS11 needs it). The scheme has it and is
-  tested with it; the process must set it when that initial state is ported.
+- The background from `input_sounding` works in the time step since 22 Dec ([report 14](14_ss11.md)).
 - **Not tested:** land. (On thousands of GPUs it ran in [report 10](10_scaling.md).)
 - **Random numbers in single precision.** McICA seeds its random cloud samples from the fraction of the pressure in Pa. Single precision has few
   such fractions: codex counted 9,088 different seeds in 16,384 columns of RICO (all different in double precision). So some cloudy columns share their
