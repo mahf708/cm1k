@@ -81,26 +81,49 @@ The paper gets a mean cell radius of 0.99 km (0.86 and 0.93 km in two sunglint s
 does not describe the filter. In cm1k the same measure gives 0.34 to 0.38 km with 100 m of smoothing and 1.01 to 1.07 km with 400 m. A random field with the same spectrum
 gives the same radii within 8%. So a radius near 1 km can be had from cm1k's rolls too, and says nothing about cells.
 
-## A moving grid gives more cloud water
+## A moving grid gives more cloud water, in the Fortran too
 
-Hours 3 to 6. Not looked for, but it matters for the production run, which moves its grid.
+Not looked for, but it matters for the production run, which moves its grid. Hours 3 to 6; mean ± standard deviation of the members.
+Fixed is `imove = 0`; moving is `umove = -8.2` m/s, the mean wind of the cloud layer.
 
-| | Cloud cover (%) | Liquid water path (g/m²) |
-|---|---|---|
-| Report 08, 48 Fortran runs, fixed grid | 9.56 ± 0.38 | 6.63 ± 0.35 |
-| stock grid, fixed, mean of 4 | 9.62 | 6.55 |
-| stock grid, moving, mean of 4 | 10.26 | 7.93 (+21%) |
-| Afix | 10.90 | 6.36 |
-| A | 12.76 | 8.06 (+27%) |
-| B, moving | 17.69 | 9.07 |
+| Grid | Runs per frame | Liquid water path, fixed to moving (g/m²) | Rise | Cloud cover, fixed to moving (%) |
+|---|---|---|---|---|
+| stock (100 m), Fortran `78c10fc`, single | 4 | 6.72 ± 0.68 to 7.87 ± 0.18 | 17% | 9.2 to 10.3 |
+| stock, cm1k, single | 8 | 6.40 ± 0.34 to 8.21 ± 0.64 | 28% | 9.6 to 10.2 |
+| stock, cm1k, double | 8 | 6.64 ± 0.41 to 7.73 ± 0.35 | 16% | 9.5 to 10.5 |
+| 50 m, 25.6 km (Afix, A) | 1 | 6.36 to 8.06 | 27% | 10.9 to 12.8 |
+| 25 m, 12.8 km | 2 | 7.53 to 9.07 | 20% | 15.6 to 17.8 |
 
-Results that depend on the speed of the grid are known: [Lamaakel and Matheou (2019)](https://arxiv.org/abs/1907.05554) trace them to dispersion
-errors of the advection scheme, smaller at higher order. cm1k has the Fortran's 5th-order scheme here. Compare runs only at the same `umove`.
+**It is the Fortran's behaviour, not an error of the port.** With the same switches and random numbers, all 8 cm1k runs follow their
+Fortran partners for 6 h (statistics within 5e-7, profiles within 1e-4, apart from the resolved TKE of report 06).
+
+**It behaves like an error of the grid-relative wind.** Eight cm1k members per speed on the stock grid (double precision with `imove = 1` in every row):
+
+| `umove` (m/s) | 0 | -4.1 | -8.2 | -12.3 | -16.4 |
+|---|---|---|---|---|---|
+| liquid water path, single (g/m²) | 6.40 | 7.22 | 8.21 | 7.05 | 6.64 |
+| liquid water path, double | 6.64 | 7.26 | 7.73 | 7.31 | 6.58 |
+| cloud cover, single (%) | 9.6 | 9.9 | 10.2 | 10.4 | 10.4 |
+
+- Liquid water is highest when the grid moves with the clouds and falls equally on both sides. `umove = 0` equals `imove = 0`.
+- Cloud cover does not fall again beyond -8.2; the cause is not known. We read the Coriolis, geostrophic wind and surface stress terms in both
+  codes: all use the wind over the ground. BOMEX without perturbations, so without eddies, is the same in all frames in double precision (6e-7 m/s).
+- Results that depend on the speed of the grid are known: [Lamaakel and Matheou (2019)](https://arxiv.org/abs/1907.05554) trace them to dispersion errors
+  of the advection scheme. The scheme here is 5th order. The gap does not clearly shrink from 100 m to 25 m; the time step was scaled with the grid.
+- The time step has a part in it: with a fixed step of 3 s the gap is 7.12 to 8.00 (12%), and the cover is the same in both frames.
+- Which frame is closer to the converged answer is not shown. The moving one has the smaller grid-relative wind, so probably that one.
+- In single precision without eddies the mean wind differs between frames by up to 0.045 m/s after 6 h. In double precision it does not.
+
+So: move the grid with the cloud layer, state `umove` with every cloud cover and liquid water path, and compare runs only at the same `umove`.
+Report 08 used a fixed grid.
+
+Jobs 6217602 to 6217605, 6217863, 6217864, 6217900, 6217901 (3.3 node-hours). Files: `F/subcloud/runs/frames`, `F/subcloud/ana/frames.py`.
 
 ## Open
 
 - Why SAM has cells. The authors' fields are [archived](https://doi.org/10.34933/c2ff596a-eb3b-4f77-882d-b633ef971ce5), but the
   site stops automated downloads, so they were not used.
-- Whether a fixed or a moving grid is closer to the converged answer, and whether the Fortran shows the same 21%.
+- Whether a fixed or a moving grid is closer to the converged answer. Next test: the 25 m pair with half the time step, about 3.5 node-hours.
+- Why cloud cover keeps rising with the speed of the grid.
 
 Files: `F/subcloud` on Frontier (`F` in [LOCATIONS.md](../LOCATIONS.md)): `runs/{A,B,Afix,stock}`, `ana/`, `jobs/`.

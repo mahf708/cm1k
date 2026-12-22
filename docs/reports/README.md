@@ -17,7 +17,7 @@
 | [12](12_audit.md) Audit | What was wrong or unexplained? | the double-precision drift is explained and gone; several silent errors fixed |
 | [13](13_tera.md) A trillion points | Does 1e12 points fit on Frontier, and at what cost? | yes: 20 steps ran on 1,024 and 4,096 nodes (0.615 s/step), same bits; about 260,000 node-hours per simulated day with clouds |
 | [14](14_ss11.md) SS11 | Does the transition case run, with the Fortran's bits? | yes; the Fortran drops the cloud of the sounding at the start |
-| [15](15_subcloud_cells.md) Subcloud pattern | The steady cells of Koren et al. (2026)? | no: rolls along the wind that last half an hour; a moving grid gives 21 to 27% more cloud water |
+| [15](15_subcloud_cells.md) Subcloud pattern | The steady cells of Koren et al. (2026)? | no: rolls along the wind that last half an hour; a moving grid gives 16 to 28% more cloud water, in the Fortran too |
 
 Later reports correct earlier ones; a correction is marked with its date or a link in the earlier report.
 
