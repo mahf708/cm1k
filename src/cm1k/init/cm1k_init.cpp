@@ -421,8 +421,8 @@ void init_fields(const InitConfig& ic, const Config& c, const Constants& cst, co
   Kokkos::deep_copy(s.tha.view(), tha.view());
   Kokkos::deep_copy(s.prs.view(), qa.view());   // through prs (set below): qv is a slice of qa
   Kokkos::deep_copy(qv.view(), s.prs.view());
-  // CM1 copies qc0 for some soundings only, not for isnd = 16: its cloud water is lost
-  if (c.fix_cloud_start && ic.isnd == 16 && c.nqc > 0) {
+  // the cloud of the sounding (qc0 is zero for the others); cm1-ucla before f18f4d5 left it out
+  if (c.fix_cloud_start) {
     const auto qc = species(s.qa, c.nqc);
     const auto qc0 = g.qc0;
     Kokkos::parallel_for("initial cloud", box3(b.ib, b.ie, b.jb, b.je, b.kb, b.ke), KOKKOS_LAMBDA(int i, int j, int k) { qc(i, j, k) = qc0(k); });

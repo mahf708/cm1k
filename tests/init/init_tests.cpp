@@ -259,16 +259,16 @@ TEST_CASE("The sounding of the transition case: saturated layer, wind, subsidenc
     REQUIRE(double(u0(k)) == Approx(-2.0-0.0001*double(zh(k))+2.25).margin(1e-5));
     REQUIRE(ug(k) == u0(k));
   }
-  const auto qc = m.fields().f3.at("qa_qc").a.to_host();   // as in CM1: the cloud of the base state does not go into the fields
-  for (int k = 1; k <= c.nz; ++k) REQUIRE(qc(1, 1, k) == 0.0_r);
+  const auto qc = m.fields().f3.at("qa_qc").a.to_host();   // the run starts with the cloud of the sounding
+  for (int k = 1; k <= c.nz; ++k) REQUIRE(qc(1, 1, k) == qc0(k));
   {
-    Namelist fixed = nl;
-    fixed.set("fix_cloud_start", "1");
-    const Config f = Config::from_namelist(fixed);
+    Namelist old = nl;   // cm1-ucla before f18f4d5
+    old.set("fix_cloud_start", "0");
+    const Config f = Config::from_namelist(old);
     Model x(f, testing::decomp(f.nx, f.ny));
-    initialize_case(x, InitConfig::from_namelist(fixed, f));
+    initialize_case(x, InitConfig::from_namelist(old, f));
     const auto cloud = x.fields().f3.at("qa_qc").a.to_host();
-    for (int k = 1; k <= c.nz; ++k) REQUIRE(cloud(1, 1, k) == qc0(k));
+    for (int k = 1; k <= c.nz; ++k) REQUIRE(cloud(1, 1, k) == 0.0_r);
   }
   REQUIRE(w0(1) == 0.0_r);
   REQUIRE(w0(c.nz + 1) == 0.0_r);
@@ -283,8 +283,9 @@ TEST_CASE("The sounding of the transition case: saturated layer, wind, subsidenc
   REQUIRE(m.forcing().wprof.to_host()(10) == 0.0_r);
 
   // the case needs its sounding, and nothing else may use it
-  const std::pair<const char*, const char*> others[] = {{"isnd", "20"}, {"testcase", "7"}};
+  const std::pair<const char*, const char*> others[] = {{"isnd", "20"}, {"testcase", "7"}, {"ptype", "0"}, {"snd_thl_qt", "2"}};
   for (const auto& [k, v] : others) { Namelist bad = nl; bad.set(k, v); REQUIRE_THROWS(Config::from_namelist(bad)); }
+  { Namelist same = nl; same.set("snd_thl_qt", "1"); REQUIRE_NOTHROW(Config::from_namelist(same)); }
   nl.set("dz", "300.0");
   const Config high = Config::from_namelist(nl);
   Model h(high, testing::decomp(c.nx, c.ny));

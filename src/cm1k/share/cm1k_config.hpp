@@ -42,7 +42,7 @@ struct Config {
   bool fix_free_slip = true;          // no stress at a free-slip boundary (cm1-ucla 1915afa); 0: that of the level next to it
   bool fix_clip_water = false;        // Morrison: negative condensate is refilled from the vapour of its point, energy kept (issue 41)
   bool fix_calm_znt = true;           // set_ust = 1: roughness at most the height of the lowest level (cm1-ucla 1915afa)
-  bool fix_cloud_start = false;       // isnd = 16: the cloud water of the base state is in the first state too (docs/reports/14_ss11.md)
+  bool fix_cloud_start = false;       // isnd = 16 only, there on by default (cm1-ucla f18f4d5): the first state has the cloud of the sounding; 0: none
 
   // Morrison microphysics (ptype = 5): 0 graupel, 1 hail; warm rain of
   // 0 Khairoutdinov-Kogan, 1 Seifert-Beheng; droplet number (cm-3)
