@@ -31,6 +31,7 @@ struct Options {
   Real ndcnst = 250.0_r;        // droplet number, cm-3
   int eqtset = 2;               // 2: conserves mass and energy
   int radopt = 0;               // units of the effective radii: 1 micron, 2 metre
+  bool fix_clip_water = false;  // negative condensate refilled from vapour before pdefq (cm1k option, issue 41)
   // round-off thresholds of cm1.F
 #ifdef CM1K_DOUBLE_PRECISION
   Real tsmall = 0.000000000001_r, qsmall = 1.0e-24_r;

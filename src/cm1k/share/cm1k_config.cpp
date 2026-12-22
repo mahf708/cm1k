@@ -191,6 +191,7 @@ Config Config::from_namelist(const Namelist& nl) {
   c.fix_free_slip = nl.geti("fix_free_slip", 0) != 0;
   c.fix_calm_znt = nl.geti("fix_calm_znt", 0) != 0;
   c.fix_cloud_start = nl.geti("fix_cloud_start", 0) != 0;
+  c.fix_clip_water = nl.geti("fix_clip_water", 0) != 0;
   // param.F checks rad_full_sun whatever radopt is
   if (const int fs = nl.geti("rad_full_sun", 1); fs != 0 && fs != 1)
     throw std::runtime_error("cm1k: rad_full_sun must be 0 (stock RRTMG) or 1 (corrected), not " + std::to_string(fs));

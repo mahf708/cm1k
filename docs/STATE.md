@@ -147,6 +147,7 @@ Give them with `cm1k_run --set name=1` or in the namelist group `&cm1k`, on whic
 | `fix_swddni` | direct normal sunlight stays finite at sunrise (output only) |
 | `fix_wdiff` | vertical diffusion of w with the vertical viscosity, if `tconfig = 2` ([report 04](reports/04_turbulence_surface.md)) |
 | `fix_free_slip` | no stress at a free-slip boundary (report 04) |
+| `fix_clip_water` | Morrison: negative condensate is refilled from the vapour of its point, with the latent heat, before CM1's clipping (`pdefq`) makes water ([issue 41](https://github.com/mahf708/cm1k/issues/41)) |
 | `fix_calm_znt` | with `set_ust = 1`, the roughness is at most the height of the lowest level (report 04) |
 | `fix_cloud_start` | `isnd = 16`: the cloud water of the base state is in the first state too ([report 14](reports/14_ss11.md)) |
 | `budgets` | budgets of theta, vapour, wind, water and energy in the output ([report 06](reports/06_io.md)). Changes no results |
