@@ -121,6 +121,7 @@ the log, all output and the restart files.
 | `F/scale/{jobs,logs,runs,bin,cm1k}` | Runs at full size, to 512 nodes: scripts, results, binaries, clone ([report 10](reports/10_scaling.md)) |
 | `F/scale/oracle/build/exact_dp`, `F/scale/runs/val_6206972/{fortran,one}` | Fortran in double precision with the exact dry-mass sum, and its dumps (142 GB): cm1k must match with `--tol 0`. Remake with `scripts/scaling/val18.sh` |
 | `F/tera/{jobs,logs,runs,bin,review,cm1k}`, `F/tera/build_{sp,dp}2` | Work for 1e12 points ([report 13](reports/13_tera.md)) |
+| `F/subcloud/{runs,ana,jobs}` | BOMEX on 25.6 km for the subcloud pattern ([report 15](reports/15_subcloud_cells.md)), about 150 GB, of which 109 GB are restart files |
 | `F/runs/{val,perf,prof,tri,ipc}_<job>/`, `F/logs/`, `F/tools/` | Results, logs, job scripts ([report 09](reports/09_frontier.md)) |
 
 ## Other places

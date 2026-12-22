@@ -3,7 +3,7 @@
 
 koren2026.py <run dir/out> <output prefix> [--t0 HOURS] [--window MINUTES] [--windows N] [--title T]
 
-Reads the maps w_z1 (240 m) and w_z2 (1200 m) of a run with output_maps = 1, saved every minute, on a doubly periodic domain.
+Reads the maps w_z1 (240 m, or the nearest level: the .json says which) and w_z2 (1200 m) of a run with output_maps = 1, saved every minute, on a doubly periodic domain.
 Writes <prefix>.json (numbers) and <prefix>.png (figure). One file, needs numpy, scipy, netCDF4, matplotlib.
 
 Definitions (w' = w minus its horizontal mean; <> = horizontal mean)
@@ -23,6 +23,7 @@ Definitions (w' = w minus its horizontal mean; <> = horizontal mean)
   cells        watershed: every column runs down the steepest descent of the smoothed w240 to a minimum; a cell is all columns of one minimum.
                r = sqrt(area/pi). The paper does not give its filter, and r depends on it, so r is given for several sigmas, next to
                the same measure on a field with the same spectrum and random phases (no cells by construction).
+Nothing here sees direction: rolls and cells can give the same numbers. Look at the map, or measure x and y apart.
 """
 import argparse, glob, json, os, re
 import numpy as np
@@ -132,7 +133,7 @@ def coupling(a, b, dx):
     y = np.arange(n) - n // 2; far = np.hypot(y[:, None], y[None, :]) * dx > 3000
     r, p = radial(c, dx); k = int(np.argmin(p)); z = np.flatnonzero(p < 0)
     return c, p, dict(peak=v, at_zero=float(c[n // 2, n // 2]), shift_x_m=di * dx, shift_y_m=dy * dx, noise=float(c[far].std()),
-                      highest_far=float(c[far].max()), sign_change_m=float(r[z[0]]) if len(z) else None, ring_min=float(p[k]), ring_min_m=float(r[k]))
+                      highest_far=float(c[far].max()), sign_change_m=float(r[z[0]]) if len(z) and p[0] > 0 else None, ring_min=float(p[k]), ring_min_m=float(r[k]))
 
 
 def basins(x):
@@ -200,14 +201,14 @@ def figure(o, K, dx, path, title):
     f, ax = plt.subplots(2, 3, figsize=(14, 9)); ax = ax.ravel(); n = K["A0"].shape[0]; m = min(n, int(12800 / dx)); e = m * dx / 1000
     ax[0].imshow(K["Amid"][:m, :m], cmap="Greys_r", vmin=-1, vmax=1, origin="lower", extent=(0, e, 0, e))
     c = (np.arange(m) + .5) * dx / 1000; ax[0].contour(c, c, K["mean"][:m, :m], [0.3], colors=[sienna], linewidths=1)
-    ax[0].set(title="w at 240 m, mid-window. Contours: mean w at 1200 m = 0.3 m/s", xlabel="km", ylabel="km")
+    ax[0].set(title="w at 240 m; lines: mean w1200 = 0.3 m/s", xlabel="km", ylabel="km")
     for q, col, l in (("spec", navy, "240 m"), ("spec1200", sienna, "1200 m")):
         k, p = K[q]; ax[1].semilogx(1 / k / 1000, k * p / p.sum() * n * dx, color=col, label=l)
     ax[1].axvline(PAPER["cell_km"], color=muted, ls="--", lw=1, label="paper, about 1.5 km"); ax[1].invert_xaxis()
     ax[1].set(title="Spectrum of w, k E(k) / variance", xlabel="wavelength (km)"); ax[1].legend(frameon=False)
     h = int(2500 / dx); C = K["C_start"][n // 2 - h:n // 2 + h + 1, n // 2 - h:n // 2 + h + 1]; lim = np.abs(C).max()
     im = ax[2].imshow(C, cmap="RdBu_r", vmin=-lim, vmax=lim, origin="lower", extent=(-2.5, 2.5, -2.5, 2.5)); plt.colorbar(im, ax=ax[2], shrink=.8)
-    ax[2].set(title="Correlation: w240 at the start, mean w1200", xlabel="displacement x (km)", ylabel="y (km)")
+    ax[2].set(title="Correlation: first w240, mean w1200", xlabel="displacement x (km)", ylabel="y (km)")
     r = np.arange(len(K["P_start"])) * dx / 1000
     for q, col, l in (("start", navy, "snapshot at start"), ("middle", sienna, "snapshot in the middle"), ("start_not_drift_corrected", muted, "start, drift not removed")):
         ax[3].plot(r, K["P_" + q], color=col, label=l)
@@ -217,7 +218,7 @@ def figure(o, K, dx, path, title):
     ax[4].axhline(0, color=muted, lw=.6); ax[4].set(title="How long the pattern lasts, moving with it", xlabel="lag (min)", ylabel="correlation with the first snapshot"); ax[4].legend(frameon=False)
     s = [float(x) for x in o["cells"]]; g = lambda q: [o["cells"][x][q] for x in o["cells"]]
     ax[5].errorbar(s, g("r_km"), g("sd_km"), color=navy, marker="o", capsize=3, label="cm1k"); ax[5].plot(s, g("random_phase_r_km"), color=sienna, marker="s", ls="--", label="same spectrum, random phases")
-    ax[5].axhline(PAPER["r_mean"], color=muted, ls="--", lw=1, label="paper, SAM: 0.99 km"); ax[5].set(title="Watershed cell radius depends on the filter", xlabel="smoothing sigma (m)", ylabel="mean radius (km)"); ax[5].legend(frameon=False)
+    ax[5].axhline(PAPER["r_mean"], color=muted, ls="--", lw=1, label="paper, SAM: 0.99 km"); ax[5].set(title="Watershed radius against the filter", xlabel="smoothing sigma (m)", ylabel="mean radius (km)"); ax[5].legend(frameon=False)
     f.suptitle(title); f.tight_layout(); f.savefig(path, dpi=150)
 
 

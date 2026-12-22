@@ -1,0 +1,106 @@
+# BOMEX subcloud pattern against Koren et al. (2026) (22 Dec 2026)
+
+Koren, Altaratz, Arieli and Moisa, "Sunglint imprints of steady subcloud cells anchoring intermittent trade cumulus", npj Clim. Atmos. Sci. 9, 159
+([doi](https://doi.org/10.1038/s41612-026-01427-3)). Their SAM run of BOMEX has open cells about 1.5 km wide at 240 m that last for
+hours, with the clouds rising from the cell walls.
+
+**Verdict: cm1k does not reproduce the paper's subcloud pattern.** It gives rolls along the wind where SAM gives cells with hardly any
+direction, and the cm1k pattern lasts about half an hour, not hours. The weaker link holds: updrafts at 1200 m do gather over the updrafts
+at 240 m. Why the two models differ is not known. The comparison uses the numbers and figures printed in the paper, not its data.
+
+## Runs
+
+cm1k `448d608`, single precision, Frontier. Stock BOMEX namelist (`les_ShallowCu`), 25.6 km square, 8 h, w at both heights every 60 s,
+`imove = 1`, `umove = -8.2`, `vmove = 0`. Windows of 100 minutes from hour 3 to 8, as long as the paper's.
+
+| Run | Grid | Job, node-hours |
+|---|---|---|
+| A | 50 m by 40 m, 512 x 512 x 75. Grid spacing of the paper; its domain is 4 km high, not 3 | 6217211, 0.28 |
+| B | 25 m, 1024 x 1024 x 120. The lower map is at 250 m, there is no level at 240 | 6217212, 2.66 |
+| Afix | A with a fixed grid (`imove = 0`) | 6217451, 0.25 |
+| stock | stock grid, 4 members, each with a fixed and a moving grid | 6217442, 0.05 |
+
+## Numbers
+
+Range over the three windows. Measured by `scripts/subcloud/koren2026.py`, which defines every quantity.
+
+| | A | B | Paper (SAM, 50 m) |
+|---|---|---|---|
+| w at 240 m: variance (m²/s²) | 0.166 to 0.170 | 0.190 to 0.197 | 0.21 |
+| skewness | 0.98 to 1.00 | 0.92 to 0.98 | 0.42 |
+| kurtosis | 4.0 to 4.1 | 3.8 to 4.0 | 2.95 |
+| w at 1200 m: variance | 0.111 to 0.112 | 0.116 to 0.118 | 0.14 |
+| skewness | 3.2 to 3.9 | 2.9 to 3.2 | 2.90 |
+| kurtosis | 42 to 51 | 35 to 39 | 37.91 |
+| wavelength where the mean amplitude of w240 peaks (km) | 1.7 to 2.1 | 1.7 to 2.0 | about 1.3 (their Fig. S1, read by us) |
+| correlation of w240 at the start with the 100-min mean of w1200, peak | 0.05 to 0.14 | 0.07 to 0.15 | not given |
+| the same, mean w240 | 0.14 to 0.26 | 0.16 to 0.30 | not given |
+| noise of these correlations (one standard deviation) | 0.009 to 0.018 | 0.008 to 0.019 | |
+| w240 correlation with its start below 0.5 after (min) | 9 | 7 | |
+| the same, smoothed with a 250 m Gaussian | 31 to 37 | 35 to 37 | "hours" (from a time-space plot) |
+| w1200, smoothed | 3 | 3 | |
+
+- The cloud layer agrees with the paper in skewness and kurtosis. The subcloud layer does not: twice the skewness.
+- The peak of the coupling lies 0.2 to 0.55 km from zero displacement for the window means, downwind and to +y. The paper has it at zero.
+- The peak of 1 in the paper's Fig. 4c cannot be a plain correlation of a snapshot with a 100-minute mean. We think it is scaled to its
+  largest value. The paper does not say, so only the position and the sign change can be compared.
+
+## Rolls, not cells
+
+Share of the amplitude-squared of w240 by direction of the wavevector (33% each if there is no preferred direction). Rolls along x show as a large last column.
+
+| | within 30° of x (the wind) | 30 to 60° | within 30° of y |
+|---|---|---|---|
+| A | 11 to 12% | 23 to 25% | 63 to 65% |
+| Afix | 7 to 9% | 21 to 24% | 67 to 72% |
+| B | 14 to 15% | 24 to 26% | 60 to 63% |
+| Paper, Fig. S1 | 30% | 38% | 31% |
+
+Distance at which the autocorrelation of w240 falls to 0.5 and 0.2, along and across the wind:
+
+| | 0.5, along / across (m) | 0.2, along / across (m) |
+|---|---|---|
+| A, hour 5.5 | 242 / 117 | 544 / 173 |
+| Afix, hour 5.5 | 292 / 122 | 665 / 181 |
+| B averaged to 50 m, hour 5.5 | 179 / 97 | 546 / 156 |
+| Paper, Fig. 5d | 126 / 80 | 194 / 143 |
+
+The paper's rows were measured from the images in the article. Fig. S1 is cut at about 0.45 km, does not say which axis is the wind, and 2%
+of its pixels near the ring are saturated; Fig. 5d is resampled to 56 m per pixel. That is good enough for a factor of five, not for 10%.
+
+- The rolls are there at hour 1, at both grid spacings, and with a fixed grid. Dropping the first 2 h, as the paper does, would not remove them.
+- They are plausible for this case. The stress and fluxes are prescribed (u* = 0.28 m/s, virtual temperature flux 0.0176 K m/s), so
+  L = -96 m and -zi/L is about 6 with zi = 560 to 600 m. Rolls give way to cells gradually, with most of the change up to -zi/L of about 15 to 20
+  ([Salesky et al. 2017](https://doi.org/10.1007/s10546-016-0220-3)).
+- That SAM has cells at the same nominal forcing is the open question. The paper mentions a fixed SST of 300 K; if SAM computed
+  its surface fluxes from it, the forcing would differ from the prescribed one. This is a guess.
+
+## The cell radius is no test
+
+The paper gets a mean cell radius of 0.99 km (0.86 and 0.93 km in two sunglint scenes) from a watershed of a filtered field, and
+does not describe the filter. In cm1k the same measure gives 0.34 to 0.38 km with 100 m of smoothing and 1.01 to 1.07 km with 400 m. A random field with the same spectrum
+gives the same radii within 7%. So a radius near 1 km can be had from cm1k's rolls too, and says nothing about cells.
+
+## A moving grid gives more cloud water
+
+Hours 3 to 6. Not looked for, but it matters for the production run, which moves its grid.
+
+| | Cloud cover (%) | Liquid water path (g/m²) |
+|---|---|---|
+| Report 08, 48 Fortran runs, fixed grid | 9.56 ± 0.38 | 6.63 ± 0.35 |
+| stock grid, fixed, mean of 4 | 9.62 | 6.55 |
+| stock grid, moving, mean of 4 | 10.26 | 7.93 (+21%) |
+| Afix | 10.90 | 6.36 |
+| A | 12.76 | 8.06 (+27%) |
+| B, moving | 17.69 | 9.07 |
+
+Results that depend on the speed of the grid are known: [Lamaakel and Matheou (2019)](https://arxiv.org/abs/1907.05554) trace them to dispersion
+errors of the advection scheme, smaller at higher order. cm1k has the Fortran's 5th-order scheme here. Compare runs only at the same `umove`.
+
+## Open
+
+- Why SAM has cells. The authors' fields are [archived](https://doi.org/10.34933/c2ff596a-eb3b-4f77-882d-b633ef971ce5), but the
+  site stops automated downloads, so they were not used.
+- Whether a fixed or a moving grid is closer to the converged answer, and whether the Fortran shows the same 21%.
+
+Files: `F/subcloud` on Frontier (`F` in [LOCATIONS.md](../LOCATIONS.md)): `runs/{A,B,Afix,stock}`, `ana/`, `jobs/`.
