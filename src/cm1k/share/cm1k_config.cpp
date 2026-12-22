@@ -188,8 +188,8 @@ Config Config::from_namelist(const Namelist& nl) {
     if (nl.geti(std::string("output_") + n, 0) >= 1) c.swaths.push_back(n);
   c.budgets = nl.geti("budgets", 0) != 0;
   c.fix_wdiff = nl.geti("fix_wdiff", 0) != 0;
-  c.fix_free_slip = nl.geti("fix_free_slip", 0) != 0;
-  c.fix_calm_znt = nl.geti("fix_calm_znt", 0) != 0;
+  c.fix_free_slip = nl.geti("fix_free_slip", 1) != 0;   // on since cm1-ucla 1915afa (22 Dec 2026)
+  c.fix_calm_znt = nl.geti("fix_calm_znt", 1) != 0;
   c.fix_cloud_start = nl.geti("fix_cloud_start", 0) != 0;
   c.fix_clip_water = nl.geti("fix_clip_water", 0) != 0;
   // param.F checks rad_full_sun whatever radopt is

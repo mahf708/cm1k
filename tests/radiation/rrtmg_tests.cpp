@@ -112,16 +112,13 @@ TEST_CASE("Clear-sky heating of each block, and the options of cm1k", "[rrtmg]")
     for (int k = 1; k <= b.nk; ++k) for (int j = 1; j <= b.opt.nj; ++j) for (int i = 1; i <= b.opt.ni; ++i) bad += p(i, j, k) != q(i, j, k);
     REQUIRE(bad == 0);
   }
-  // the sun at the horizon: the direct beam on a surface that faces it divides by coszen
-  for (const bool limit : {false, true}) {
+  // the sun at the horizon: swddir has the factor coszen, so the beam on a surface that faces the sun is bounded (cm1-ucla 6)
+  for (const Real cosz : {1.0e-6_r, 1.0e-3_r, 0.02_r}) {
     testing::RrtmgCase h(golden("rico_day"));
-    h.get2("coszen").fill(1.0e-6_r);
-    h.opt.limit_direct = limit;
+    h.get2("coszen").fill(cosz);
     h.run(h.make(kData));
-    const auto ni = h.sw.swddni.to_host(), dir = h.sw.swddir.to_host();
-    REQUIRE(ni(1, 1) >= 0);
-    if (limit) REQUIRE(ni(1, 1) <= 41 * dir(1, 1));
-    else REQUIRE((ni(1, 1) > 1.0e5 * dir(1, 1) || dir(1, 1) == 0));
+    const auto ni = h.sw.swddni.to_host();
+    for (int j = 1; j <= h.opt.nj; ++j) for (int i = 1; i <= h.opt.ni; ++i) REQUIRE((ni(i, j) >= 0 && ni(i, j) <= 1500));
   }
   // a layer of stratospheric pressure below tropospheric ones
   testing::RrtmgCase odd(golden("rico_day"));

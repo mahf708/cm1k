@@ -1,11 +1,11 @@
 #!/bin/bash
 # build.sh <sp|dp> <name> [extra compiler flags]: build the Fortran oracle with the dump hooks in $CM1PORT/build/<name>
-# Source: $CM1_SRC (default: the cm1-ucla submodule of this repo) at $CM1_PIN (default e640474), plus cm1dump.patch
-# (cm1dump_78c10fc.patch for CM1_PIN=78c10fc, the pin of the references made before 21 Dec 2026). CM1_SRC is not changed.
+# Source: $CM1_SRC (default: the cm1-ucla submodule of this repo) at $CM1_PIN (default 1915afa), plus cm1dump.patch
+# (cm1dump_<pin>.patch for CM1_PIN=78c10fc or e640474, the pins of older references). CM1_SRC is not changed.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd); W=${CM1PORT:-/pscratch/sd/m/mahf708/cm1port}
-P=$1; N=$2; X=$3; SRC=${CM1_SRC:-$HERE/../externals/cm1-ucla}; PIN=${CM1_PIN:-e640474}; B=$W/build/$N
-PATCH=$HERE/cm1dump.patch; [ "$PIN" = 78c10fc ] && PATCH=$HERE/cm1dump_78c10fc.patch
+P=$1; N=$2; X=$3; SRC=${CM1_SRC:-$HERE/../externals/cm1-ucla}; PIN=${CM1_PIN:-1915afa}; B=$W/build/$N
+PATCH=$HERE/cm1dump.patch; [ -f "$HERE/cm1dump_$PIN.patch" ] && PATCH=$HERE/cm1dump_$PIN.patch
 case $P in sp|dp) ;; *) echo "first argument: sp or dp"; exit 1;; esac
 [ -n "$N" ] || { echo "usage: build.sh <sp|dp> <name>"; exit 1; }
 [ -e "$B" ] && { echo "$B exists"; exit 1; }

@@ -103,8 +103,16 @@ TEST_CASE("Options that are not ported throw", "[config]") {
   REQUIRE_NOTHROW(Namelist::from_string("&param11\n rad_full_sun = 0,\n/\n").check_cm1_names());   // cm1-ucla since e640474
   REQUIRE(c.radiation.full_sun);   // on unless rad_full_sun = 0
   REQUIRE(Namelist::known("rad_full_sun"));
+  REQUIRE((c.fix_free_slip && c.fix_calm_znt));   // cm1-ucla since 1915afa
+  {
+    Namelist m = nl;
+    m.set("fix_free_slip", "0");
+    m.set("fix_calm_znt", "0");
+    const Config off = Config::from_namelist(m);
+    REQUIRE_FALSE((off.fix_free_slip || off.fix_calm_znt));
+  }
   {   // cm1k's own options are off unless asked for
-    REQUIRE_FALSE((c.budgets || c.fix_wdiff || c.fix_free_slip || c.fix_calm_znt || c.fix_cloud_start || c.fix_clip_water || c.fallvel || !c.swaths.empty()));
+    REQUIRE_FALSE((c.budgets || c.fix_wdiff || c.fix_cloud_start || c.fix_clip_water || c.fallvel || !c.swaths.empty()));
     Namelist m = nl;
     for (const char* k : {"budgets", "fix_wdiff", "fix_free_slip", "fix_calm_znt", "fix_cloud_start", "fix_clip_water", "output_sws", "output_shs"}) { REQUIRE(Namelist::known(k)); m.set(k, "1"); }
     const Config on = Config::from_namelist(m);

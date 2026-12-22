@@ -31,7 +31,6 @@ public:
     // no such layer, and the Fortran loses the light of those bands (7.2%).
     // true: they get it. No effect with a higher top.
     bool full_sun = false;
-    bool limit_direct = false;             // swddni and swddnic stay finite when the sun is at the horizon
     bool clear_sky = false;                // also the clear-sky heating, for `done` of run()
   };
   // Fills x for columns 0 <= c < x.n, the points (x.i(c), x.j(c)), in a device kernel

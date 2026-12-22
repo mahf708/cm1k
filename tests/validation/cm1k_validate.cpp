@@ -52,6 +52,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -575,6 +576,25 @@ template <class F> auto number(const char* text, F parse) {
 }
 int integer(const char* s) { return number(s, [](const std::string& t, std::size_t* n) { return std::stoi(t, n); }); }
 
+// The code version that the Fortran printed in <case dir>/cm1.log ("code version: <hash>-..."), or "" if none
+std::string code_version(const std::string& dir) {
+  std::ifstream log(dir + "/cm1.log");
+  const std::string key = "code version:";
+  for (std::string line; std::getline(log, line);)
+    if (const auto at = line.find(key); at != std::string::npos) {
+      const auto b = line.find_first_not_of(' ', at + key.size());
+      return b == std::string::npos ? "" : line.substr(b, line.find_first_of(" \r", b) - b);
+    }
+  return "";
+}
+// cm1-ucla commits with zero stress at free-slip boundaries and the calm-air roughness limit (since 1915afa,
+// 22 Dec 2026). A reference built from another commit, or without a log, is taken to be older. Add later pins here.
+bool has_1915afa(const std::string& version) {
+  for (const char* c : {"1915afa"})
+    if (version.rfind(c, 0) == 0) return true;
+  return false;
+}
+
 int run(int argc, char** argv) {
   if (argc < 3) { std::fprintf(stderr, "usage: cm1k_validate <case dir> stages|turb|rad|run|time|init|halos N... [--tol X] [--tile X Y] [--write D] [--out D] [--init] [--from N]\n"); return 2; }
   const std::string dir = argv[1], mode = argv[2];
@@ -597,6 +617,10 @@ int run(int argc, char** argv) {
   Namelist nl = Namelist::from_file(dir + "/namelist.input");
   // References from cm1-ucla before e640474 have no rad_full_sun and lose the light of five bands
   if (!nl.has("rad_full_sun")) nl.set("rad_full_sun", "0");
+  // ... and before 1915afa copy the stress of the next level to a free-slip boundary, with no limit on the roughness
+  const std::string version = code_version(dir);
+  const bool new_ucla = has_1915afa(version);
+  if (!new_ucla) { nl.set("fix_free_slip", "0"); nl.set("fix_calm_znt", "0"); }
   Config cfg = Config::from_namelist(nl);
   cfg.nx *= tx;
   cfg.ny *= ty;
@@ -614,6 +638,9 @@ int run(int argc, char** argv) {
   if (g_rank == 0)
     std::printf("%s: %d x %d x %d on %d x %d ranks, Real %d bytes, %s, nsound %d\n", dir.c_str(), cfg.nx, cfg.ny, cfg.nz,
                 d.nodex, d.nodey, int(sizeof(Real)), ExeSpace::name(), m.nsound());
+  if (g_rank == 0)
+    std::printf("  cm1 code version %s: %s\n", version.empty() ? "(no cm1.log)" : version.c_str(),
+                new_ucla ? "free-slip stress 0, calm znt <= za (cm1-ucla 1915afa)" : "before cm1-ucla 1915afa");
   if (g_rank == 0)
     std::printf("  mass1 %.17g  ref %.17g  diff %.2e\n", m.dyn().mass1(), r0.mass1(), m.dyn().mass1() / r0.mass1() - 1.0);
 

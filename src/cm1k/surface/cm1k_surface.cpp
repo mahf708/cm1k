@@ -201,8 +201,8 @@ void Surface::bulk(Model& m) {
       ust = Kokkos::fmax( s1*karman/libm::log(za*rznt), 1.0e-6_r );
     } else if (o.set_ust == 1) {
       ust = o.cnst_ust;
-      znt = za/(libm::exp(Kokkos::fmax(1.0e-10_r, s1)*karman/Kokkos::fmax(1.0e-10_r, ust))-1.0_r);
-      if (fix_calm) znt = Kokkos::fmin(znt, za);      // without wind CM1's znt is infinite
+      const Real e1 = libm::exp(Kokkos::fmax(1.0e-10_r, s1)*karman/Kokkos::fmax(1.0e-10_r, ust))-1.0_r;
+      znt = za/(fix_calm ? Kokkos::fmax(1.0_r, e1) : e1);   // cm1-ucla 1915afa: at most za; without wind CM1's znt was infinite
       const Real rznt = 1.0_r/znt;
       const Real x = karman/libm::log((10.0_r+znt)*rznt);
       cd = x*x;

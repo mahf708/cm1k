@@ -76,14 +76,15 @@ Option & Accepted & Notes\\
 \nl{radopt} & 0, 2 & 2 needs \nl{ptype=5} and \nl{bbc=3}\\
 \nl{dtrad} & $>0$ & \\
 \midrule
-\multicolumn{3}{l}{\emph{cm1k only: group \fn{\&cm1k} or \fn{--set}; all off by default}}\\
-\nl{rad_full_sun} & 0, 1 & light in the bands CM1 loses under a low top; \S\ref{sec:radiation}\\
+\multicolumn{3}{l}{\emph{cm1k only: group \fn{\&cm1k} or \fn{--set}; off by default unless marked (default 1)}}\\
+\nl{rad_full_sun} & 0, 1 & (default 1; \fn{\&param11} of cm1-ucla) light in the bands CM1 loses under a low top; \S\ref{sec:radiation}\\
 \nl{rad_index_seeds} & 0, 1 & McICA seeds from the column number\\
-\nl{fix_swddni} & 0, 1 & \fn{swddni} finite at sunrise (diagnostic only)\\
+\nl{fix_swddni} & 0, 1 & retired: no effect (\fn{swddni} is bounded)\\
 \nl{fix_wdiff} & 0, 1 & $w$ diffuses with $K_{mv}$ (\nl{tconfig=2}); \S\ref{sec:sgs}\\
-\nl{fix_free_slip} & 0, 1 & zero stress at free-slip boundaries\\
-\nl{fix_calm_znt} & 0, 1 & \nl{set_ust=1}: $z_0\le z_a$\\
+\nl{fix_free_slip} & 0, 1 & (default 1) zero stress at free-slip boundaries\\
+\nl{fix_calm_znt} & 0, 1 & (default 1) \nl{set_ust=1}: $z_0\le z_a$\\
 \nl{fix_cloud_start} & 0, 1 & \nl{isnd=16}: the cloud water of the base state is in the first state\\
+\nl{fix_clip_water} & 0, 1 & Morrison: negative condensate refilled from vapour, with its latent heat\\
 \nl{budgets} & 0, 1 & per-process budgets; changes no result\\
 \nl{output_maps} & 0, 1 & maps at \nl{map_z1}, \nl{map_z2}, \nl{map_z3}\\
 \bottomrule

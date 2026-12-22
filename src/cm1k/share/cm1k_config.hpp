@@ -36,9 +36,9 @@ struct Config {
   bool budgets = false;               // driver/cm1k_budget.hpp; changes no results
   // corrections of CM1's formulas (docs/reports/04_turbulence_surface.md)
   bool fix_wdiff = false;             // vertical diffusion of w with the vertical viscosity (tconfig = 2)
-  bool fix_free_slip = false;         // no stress at a free-slip boundary, instead of that of the level next to it
+  bool fix_free_slip = true;          // no stress at a free-slip boundary (cm1-ucla 1915afa); 0: that of the level next to it
   bool fix_clip_water = false;        // Morrison: negative condensate is refilled from the vapour of its point, energy kept (issue 41)
-  bool fix_calm_znt = false;          // set_ust = 1: roughness at most the height of the lowest level
+  bool fix_calm_znt = true;           // set_ust = 1: roughness at most the height of the lowest level (cm1-ucla 1915afa)
   bool fix_cloud_start = false;       // isnd = 16: the cloud water of the base state is in the first state too (docs/reports/14_ss11.md)
 
   // Morrison microphysics (ptype = 5): 0 graupel, 1 hail; warm rain of
@@ -75,7 +75,7 @@ struct Config {
     int year = 2000, month = 1, day = 1, hour = 0, minute = 0, second = 0;   // UTC at t = 0
     // device memory for its work arrays; not a CM1 option (environment CM1K_RRTMG_SCRATCH_GIB)
     bool full_sun = true;        // rad_full_sun (&param11 of cm1-ucla, default 1; rrtmg::Rrtmg::Options)
-    bool fix_swddni = false;     // direct normal sunlight stays finite at sunrise (diagnostic only)
+    bool fix_swddni = false;     // retired 22 Dec 2026 (no effect but a warning): swddni is bounded
     bool index_seeds = false;    // rad_index_seeds = 1: cloud samples from the column's number, not from its pressure
     bool keep_cldfra = false;    // 3-d cloud fraction for the snapshots (output_radten_cldfra = 1)
     double scratch_gib = 4.0;
