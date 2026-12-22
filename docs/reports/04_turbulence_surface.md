@@ -150,6 +150,30 @@ single precision, members with other random perturbations, standard error of the
 (stock / `fix_wdiff = 1`.) No difference reaches 2 standard errors. Rain, cloud base and the cloud fraction profile do not change either.
 The effect may be larger where dx/dz is larger, as on Maria's 35 m x 5 m SS11 grid. Runs and scripts: `/pscratch/sd/m/mahf708/cm1port/issues/w41`.
 
+**`tke_shear`: the shear production of CM1 r21.1 (22 Dec).** CM1 r21.1 and r22.0 went back to r19's shear term in the sub-grid TKE equation:
+viscosity at the w level times the averaged squared strain. r21.0, cm1-ucla and cm1k multiply stress by strain rate where each stress is and then average.
+`tke_shear = 1` selects the newer form (with `fix_wdiff = 1` and `tconfig = 2`, S33 goes with the vertical viscosity, which upstream does not have). It is off by default.
+
+*Checks (Frontier, single precision, `c904b2d`).* The default gives the checksums of `34ed59e` (BOMEX 2000 steps, RICO 3500). With the option, cm1k has the bits of cm1-ucla `1915afa`
+with `oracle/tke_shear.patch`: stages 479/479 and free runs 57/57 at steps 1 to 100 for BOMEX (`tconfig` 1 and 2) and RICO, and 354/354 and 57/57 for cloudy BOMEX.
+Without the option `tketen` differs, so the test is sensitive.
+
+*Effect.* Old form / new form (t of the difference); BOMEX 32 + 32 members, hours 3 to 6; RICO 16 + 16, hours 20 to 24:
+
+| Quantity | BOMEX, `tconfig = 1` | BOMEX, `tconfig = 2` | RICO |
+|---|---|---|---|
+| Cloud cover (%) | 9.65 / 9.53 (-1.2) | 9.54 / 9.55 (+0.1) | 15.41 / 15.67 (+1.9) |
+| LWP (g/m2) | 6.53 / 6.49 (-0.4) | 6.89 / 6.96 (+0.6) | 20.1 / 20.5 (+1.0) |
+| Surface rain (mm/day) | about 1e-5 (-1.6) | about 1e-5 (+0.5) | 0.069 / 0.078 (+0.8) |
+| Largest w variance (m2/s2) | 0.150 / 0.149 (-1.3) | 0.149 / 0.150 (+0.4) | 0.168 / 0.167 (-0.2) |
+| Boundary layer height (m) | 1777 / 1777 (-0.2) | 1780 / 1784 (+1.3) | 2480 / 2476 (-1.8) |
+| Sub-grid TKE at 40 m (m2/s2) | 0.149 / 0.152 (+7.5) | 0.104 / 0.108 (+7.6) | 0.181 / 0.183 (+5.1) |
+| Sub-grid TKE, mean over height | +1.0% (+2.9) | +1.7% (+3.6) | +1.0% (+2.5) |
+
+Of 49 scalars, the 9 of sub-grid TKE have t above 2 and none of the other 40 does. In the same state the new shear term is 3 to 7% larger at 40 m, the first w level above
+the ground, and within 3% above. The ensembles would miss changes below about 2 to 3% in cover, 3 to 4% in LWP and 30% in RICO's surface rain.
+Not run: double precision, finer or flatter grids, SS11 and MAGPIE, `tke_shear = 1` with `fix_wdiff = 1`. Jobs 6217861, 6217980 to 6217983 and 6218046, 3.4 node-hours; files in `F/tkeshear`.
+
 ## Not ported, and not tested
 
 - Stop the run with an error: land, slab and ocean mixed layer, `sfcmodel` 2, 4
