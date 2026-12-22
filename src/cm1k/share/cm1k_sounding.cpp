@@ -8,6 +8,7 @@
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <type_traits>
 
 namespace cm1k {
 
@@ -56,8 +57,8 @@ double InputSounding::checksum() const {
   if (empty()) return 0.0;
   std::uint64_t h = 1469598103934665603ull;       // FNV-1a over the numbers
   auto mix = [&](Real x) {
-    const std::uint32_t bits = Kokkos::bit_cast<std::uint32_t>(float(x));
-    for (int n = 0; n < 32; n += 8) h = (h^((bits >> n) & 255u))*1099511628211ull;
+    const auto bits = Kokkos::bit_cast<std::conditional_t<sizeof(Real) == 4, std::uint32_t, std::uint64_t>>(x);
+    for (unsigned n = 0; n < 8*sizeof bits; n += 8) h = (h^((bits >> n) & 255u))*1099511628211ull;
   };
   mix(p_sfc);
   for (const auto* a : {&z, &thl, &qt, &u, &v}) for (Real x : *a) mix(x);

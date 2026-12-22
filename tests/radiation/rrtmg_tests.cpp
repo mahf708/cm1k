@@ -332,10 +332,10 @@ TEST_CASE("The transition case: any decomposition, exact restart, SST and subsid
     for (int n = 0; n < 4; ++n) again.step();
     REQUIRE(again.restart_checksums() == end);
   }
-  c.sounding.qt.back() *= 2.0_r;                  // another atmosphere above the model top: reported
+  c.sounding.qt.back() *= 2.0_r;                  // another atmosphere above the model top: refused
   Model other(c, d);
   other.add_default_processes();
-  REQUIRE(other.load_restart(path).changed.size() == 1);
+  REQUIRE_THROWS(other.load_restart(path));
   MPI_Barrier(MPI_COMM_WORLD);
   if (d.myid == 0) std::remove(path.c_str());
 }

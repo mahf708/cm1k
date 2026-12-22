@@ -653,6 +653,8 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
     if (old != r->numbers.end() && old->second == v) continue;
     if (n < kRequired) throw std::runtime_error("cm1k restart: " + path + " was written with another " + name);
     if (old == r->numbers.end()) continue;     // an option that the old version did not have
+    // the base state in the file is that of the old sounding; the radiation would use the new one above the model top
+    if (name == "input_sounding") throw std::runtime_error("cm1k restart: " + path + " was written with another input_sounding");
     char line[160];
     std::snprintf(line, sizeof line, "%s from %.9g to %.9g", name.c_str(), old->second, v);
     r->st.changed.push_back(line);

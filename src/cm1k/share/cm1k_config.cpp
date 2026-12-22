@@ -101,8 +101,8 @@ Config Config::from_namelist(const Namelist& nl) {
     c.viscosity = nl.getr("viscosity"); c.pr_num = nl.getr("pr_num");
     if (!(c.pr_num > 0.0_r)) throw std::runtime_error("cm1k: pr_num must be positive");
     if (c.nx <= 3 || c.ny <= 3) unported("adapt_dt = 1 with nx or ny <= 3");
-    // getnewdt shortens the step for these outputs too
-    for (const char* k : {"doazimavg", "dohifrq"}) if (nl.getb(k, false)) unported(std::string(k) + " = .true. with adapt_dt = 1");
+    // getnewdt shortens the step for this output too (and for hifrqfrq: cm1k_run warns)
+    if (nl.getb("doazimavg", false)) unported("doazimavg = .true. with adapt_dt = 1");
   }
   c.testcase = nl.geti("testcase");
   c.sgsmodel = nl.geti("sgsmodel");
