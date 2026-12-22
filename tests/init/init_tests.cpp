@@ -283,7 +283,8 @@ TEST_CASE("The sounding of the transition case: saturated layer, wind, subsidenc
   REQUIRE(m.forcing().wprof.to_host()(10) == 0.0_r);
 
   // the case needs its sounding, and nothing else may use it
-  for (const auto& [k, v] : {std::pair{"isnd", "20"}, {"testcase", "7"}}) { Namelist bad = nl; bad.set(k, v); REQUIRE_THROWS(Config::from_namelist(bad)); }
+  const std::pair<const char*, const char*> others[] = {{"isnd", "20"}, {"testcase", "7"}};
+  for (const auto& [k, v] : others) { Namelist bad = nl; bad.set(k, v); REQUIRE_THROWS(Config::from_namelist(bad)); }
   nl.set("dz", "300.0");
   const Config high = Config::from_namelist(nl);
   Model h(high, testing::decomp(c.nx, c.ny));
