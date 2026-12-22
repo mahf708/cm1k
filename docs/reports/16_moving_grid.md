@@ -5,10 +5,12 @@ Fortran, and no effect of the time step. It left the kind of error open: "Error 
 This report looks at the Fortran's fields and budgets for that error.
 
 **Verdict: on a fixed grid the 5th-order advection scheme removes the short eddies along the wind; with the grid moving with the cloud
-layer it does not.** Eddies 3 to 4 cells long keep 15% of their vertical-velocity variance along the wind, relative to across the wind,
-on a fixed grid, and 88% on the moving grid. This is a diffusive error, which grows with the wind through the grid. It is not the
-dispersive error of Lamaakel and Matheou, whose schemes are centred. The moving grid has the higher effective resolution. That this is
-why it has more liquid water is likely, but not shown.
+layer it does not, and this is why the two grids differ in liquid water.** Eddies 3 to 4 cells long keep 15% of their vertical-velocity
+variance along the wind, relative to across the wind, on a fixed grid, and 88% on the moving grid. This is a diffusive error, which
+grows with the wind through the grid. It is not the dispersive error of Lamaakel and Matheou, whose schemes are centred. With a
+9th-order scheme, which damps eddies longer than 4 cells far less, the fixed and the moving grid have the same liquid water path
+(7.27 g/m² each, two members), against 6.63 and 8.22 g/m² at 5th order. The 9th-order value lies between those two and is not the
+moving grid's: what else the higher order changes is open.
 
 ## Runs
 
@@ -73,17 +75,49 @@ not model output: a Gaussian 300 m wide is carried for 20 minutes at the two gri
   grid reduces the dissipation) and of Wyant et al. (2018, SAM).
 - Both errors grow with the wind through the grid, so with either kind of scheme a run depends on `umove`.
 
+## The same runs at 9th order
+
+This test changes the scheme and nothing else: `hadvordrs = vadvordrs = hadvordrv = vadvordrv = 9` and `weno_order = 9`, on the fixed
+grid and with `umove = -8.2`, two members each (added later on 22 Dec, same executable and machine). The 9th-order flux is the centred
+10th-order flux plus the diffusion term -(|u| Δx⁹ / 1260) ∂¹⁰φ/∂x¹⁰, so a wave n cells long is damped at the rate
+(|u| / 1260 Δx) (2 sin(π/n))¹⁰. On the fixed grid it falls to 1/e in 70 s at 3 cells, 9 min at 4 cells and 4.7 h at 6 cells (5th order:
+30 s, 100 s, 14 min). The time step is 5.2 s on average on the fixed grid and 5.5 s on the moving one.
+
+| | 5th order, fixed | 5th order, moving | 9th order, fixed | 9th order, moving |
+|---|---|---|---|---|
+| liquid water path, hours 3 to 6 (g/m²), two members | 6.65, 6.61 | 8.72, 7.73 | 7.31, 7.23 | 7.30, 7.24 |
+| cloud cover (%) | 9.7 | 10.2 | 11.7 | 11.8 |
+| variance of w at wavelengths of 265 to 375 m, along the wind over across it | 0.15 | 0.88 | 0.28 | 0.92 |
+| share of the scheme in the dissipation of resolved TKE, cloud layer (%) | 88 | 77 | 80 | 67 |
+
+![BOMEX in the Fortran at 5th and 9th order, fixed and moving grid](img/16_order9.png)
+
+*Two members per case, hours 3 to 6. (a) Liquid water path of each run; the bar is the mean of the two. (b, c) Variance of w along the
+wind over that across the wind, by wavelength, at 5th and at 9th order.*
+
+- **At 9th order the frame does not matter.** Liquid water path is 7.27 g/m² on both grids; the two members of one grid differ by
+  0.06 to 0.08 g/m². Cloud cover is 11.7 and 11.8%. At 5th order the moving grid has 24% more liquid water.
+- **What the higher order gives back to the fixed grid is the band from 4 to 6 cells.** Along the wind over across it, the fixed grid
+  has 0.28, 0.60 and 0.83 of the variance at 400, 530 and 640 m at 5th order, and 0.61, 1.16 and 1.00 at 9th order. Eddies of 3 cells
+  are still lost at 9th order, and the liquid water is that of the moving grid all the same.
+- **The 9th-order value is not the 5th-order value of the moving grid.** The fixed grid gains liquid water (6.63 to 7.27 g/m²) and the
+  moving grid loses it (8.22 to 7.27 g/m²; its two 5th-order members are 1.0 g/m² apart). Cloud cover rises by 2 points on both. The
+  higher order also changes the vertical advection and the WENO stage, in both frames. Less diffusion is therefore not simply more
+  liquid water.
+
 ## Open
 
-- **That the diffusion is the cause of the extra liquid water.** No run changed the diffusion alone, for example with a higher-order
-  scheme on a fixed grid.
+- **What lowers the liquid water of the moving grid at 9th order.** The horizontal diffusion was already small there. The 9th-order runs
+  change the vertical scheme and the order of WENO too, and CM1 has one `weno_order` for both directions. A run with the higher order
+  in the horizontal alone was not made.
 - **Which frame is closer to the converged answer.** In report 15 the fixed grid rises from 6.4 g/m² at 100 m to 7.5 g/m² at 25 m,
   towards the moving grid at 100 m (7.7 to 8.2 g/m²). That fits a moving grid that is less diffused, but the vertical grid changes too.
+  In the Fortran at 100 m, the 9th-order scheme gives 7.3 g/m² in both frames.
 - **Why the gap does not shrink from 100 m to 25 m** (report 15). The scheme damps the last 6 cells at any grid spacing; whether the
   clouds depend on those cells at every spacing was not tested.
 - **The sign for other models.** In SAM, BOMEX has fewer, larger clouds and more liquid water on a fixed grid (Wyant et al. 2018).
 - **The surface layer in a moving frame.** BOMEX prescribes the friction velocity and the surface fluxes.
-- Two members per speed, and four snapshots per run for the spectra.
+- Two members per case, and four snapshots per run for the spectra.
 
 ## References
 
@@ -91,4 +125,4 @@ not model output: a Gaussian 300 m wide is carried for 20 minutes at the two gri
 - Matheou, Chung, Nuijens, Stevens and Teixeira (2011), Mon. Wea. Rev. 139, 2918, [doi](https://doi.org/10.1175/2011MWR3599.1).
 - Wyant, Bretherton and Blossey (2018), J. Adv. Model. Earth Syst. 10, 1537, [doi](https://doi.org/10.1002/2017MS001241).
 
-Files: `scripts/subcloud/grid_speed.py` (table and first figure, from the run directories of the Fortran), `scripts/subcloud/advection_1d.py` (1-D test and second figure).
+Files: `scripts/subcloud/grid_speed.py` (table and first figure, from the run directories of the Fortran), `scripts/subcloud/advection_1d.py` (1-D test and second figure), `scripts/subcloud/advection_order.py` (5th against 9th order: table and third figure).
