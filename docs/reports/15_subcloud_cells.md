@@ -79,6 +79,10 @@ of its pixels near the ring are saturated; Fig. 5d is resampled to 56 m per pixe
 
 ## The authors' SAM field
 
+**Caution, 22 Dec: the comparisons with "SAM archive" in this report are not like with like.** The archive was made for the authors' 2025 paper
+([doi](https://doi.org/10.1038/s41612-025-00924-1), same archive DOI), whose w is the mean over the lowest 400 m, not a slice at 240 m. cm1k's
+numbers here are slices. The same mean is being computed from cm1k; until then, take the differences in variance, skewness, stretching and stress as open.
+
 From the [archive of the paper](https://doi.org/10.34933/c2ff596a-eb3b-4f77-882d-b633ef971ce5), downloaded by Naser: w at one height and the liquid water path,
 512 x 512 columns, 340 snapshots, drift removed by the authors. The files name no height, grid or interval; we take 50 m and 1 minute from the paper. The data are theirs and are not in this repository.
 
