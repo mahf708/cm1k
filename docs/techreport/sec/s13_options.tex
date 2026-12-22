@@ -40,8 +40,8 @@ Option & Accepted & Notes\\
 \nl{kdiv}, \nl{alph}, \nl{fcor}, \nl{rdalpha}, \nl{zd} & any & \\
 \midrule
 \multicolumn{3}{l}{\emph{Case and initial state}}\\
-\nl{testcase} & 3, 7 (initial state) & 4, 5, 10, 13, 14, 16 refused outright\\
-\nl{isnd} & 19, 20 & BOMEX, RICO soundings\\
+\nl{testcase} & 3, 7, 16 (initial state) & 4, 5, 10, 13, 14 refused outright; 16 needs \nl{isnd=16}\\
+\nl{isnd} & 16, 19, 20 & \fn{input\_sounding}; BOMEX, RICO soundings\\
 \nl{iwnd} & 9, 11 & BOMEX, RICO winds\\
 \nl{iinit} & 0, 1 & 1: warm bubble\\
 \nl{irandp} & 0, 1 & \\
@@ -83,6 +83,7 @@ Option & Accepted & Notes\\
 \nl{fix_wdiff} & 0, 1 & $w$ diffuses with $K_{mv}$ (\nl{tconfig=2}); \S\ref{sec:sgs}\\
 \nl{fix_free_slip} & 0, 1 & zero stress at free-slip boundaries\\
 \nl{fix_calm_znt} & 0, 1 & \nl{set_ust=1}: $z_0\le z_a$\\
+\nl{fix_cloud_start} & 0, 1 & \nl{isnd=16}: the cloud water of the base state is in the first state\\
 \nl{budgets} & 0, 1 & per-process budgets; changes no result\\
 \nl{output_maps} & 0, 1 & maps at \nl{map_z1}, \nl{map_z2}, \nl{map_z3}\\
 \bottomrule

@@ -261,16 +261,26 @@ TEST_CASE("The sounding of the transition case: saturated layer, wind, subsidenc
   }
   const auto qc = m.fields().f3.at("qa_qc").a.to_host();   // as in CM1: the cloud of the base state does not go into the fields
   for (int k = 1; k <= c.nz; ++k) REQUIRE(qc(1, 1, k) == 0.0_r);
+  {
+    Namelist fixed = nl;
+    fixed.set("fix_cloud_start", "1");
+    const Config f = Config::from_namelist(fixed);
+    Model x(f, testing::decomp(f.nx, f.ny));
+    initialize_case(x, InitConfig::from_namelist(fixed, f));
+    const auto cloud = x.fields().f3.at("qa_qc").a.to_host();
+    for (int k = 1; k <= c.nz; ++k) REQUIRE(cloud(1, 1, k) == qc0(k));
+  }
   REQUIRE(w0(1) == 0.0_r);
   REQUIRE(w0(c.nz + 1) == 0.0_r);
-  const Real start = w0(20);                    // (w0 may share the memory of wprof)
+  const Real start = w0(10), capped = w0(20);   // (w0 may share the memory of wprof)
   REQUIRE(start < 0.0_r);
   subsidence_at(m, 0.0);
-  REQUIRE(m.forcing().wprof.to_host()(20) == start);
+  REQUIRE(m.forcing().wprof.to_host()(10) == start);
   subsidence_at(m, 259200.0);                   // half of it is left after 3 days
-  REQUIRE(double(m.forcing().wprof.to_host()(20)/start) == Approx(0.5).epsilon(1e-3));
+  REQUIRE(double(m.forcing().wprof.to_host()(10)/start) == Approx(0.5).epsilon(1e-3));
+  REQUIRE(m.forcing().wprof.to_host()(20) < 0.6_r*capped);   // there it started at the largest value, 0.018 Pa/s
   subsidence_at(m, 518400.0);
-  REQUIRE(m.forcing().wprof.to_host()(20) == 0.0_r);
+  REQUIRE(m.forcing().wprof.to_host()(10) == 0.0_r);
 
   // the case needs its sounding, and nothing else may use it
   for (const auto& [k, v] : {std::pair{"isnd", "20"}, {"testcase", "7"}}) { Namelist bad = nl; bad.set(k, v); REQUIRE_THROWS(Config::from_namelist(bad)); }

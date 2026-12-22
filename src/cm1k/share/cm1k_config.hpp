@@ -38,6 +38,7 @@ struct Config {
   bool fix_wdiff = false;             // vertical diffusion of w with the vertical viscosity (tconfig = 2)
   bool fix_free_slip = false;         // no stress at a free-slip boundary, instead of that of the level next to it
   bool fix_calm_znt = false;          // set_ust = 1: roughness at most the height of the lowest level
+  bool fix_cloud_start = false;       // isnd = 16: the cloud water of the base state is in the first state too (docs/reports/14_ss11.md)
 
   // Morrison microphysics (ptype = 5): 0 graupel, 1 hail; warm rain of
   // 0 Khairoutdinov-Kogan, 1 Seifert-Beheng; droplet number (cm-3)
