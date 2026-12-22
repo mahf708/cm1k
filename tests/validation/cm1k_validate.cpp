@@ -53,6 +53,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <initializer_list>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -589,11 +590,14 @@ std::string code_version(const std::string& dir) {
 }
 // cm1-ucla commits with zero stress at free-slip boundaries and the calm-air roughness limit (since 1915afa,
 // 22 Dec 2026). A reference built from another commit, or without a log, is taken to be older. Add later pins here.
-bool has_1915afa(const std::string& version) {
-  for (const char* c : {"1915afa"})
+bool built_from(const std::string& version, std::initializer_list<const char*> commits) {
+  for (const char* c : commits)
     if (version.rfind(c, 0) == 0) return true;
   return false;
 }
+bool has_1915afa(const std::string& version) { return built_from(version, {"1915afa", "f18f4d5"}); }
+// ... and with the cloud of the sounding at the start of isnd = 16 (since f18f4d5, 22 Dec 2026)
+bool has_f18f4d5(const std::string& version) { return built_from(version, {"f18f4d5"}); }
 
 int run(int argc, char** argv) {
   if (argc < 3) { std::fprintf(stderr, "usage: cm1k_validate <case dir> stages|turb|rad|run|time|init|halos N... [--tol X] [--tile X Y] [--write D] [--out D] [--init] [--from N]\n"); return 2; }
@@ -621,6 +625,8 @@ int run(int argc, char** argv) {
   const std::string version = code_version(dir);
   const bool new_ucla = has_1915afa(version);
   if (!new_ucla) { nl.set("fix_free_slip", "0"); nl.set("fix_calm_znt", "0"); }
+  // ... and before f18f4d5 start isnd = 16 without cloud water
+  if (!has_f18f4d5(version)) nl.set("fix_cloud_start", "0");
   Config cfg = Config::from_namelist(nl);
   cfg.nx *= tx;
   cfg.ny *= ty;
@@ -641,6 +647,8 @@ int run(int argc, char** argv) {
   if (g_rank == 0)
     std::printf("  cm1 code version %s: %s\n", version.empty() ? "(no cm1.log)" : version.c_str(),
                 new_ucla ? "free-slip stress 0, calm znt <= za (cm1-ucla 1915afa)" : "before cm1-ucla 1915afa");
+  if (g_rank == 0 && cfg.testcase == 16)
+    std::printf("  start %s\n", cfg.fix_cloud_start ? "with the cloud of the sounding (cm1-ucla f18f4d5)" : "without the cloud of the sounding (before cm1-ucla f18f4d5)");
   if (g_rank == 0)
     std::printf("  mass1 %.17g  ref %.17g  diff %.2e\n", m.dyn().mass1(), r0.mass1(), m.dyn().mass1() / r0.mass1() - 1.0);
 

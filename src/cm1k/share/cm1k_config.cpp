@@ -159,6 +159,11 @@ Config Config::from_namelist(const Namelist& nl) {
   c.dolsw = (c.testcase >= 3 && c.testcase <= 7) || c.testcase == 16;
   // Sandu and Stevens (2011): the subsidence needs the surface pressure of the sounding
   if ((c.testcase == 16) != (nl.geti("isnd", 0) == 16)) unported("testcase = 16 without isnd = 16, or the reverse");
+  // param.F: isnd = 16 is isnd = 7 with snd_thl_qt = 1 (input_sounding has theta_l and total water). cm1k has no isnd = 7 or 17
+  const int thl_qt = nl.geti("snd_thl_qt", 0);
+  require_01("snd_thl_qt", thl_qt);
+  if (thl_qt == 1 && c.testcase != 16) unported("snd_thl_qt = 1 without isnd = 16");
+  if (c.testcase == 16 && c.ptype < 1) throw std::runtime_error("cm1k: isnd = 16 needs ptype >= 1: the sounding has a cloud");
   if (c.testcase == 16) c.sounding = InputSounding::read(nl.input_path("input_sounding"));
 
   const Real m = 1.0e-2_r, n = 1.0e6_r;
@@ -192,7 +197,7 @@ Config Config::from_namelist(const Namelist& nl) {
   c.fix_wdiff = nl.geti("fix_wdiff", 0) != 0;
   c.fix_free_slip = nl.geti("fix_free_slip", 1) != 0;   // on since cm1-ucla 1915afa (22 Dec 2026)
   c.fix_calm_znt = nl.geti("fix_calm_znt", 1) != 0;
-  c.fix_cloud_start = nl.geti("fix_cloud_start", 0) != 0;
+  c.fix_cloud_start = c.testcase == 16 && nl.geti("fix_cloud_start", 1) != 0;   // on since cm1-ucla f18f4d5 (22 Dec 2026)
   c.fix_clip_water = nl.geti("fix_clip_water", 0) != 0;
   // param.F checks rad_full_sun whatever radopt is
   if (const int fs = nl.geti("rad_full_sun", 1); fs != 0 && fs != 1)

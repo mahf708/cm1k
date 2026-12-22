@@ -140,8 +140,8 @@ The hour angle counts `minute` and `second` of the start, as cm1-ucla does since
 ## Settings that CM1 does not have
 
 Give them with `cm1k_run --set name=1` or in the namelist group `&cm1k`, on which CM1 itself stops. All are off by default,
-except `fix_free_slip` and `fix_calm_znt`, which cm1-ucla has made its own behaviour (commit `1915afa`, 22 Dec 2026);
-set them to 0 for CM1's.
+except `fix_free_slip`, `fix_calm_znt` (cm1-ucla `1915afa`) and `fix_cloud_start` (`f18f4d5`), which cm1-ucla has made its own
+behaviour (22 Dec 2026); set them to 0 for CM1's.
 
 | Name | What it does |
 |---|---|
@@ -152,7 +152,7 @@ set them to 0 for CM1's.
 | `fix_free_slip` | **on by default** (cm1-ucla `1915afa`): no stress at a free-slip boundary; 0 copies the stress of the next level (report 04) |
 | `fix_clip_water` | Morrison: negative condensate is refilled from the vapour of its point, with the latent heat, before CM1's clipping (`pdefq`) makes water ([issue 41](https://github.com/mahf708/cm1k/issues/41)) |
 | `fix_calm_znt` | **on by default** (cm1-ucla `1915afa`): with `set_ust = 1`, the roughness is at most the height of the lowest level (report 04) |
-| `fix_cloud_start` | `isnd = 16`: the cloud water of the base state is in the first state too ([report 14](reports/14_ss11.md)) |
+| `fix_cloud_start` | **on by default** (cm1-ucla `f18f4d5`), `isnd = 16` only: the run starts with the cloud of the sounding; 0: with no cloud water ([report 14](reports/14_ss11.md)) |
 | `budgets` | budgets of theta, vapour, wind, water and energy in the output ([report 06](reports/06_io.md)). Changes no results |
 
 `output_maps = 1` adds maps to the snapshots, for pictures and animations: cloud top and base (`ctop`, `cbase`: qc >= 1e-5 kg/kg, 0 without cloud), `th1` and `qv1`

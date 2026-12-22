@@ -410,11 +410,12 @@ void Output::put_config(NcFile& f) const {
   if (c.radopt == 2) f.att(G, "rad_full_sun", int(c.radiation.full_sun));
   // other settings that CM1 does not have, if on
   const std::pair<const char*, bool> settings[] = {{"rad_index_seeds", c.radiation.index_seeds}, {"budgets", c.budgets}, {"tke_shear", c.tke_shear == 1},
-      {"fix_wdiff", c.fix_wdiff}, {"fix_cloud_start", c.fix_cloud_start}, {"fix_clip_water", c.fix_clip_water}};
+      {"fix_wdiff", c.fix_wdiff}, {"fix_clip_water", c.fix_clip_water}};
   for (const auto& [n, on] : settings) if (on) f.att(G, n, 1);
   // on by default since cm1-ucla 1915afa: always written
   f.att(G, "fix_free_slip", int(c.fix_free_slip));
   f.att(G, "fix_calm_znt", int(c.fix_calm_znt));
+  if (c.testcase == 16) f.att(G, "fix_cloud_start", int(c.fix_cloud_start));   // likewise since f18f4d5
   for (const char* n : {"nx", "ny", "nz", "imoist", "sgsmodel", "tconfig", "bcturbs", "ptype", "wbc", "ebc", "sbc", "nbc", "bbc", "tbc", "iorigin",
                         "axisymm", "iptra", "npt", "radopt", "eqtset", "isnd", "year", "month", "day", "hour", "minute", "second", "sfcmodel",
                         "oceanmodel", "ipbl", "iice", "numq", "nql1", "nql2", "nqs1", "nqs2", "testcase", "dolsw", "cm1setup", "stretch_z", "imove",

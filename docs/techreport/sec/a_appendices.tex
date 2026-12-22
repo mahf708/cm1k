@@ -66,7 +66,9 @@ reported there kept every bit of the result.
   that CM1's shortwave loses under a low model top (\S\ref{sec:radiation}); 0 keeps CM1's behaviour.
 \item \textbf{\nl{fix_free_slip=1} and \nl{fix_calm_znt=1}}, the default as in cm1-ucla since \fn{1915afa}:
   no stress at a free-slip boundary, and $z_0\le z_a$ with \nl{set_ust=1}; 0 keeps CM1's behaviour.
-\item \textbf{Corrections that are off by default}: \nl{fix_wdiff}, \nl{fix_clip_water}, \nl{fix_cloud_start}
+\item \textbf{\nl{fix_cloud_start=1}}, the default as in cm1-ucla since \fn{f18f4d5}: SS11 (\nl{isnd=16}) starts with
+  the cloud of its sounding; 0 starts it without cloud water, as before.
+\item \textbf{Corrections that are off by default}: \nl{fix_wdiff}, \nl{fix_clip_water}
   and \nl{rad_index_seeds} (Table in \S\ref{sec:options}).
   With them off, cm1k matches cm1-ucla bit for bit.
 \item \textbf{RRTMG stops} (\fn{kTropopause}) where the Fortran would pick a layer silently when

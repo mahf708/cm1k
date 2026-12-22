@@ -92,7 +92,7 @@ TEST_CASE("Options that are not ported throw", "[config]") {
   const std::pair<const char*, const char*> bad[] = {
     {"psolver", "2"}, {"wbc", "2"}, {"terrain_flag", ".true."}, {"adapt_dt", "2"}, {"ptype", "3"}, {"hadvordrs", "6"},
     {"idiss", "1"}, {"rterm", "1"}, {"testcase", "14"}, {"do_lsnudge", ".true."}, {"stretch_x", "1"},
-    {"imove", "2"}, {"iconly", "1"}, {"iprcl", "1"}, {"bbc", "2"}, {"bbc", "3"}, {"tbc", "2"}, {"rad_full_sun", "2"}};
+    {"imove", "2"}, {"iconly", "1"}, {"iprcl", "1"}, {"bbc", "2"}, {"bbc", "3"}, {"tbc", "2"}, {"rad_full_sun", "2"}, {"snd_thl_qt", "1"}};
   for (const auto& [k, v] : bad) {
     Namelist m = nl;
     m.set(k, v);
@@ -103,6 +103,9 @@ TEST_CASE("Options that are not ported throw", "[config]") {
   REQUIRE_NOTHROW(Namelist::from_string("&param11\n rad_full_sun = 0,\n/\n").check_cm1_names());   // cm1-ucla since e640474
   REQUIRE(c.radiation.full_sun);   // on unless rad_full_sun = 0
   REQUIRE(Namelist::known("rad_full_sun"));
+  REQUIRE_NOTHROW(Namelist::from_string("&param2\n snd_thl_qt = 0,\n/\n").check_cm1_names());   // cm1-ucla since f18f4d5
+  REQUIRE(Namelist::known("fix_cloud_start"));
+  REQUIRE_FALSE(c.fix_cloud_start);   // only isnd = 16 has a cloud in its sounding
   REQUIRE((c.fix_free_slip && c.fix_calm_znt));   // cm1-ucla since 1915afa
   {
     Namelist m = nl;
@@ -112,11 +115,11 @@ TEST_CASE("Options that are not ported throw", "[config]") {
     REQUIRE_FALSE((off.fix_free_slip || off.fix_calm_znt));
   }
   {   // cm1k's own options are off unless asked for
-    REQUIRE_FALSE((c.budgets || c.tke_shear || c.fix_wdiff || c.fix_cloud_start || c.fix_clip_water || c.fallvel || !c.swaths.empty()));
+    REQUIRE_FALSE((c.budgets || c.tke_shear || c.fix_wdiff || c.fix_clip_water || c.fallvel || !c.swaths.empty()));
     Namelist m = nl;
-    for (const char* k : {"budgets", "tke_shear", "fix_wdiff", "fix_free_slip", "fix_calm_znt", "fix_cloud_start", "fix_clip_water", "output_sws", "output_shs"}) { REQUIRE(Namelist::known(k)); m.set(k, "1"); }
+    for (const char* k : {"budgets", "tke_shear", "fix_wdiff", "fix_free_slip", "fix_calm_znt", "fix_clip_water", "output_sws", "output_shs"}) { REQUIRE(Namelist::known(k)); m.set(k, "1"); }
     const Config on = Config::from_namelist(m);
-    REQUIRE((on.budgets && on.tke_shear == 1 && on.fix_wdiff && on.fix_free_slip && on.fix_calm_znt && on.fix_cloud_start && on.fix_clip_water));
+    REQUIRE((on.budgets && on.tke_shear == 1 && on.fix_wdiff && on.fix_free_slip && on.fix_calm_znt && on.fix_clip_water));
     REQUIRE(on.swaths == std::vector<std::string>{"sws", "shs"});
   }
   REQUIRE(Namelist::known("imove"));
