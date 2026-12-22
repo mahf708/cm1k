@@ -4,7 +4,7 @@ Koren, Altaratz, Arieli and Moisa, "Sunglint imprints of steady subcloud cells a
 ([doi](https://doi.org/10.1038/s41612-026-01427-3)). Their SAM run of BOMEX has open cells about 1.5 km wide at 240 m that last for
 hours, with the clouds rising from the cell walls.
 
-**Verdict: the two models agree on how long the pattern lasts, roughly, but not on its shape.** cm1k gives rolls along the wind; SAM's updrafts are only
+**Verdict: the two models agree on how long the pattern lasts, under an hour, but not on its shape.** cm1k gives rolls along the wind; SAM's updrafts are only
 slightly stretched. In both, updrafts at 1200 m gather over the updrafts at 240 m (SAM: over cloud water, below). Why the shapes differ is not known; tests are running.
 
 **Corrected on 22 Dec, evening.** The first version compared with the printed figures only. It said that SAM's pattern has hardly any direction and lasts for hours.
@@ -90,8 +90,16 @@ From the [archive of the paper](https://doi.org/10.34933/c2ff596a-eb3b-4f77-882d
 | w variance (m²/s²), skewness, kurtosis | 0.12 to 0.13, 0.31 to 0.38, 2.8 | 0.17, 1.0, 4.0 | 0.19, 0.9, 3.9 |
 | liquid water path (g/m²), if the file is in kg/m² | 7.8 to 8.9 | 8.06 | 9.07 |
 
-- **The pattern does not last for hours in SAM.** With a 250 m Gaussian and the displacement left free, the correlation with an earlier snapshot is 0.89 after 10 min,
-  0.62 after 30, 0.47 after 45, 0.34 after 60, 0.19 after 90 and 0.10 after 120 (mean of four starts; chance level about 0.08). The long stripes of the paper's Fig. 2b are there, but one stripe is not one cell.
+- **The pattern does not last for hours in SAM, and cm1k's lasts about as long.** Correlation of w with an earlier snapshot, 250 m Gaussian, displacement left free, mean of four starts:
+
+| Lag (min) | 5 | 10 | 20 | 30 | 45 | 60 | 90 | 120 |
+|---|---|---|---|---|---|---|---|---|
+| SAM | 0.96 | 0.89 | 0.74 | 0.62 | 0.47 | 0.34 | 0.19 | 0.10 |
+| cm1k A | 0.93 | 0.82 | 0.67 | 0.55 | 0.43 | 0.32 | 0.19 | 0.13 |
+| cm1k Afix | 0.94 | 0.85 | 0.72 | 0.62 | 0.49 | 0.40 | 0.27 | 0.19 |
+| cm1k B, averaged to 50 m | 0.94 | 0.86 | 0.73 | 0.65 | 0.54 | 0.46 | 0.33 | 0.25 |
+
+  Chance gives 0.11 to 0.12 in cm1k. The long stripes of the paper's Fig. 2b are in the data, but one stripe is not one cell.
 - By the stricter measure of the table at the top (displacement of at most 300 m), SAM falls below 0.5 after 23 to 27 min and cm1k after 31 to 37.
 - The wind direction is not in the file. We take the direction of the cloud trails in the paper's Fig. 2c.
 - The variance and skewness are not those the paper gives for 240 m (0.21 and 0.42). The height may be another one, or the field was changed by the drift removal.
@@ -133,20 +141,31 @@ Fortran partners for 6 h (statistics within 5e-7, profiles within 1e-4, apart fr
   codes: all use the wind over the ground. BOMEX without perturbations, so without eddies, is the same in all frames in double precision (6e-7 m/s).
 - Results that depend on the speed of the grid are known: [Lamaakel and Matheou (2019)](https://arxiv.org/abs/1907.05554) trace them to dispersion errors
   of the advection scheme. The scheme here is 5th order. The gap does not clearly shrink from 100 m to 25 m; the time step was scaled with the grid.
-- The time step has a part in it: with a fixed step of 3 s the gap is 7.12 to 8.00 (12%), and the cover is the same in both frames.
-- Which frame is closer to the converged answer is not shown. The moving one has the smaller grid-relative wind, so probably that one.
+- The time step does not explain it (next table). Error in space is then the main candidate, but it is not shown: the gap does not shrink with the grid.
+- Which frame is closer to the converged answer is not known. That the moving one has the smaller grid-relative wind makes it the better guess, no more.
 - In single precision without eddies the mean wind differs between frames by up to 0.045 m/s after 6 h. In double precision it does not.
+
+Shorter time steps, hours 3 to 6, mean ± standard deviation of the members (stock grid in double precision with a fixed step; 25 m with the adaptive step at its cap):
+
+| Grid, members per frame | Step (s) | Liquid water path fixed, moving (g/m²) | Difference ± standard error |
+|---|---|---|---|
+| stock, 8 | 3 | 6.97 ± 0.33, 8.11 ± 0.32 | 1.14 ± 0.16 |
+| stock, 8 | 1.5 | 6.97 ± 0.38, 8.00 ± 0.47 | 1.03 ± 0.21 |
+| stock, 8 | 0.75 | 7.00 ± 0.53, 8.10 ± 0.32 | 1.10 ± 0.22 |
+| 25 m, 2 | 1.5 | 7.53 ± 0.26, 9.07 ± 0.38 | 1.54 ± 0.33 |
+| 25 m, 2 | 0.75 | 7.81 ± 0.09, 9.32 ± 0.26 | 1.50 ± 0.19 |
+
+Neither frame changes measurably with the step on the stock grid. A change of the gap by up to 0.6 g/m² would have gone unseen. The acoustic step stayed about the same and is not tested.
 
 So: move the grid with the cloud layer, state `umove` with every cloud cover and liquid water path, and compare runs only at the same `umove`.
 Report 08 used a fixed grid.
 
-Jobs 6217602 to 6217605, 6217863, 6217864, 6217900, 6217901 (3.3 node-hours). Files: `F/subcloud/runs/frames`, `F/subcloud/ana/frames.py`.
+Jobs 6217602 to 6217605, 6217863, 6217864, 6217900, 6217901, 6218047, 6218050, 6218052 (6.3 node-hours). Files: `F/subcloud/runs/frames`, `F/subcloud/ana/frames.py`.
 
 ## Open
 
 - Why cm1k's updrafts are so much more stretched than SAM's. Runs with other surface forcing, stress, advection and wind are under way.
-- The lifetime of cm1k's pattern with the displacement left free, as for SAM above. The table at the top allows 300 m only.
-- Whether a fixed or a moving grid is closer to the converged answer. Next test: the 25 m pair with half the time step, about 3.5 node-hours.
+- Whether a fixed or a moving grid is closer to the converged answer. It needs one domain at 100, 50, 25 and 12.5 m in both frames; the runs here differ in domain and vertical grid too.
 - Why cloud cover keeps rising with the speed of the grid.
 
 Files: `F/subcloud` on Frontier (`F` in [LOCATIONS.md](../LOCATIONS.md)): `runs/{A,B,Afix,stock}`, `ana/`, `jobs/`.
