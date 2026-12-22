@@ -4,11 +4,13 @@ Koren, Altaratz, Arieli and Moisa, "Sunglint imprints of steady subcloud cells a
 ([doi](https://doi.org/10.1038/s41612-026-01427-3)). Their SAM run of BOMEX has open cells about 1.5 km wide at 240 m that last for
 hours, with the clouds rising from the cell walls.
 
-**Verdict: the two models agree on how long the pattern lasts, under an hour, but not on its shape.** cm1k gives rolls along the wind; SAM's updrafts are only
-slightly stretched. In both, updrafts at 1200 m gather over the updrafts at 240 m (SAM: over cloud water, below). Halving the surface friction velocity in cm1k gives SAM's shape, but not its low skewness; which stress SAM really had is not known.
+**Verdict: the two models agree on how long the subcloud pattern lasts, under an hour, but not on its shape or statistics.** Measured in the same way,
+cm1k's updrafts are rolls along the wind and SAM's are only slightly stretched; SAM's w has 1.5 times the variance and a third of the skewness. A weaker surface stress in cm1k gives
+SAM's stretching, but neither its variance nor its skewness. In cm1k the updrafts at 1200 m gather, weakly, over those at 240 m.
 
-**Corrected on 22 Dec, evening.** The first version compared with the printed figures only. It said that SAM's pattern has hardly any direction and lasts for hours.
-The authors' own field says otherwise on both; see "The authors' SAM field".
+**Corrected twice on 22 Dec.** The first version used the printed figures only and said that SAM's pattern lasts for hours and has hardly any direction; the authors' field says otherwise.
+The second compared that field with cm1k at 240 m, but it is a mean over the lowest 400 m. Now both are that mean. The conclusions on shape, skewness and lifetime held;
+the variance changed sides, from cm1k above to cm1k below.
 
 ## Runs
 
@@ -56,7 +58,7 @@ Share of the amplitude-squared of w240 by direction of the wavevector (33% each 
 | A | 11 to 12% | 23 to 25% | 63 to 65% |
 | Afix | 7 to 9% | 21 to 24% | 67 to 72% |
 | B | 14 to 15% | 24 to 26% | 60 to 63% |
-| Paper, Fig. S1, read from the image (superseded by the archive, below) | 30% | 38% | 31% |
+| Paper, Fig. S1, read from the image (the archive, below, is better) | 30% | 38% | 31% |
 
 Distance at which the autocorrelation of w240 falls to 0.5 and 0.2, along and across the wind:
 
@@ -79,58 +81,61 @@ of its pixels near the ring are saturated; Fig. 5d is resampled to 56 m per pixe
 
 ## The authors' SAM field
 
-**Caution, 22 Dec: the comparisons with "SAM archive" in this report are not like with like.** The archive was made for the authors' 2025 paper
-([doi](https://doi.org/10.1038/s41612-025-00924-1), same archive DOI), whose w is the mean over the lowest 400 m, not a slice at 240 m. cm1k's
-numbers here are slices. The same mean is being computed from cm1k; until then, take the differences in variance, skewness, stretching and stress as open.
+From the [archive](https://doi.org/10.34933/c2ff596a-eb3b-4f77-882d-b633ef971ce5), downloaded by Naser: w and the liquid water path, 512 x 512 columns, 340 snapshots, drift removed by the authors.
+The files have no labels. The archive was made for the authors' 2025 paper ([doi](https://doi.org/10.1038/s41612-025-00924-1), same archive), which says: 50 m and 40 m grid, every minute,
+hours 2 to 8, and w averaged over the lowest 400 m. The data are theirs and are not in this repository.
 
-From the [archive of the paper](https://doi.org/10.34933/c2ff596a-eb3b-4f77-882d-b633ef971ce5), downloaded by Naser: w at one height and the liquid water path,
-512 x 512 columns, 340 snapshots, drift removed by the authors. The files name no height, grid or interval; we take 50 m and 1 minute from the paper. The data are theirs and are not in this repository.
+cm1k was rerun with w on all levels every minute and averaged over the lowest 10 levels (0 to 400 m). The maps of the reruns are identical to the first ones. Hours 3 to 5:
 
-| | SAM archive | cm1k A | cm1k B |
-|---|---|---|---|
-| share of the variance of w by wavevector: within 30° of the wind, between, across | 22 to 24%, 33 to 37%, 40 to 44% | 12%, 24%, 64% | 14%, 25%, 62% |
-| autocorrelation 0.5, along / across (m) | 134 to 145 / 90 to 95 | 242 / 117 | 166 / 93 |
-| autocorrelation 0.2, along / across (m) | 203 to 218 / 173 to 189 | 544 / 173 | 528 / 151 |
-| w variance (m²/s²), skewness, kurtosis | 0.12 to 0.13, 0.31 to 0.38, 2.8 | 0.17, 1.0, 4.0 | 0.19, 0.9, 3.9 |
-| liquid water path (g/m²), if the file is in kg/m² | 7.8 to 8.9 | 8.06 | 9.07 |
+| Mean of w over 0 to 400 m | SAM archive | cm1k A | cm1k Afix | cm1k A, slice at 240 m |
+|---|---|---|---|---|
+| variance (m²/s²) | 0.122 to 0.130 | 0.085 | 0.093 | 0.166 |
+| skewness | 0.31 to 0.38 | 1.04 | 1.07 | 1.00 |
+| kurtosis | 2.8 to 2.9 | 4.2 | 4.2 | 4.0 |
+| variance share along / between / across the wind (%) | 22 to 24 / 33 to 37 / 40 to 44 | 11 / 23 / 66 | 7 / 20 / 73 | 11 / 24 / 65 |
+| autocorrelation 0.5, along / across (m) | 134 to 145 / 90 to 95 | 260 / 116 | 319 / 121 | 236 / 112 |
+| autocorrelation 0.2, along / across (m) | 203 to 218 / 173 to 189 | 563 / 171 | 695 / 179 | 537 / 166 |
+| liquid water path (g/m²), if the file is in kg/m² | 7.8 to 8.9 | 8.2 | 6.5 | 8.2 |
 
-- **The pattern does not last for hours in SAM, and cm1k's lasts about as long.** Correlation of w with an earlier snapshot, 250 m Gaussian, displacement left free, mean of four starts:
+- **The averaging does not explain the difference.** It halves cm1k's variance and leaves the skewness and the stretching as they are. The plain mean of the 11 faces gives the same picture (variance 0.077).
+- No level of cm1k below 1600 m has a skewness below 0.6; between 40 and 600 m it is 0.9 to 1.2. So no other height or depth in the subcloud layer explains it either.
+- The archive fits the sunglint paper's text: 0.21 m²/s² at 240 m there and 0.13 for the layer mean is a ratio like cm1k's 0.17 and 0.09. SAM's skewness is low in both.
+- The wind direction is not in the file. We take the direction of the cloud trails in the sunglint paper's Fig. 2c.
+- There is no field at 1200 m, so Fig. 4c cannot be redone. The 100-minute means of w and liquid water path correlate at 0.24 to 0.29.
+
+**The pattern does not last for hours in either model.** Correlation of w (0 to 400 m) with an earlier snapshot, 250 m Gaussian, displacement left free, mean of four starts; chance gives about 0.11:
 
 | Lag (min) | 5 | 10 | 20 | 30 | 45 | 60 | 90 | 120 |
 |---|---|---|---|---|---|---|---|---|
-| SAM | 0.96 | 0.89 | 0.74 | 0.62 | 0.47 | 0.34 | 0.19 | 0.10 |
-| cm1k A | 0.93 | 0.82 | 0.67 | 0.55 | 0.43 | 0.32 | 0.19 | 0.13 |
-| cm1k Afix | 0.94 | 0.85 | 0.72 | 0.62 | 0.49 | 0.40 | 0.27 | 0.19 |
-| cm1k B, averaged to 50 m | 0.94 | 0.86 | 0.73 | 0.65 | 0.54 | 0.46 | 0.33 | 0.25 |
+| SAM archive | 0.96 | 0.89 | 0.74 | 0.62 | 0.47 | 0.34 | 0.19 | 0.10 |
+| cm1k A | 0.93 | 0.83 | 0.68 | 0.56 | 0.43 | 0.32 | 0.20 | 0.13 |
+| cm1k Afix | 0.94 | 0.86 | 0.73 | 0.63 | 0.50 | 0.41 | 0.27 | 0.20 |
 
-  Chance gives 0.11 to 0.12 in cm1k. The long stripes of the paper's Fig. 2b are in the data, but one stripe is not one cell.
-- By the stricter measure of the table at the top (displacement of at most 300 m), SAM falls below 0.5 after 23 to 27 min and cm1k after 31 to 37.
-- The wind direction is not in the file. We take the direction of the cloud trails in the paper's Fig. 2c.
-- The variance and skewness are not those the paper gives for 240 m (0.21 and 0.42). The height may be another one, or the field was changed by the drift removal.
-- There is no field at 1200 m, so Fig. 4c cannot be redone. The 100-minute means of w and liquid water path correlate at 0.24 to 0.29, like the 0.14 to 0.30 of w at two heights in cm1k.
-- Measured by `scripts/subcloud/sam_archive.py`.
+- The 240 m slice of cm1k gives the same within 0.01. The long stripes of the papers' space-time plots are in the data, but one stripe is not one cell.
+- Repeating the authors' drift removal (whole-column shifts from minute to minute) on cm1k changes none of these numbers. It would if maps were compared at a fixed place: the
+  errors of the shifts add up, and the correlation after 30 min drops from 0.56 to 0.14.
+
+SAM numbers from `scripts/subcloud/sam_archive.py`; cm1k from `ana/layer.py` and `ana/drift.py` on Frontier. Jobs 6218599 to 6218601, 0.92 node-hours.
 
 ## What removes the rolls
 
-One change at a time to run A: 50 m by 40 m, 12.8 km, 5 h, `umove = -8.2`, 3 members, hours 3 to 5. Job 6218235, 0.44 node-hours.
+One change at a time to run A: 12.8 km, 5 h, `umove = -8.2`, hours 3 to 5, mean of w over 0 to 400 m, 3 members.
 
-| | Control | `cnst_ust = 0.14` | SST 300 K, computed stress and fluxes | no WENO for velocity | WENO at every stage | SAM archive |
-|---|---|---|---|---|---|---|
-| variance share along / between / across (%) | 11 / 23 / 66 | **26 / 34 / 40** | 9 / 20 / 71 | 13 / 25 / 62 | 11 / 24 / 65 | 22 to 24 / 33 to 37 / 40 to 44 |
-| autocorrelation 0.5, along / across (m) | 240 / 112 | **139 / 117** | 274 / 110 | 199 / 103 | 238 / 112 | about 140 / 92 |
-| autocorrelation 0.2, along / across (m) | 574 / 167 | **246 / 187** | 683 / 161 | 510 / 156 | 554 / 167 | about 210 / 180 |
-| w variance at 240 m (m²/s²) | 0.167 | 0.164 | 0.094 | 0.184 | 0.168 | 0.12 to 0.13 |
-| w skewness at 240 m | 1.01 | 0.99 | 1.01 | 0.92 | 1.00 | 0.31 to 0.38 |
-| u* (m/s) | 0.28 | 0.14 | 0.235 | 0.28 | 0.28 | not known |
-| heat, vapour flux (W/m²) | 9.4, 145 | 9.4, 145 | 1.9, 101 | 9.4, 145 | 9.4, 145 | not known |
-| -zi/L | 5.8 | 47 | 4.0 | 5.8 | 5.8 | |
-| liquid water path (g/m²) | 8.38 | 7.59 | 5.03 | 6.91 | 8.23 | 7.8 to 8.9 |
+| | u* (m/s) | -zi/L | variance share along / between / across (%) | autocorrelation 0.5, along / across (m) | variance (m²/s²) | skewness | liquid water path (g/m²) |
+|---|---|---|---|---|---|---|---|
+| SST 300 K, computed stress and fluxes | 0.235 | 4.0 | 8 / 19 / 73 | 306 / 113 | 0.046 | 1.08 | 5.0 |
+| control | 0.28 | 5.8 | 10 / 22 / 67 | 265 / 116 | 0.085 | 1.05 | 8.4 |
+| `cnst_ust = 0.24` | 0.24 | 9.2 | 15 / 27 / 58 | 214 / 116 | 0.083 | 1.04 | 7.9 |
+| `cnst_ust = 0.20` | 0.20 | 16 | 20 / 30 / 50 | 177 / 119 | 0.083 | 1.02 | 7.5 |
+| `cnst_ust = 0.14` | 0.14 | 47 | 26 / 34 / 40 | 146 / 123 | 0.089 | 0.99 | 7.6 |
+| SAM archive | not known | | 22 to 24 / 33 to 37 / 40 to 44 | 134 to 145 / 90 to 95 | 0.122 to 0.130 | 0.31 to 0.38 | 7.8 to 8.9 |
 
-- **The surface stress sets the stretching.** With half the friction velocity the pattern is stretched as little as SAM's, as expected when -zi/L goes from 6 to 47.
-- This shows that a weaker stress is enough, not that SAM had one. BOMEX prescribes 0.28 m/s; 0.14 is a test, not a better BOMEX.
-- Fluxes computed from a fixed SST of 300 K, which the paper's text could mean, make the rolls slightly stronger. The advection scheme changes little in the pattern.
-- **The skewness stays unexplained**: about 1 in every cm1k run, about a third of that in SAM. So the stress is not the whole answer.
-- Without WENO for velocity, liquid water falls by 1.5 g/m² (18%).
+- **The rolls give way gradually as the stress falls**, and SAM's shares lie between those at 0.20 and 0.14 m/s. BOMEX prescribes 0.28; the others are tests, not a better BOMEX.
+- **The stress is not the whole answer.** Variance and skewness hardly respond to it, and SAM's updrafts are also narrower across the wind than in any run here. That a weaker stress is enough for the
+  stretching does not show that SAM had one.
+- Fluxes computed from a fixed SST of 300 K, which the sunglint paper's text could mean, make the rolls slightly stronger. The 2025 paper says the run was started from surface fluxes.
+- The advection scheme changes little in the pattern (slices at 240 m, job 6218235): without WENO for velocity the shares are 13 / 25 / 62 and the skewness 0.92, with WENO at every stage as in the
+  control. Without WENO for velocity, liquid water falls by 1.5 g/m² (18%).
 - Not tested: less mean wind, which is fixed in the code.
 
 ## The cell radius is no test
@@ -191,9 +196,8 @@ Jobs 6217602 to 6217605, 6217863, 6217864, 6217900, 6217901, 6218047, 6218050, 6
 
 ## Open
 
-- Which surface stress the SAM run had. Its settings, u* or near-surface momentum flux would settle it; only the authors have them.
-- Why w at 240 m is so much less skewed in SAM, and which height the archive's w is.
+- Why SAM's w is so much less skewed and has more variance. Its surface stress, advection scheme, subgrid model and any filtering of w would help; only the authors have them.
 - Whether a fixed or a moving grid is closer to the converged answer. It needs one domain at 100, 50, 25 and 12.5 m in both frames; the runs here differ in domain and vertical grid too.
 - Why cloud cover keeps rising with the speed of the grid.
 
-Files: `F/subcloud` on Frontier (`F` in [LOCATIONS.md](../LOCATIONS.md)): `runs/{A,B,Afix,stock,why}`, `ana/`, `jobs/`.
+Files: `F/subcloud` on Frontier (`F` in [LOCATIONS.md](../LOCATIONS.md)): `runs/{A,B,Afix,stock,why,layer}`, `ana/`, `jobs/`.
