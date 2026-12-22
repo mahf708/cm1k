@@ -56,6 +56,8 @@ void Surface::initialize(Model& m) {
     if (o.sfcmodel == 3) m_tables.build();
     if (o.sfcmodel == 3 && m.config().imove == 1) m_mover = SurfaceMover(m, {0.0001_r, 1.0_r, 200.0_r});
   }
+  m_start = m.mtime();
+  if (const auto& s = m.config().sst_tv) require_times(s->t, m_start, m.config().end_time(m_start), "sst_tv.dat");
   if (m.restoring()) return;   // the model fills the fields (restart_fields)
   if (m.nstep() == 0) {
     // cm1.F and init_surface.F; LANDUSE.TBL gives 0.01 cm for water
@@ -104,9 +106,17 @@ void Surface::diagnose(Model& m) {
   lowest_level(m);
   boundary_layer_height(m);
   if (m.config().testcase == 16) prescribed_sst(m);
+  if (const auto& s = m.config().sst_tv) m_f.tsk.fill(sst_at(*s, m.mtime(), m.config().end_time(m_start)));
   if (m.config().surface.sfcmodel == 1) bulk(m);
   else mm5_revised(m);
   m_halo.exchange();
+}
+
+Real sst_at(const SeriesFile& s, double mtime, double end) {
+  // the last step may end up to one dt after the end of the run, and the file only needs to reach that
+  if (mtime > s.t.back() && mtime >= end) return Real(s.x.back());
+  const auto [n, a] = time_interval(s.t, mtime, "sst_tv.dat");
+  return Real(s.x[std::size_t(n)] + a*(s.x[std::size_t(n) + 1]-s.x[std::size_t(n)]));
 }
 
 Real ss11_sst(Real time) {

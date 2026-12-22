@@ -98,9 +98,15 @@ Background background_above(const InputSounding& s, const Constants& c, Real ztm
   th.insert(th.end(), s.thl.begin() + long(up), s.thl.end());
   q.insert(q.end(), s.qt.begin() + long(up), s.qt.end());
   const std::size_t n = z.size();
+  if (!s.thetal_qt) {        // theta and vapour, used as they are, but for the vapour that base.F replaces
+    const auto qv = SoundingLevels::of(s, c).qv;
+    q[0] = qv[up - 1]+wb*(qv[up]-qv[up - 1]);
+    for (std::size_t k = 1; k < n; ++k) q[k] = qv[up + k - 1];
+  }
 
   struct Level { Real th, qv, qc; };
   auto adjusted = [&](Real thl, Real qt, Real pi) -> Level {   // radbg_satadj
+    if (!s.thetal_qt) return {thl, qt, 0.0_r};
     const Real p = p00*std::pow(pi, cpdrd), tl = thl*pi;
     if (qt <= rslf(p, tl, eps)) return {thl, qt, 0.0_r};
     Real lo = tl, hi = tl+xlv*qt/cp;

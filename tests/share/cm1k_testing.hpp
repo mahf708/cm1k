@@ -124,6 +124,18 @@ inline Namelist shells_case(int nx, int ny) {
   return nl;
 }
 
+// testcase = 17 with made-up profiles (tests/share/tv): theta and vapour from input_sounding, forcing, nudging and
+// SST from files that change with time, moving grid. The case itself needs files that are not public (docs/MAGPIE.md).
+inline Namelist tv_case(int nx, int ny) {
+  Namelist nl = rico_case(nx, ny);
+  const std::pair<const char*, const char*> kv[] = {{"testcase", "17"}, {"isnd", "7"}, {"iwnd", "0"}, {"irain", "1"}, {"sfcmodel", "3"},
+    {"pert_ztop", "1000.0"}, {"imove", "1"}, {"umove", "-6.0"}, {"vmove", "-1.5"}, {"irdamp", "1"}, {"rdalpha", "0.0033"}, {"zd", "2500.0"}, {"timax", "600.0"},
+    {"do_lsforce_tv", ".true."}, {"do_lsnudge_tv", ".true."}, {"do_sst_tv", ".true."}};
+  for (const auto& x : kv) nl.set(x.first, x.second);
+  nl.set_dir(CM1K_TEST_SHARE_DIR "/tv");
+  return nl;
+}
+
 } // namespace cm1k::testing
 
 #endif

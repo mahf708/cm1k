@@ -1,0 +1,355 @@
+// Forcing, nudging and SST from files with profiles at a series of times (&param23), and the start of testcase = 17
+// from a sounding in theta and vapour. All profiles are made up (tests/share/tv): linear in height, so that the
+// values at the model's levels are known, and with the factors below at the times of each file.
+
+#include <catch2/catch.hpp>
+
+#include "cm1k_testing.hpp"
+#include "driver/cm1k_model.hpp"
+#include "driver/cm1k_time_varying.hpp"
+#include "dynamics/cm1k_means.hpp"
+#include "init/cm1k_init.hpp"
+#include "share/cm1k_profile_file.hpp"
+#include "surface/cm1k_surface.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <limits>
+
+using namespace cm1k;
+
+namespace {
+struct UseData { UseData() { setenv("CM1K_RRTMG_DATA_DIR", CM1K_RRTMG_TEST_DATA_DIR, 1); } } use_data;
+
+// tests/share/tv: lsforce_tv.dat, factor of the profiles, linear between times
+double forcing_factor(double t) { return t <= 12 ? 1+2*t/12 : t <= 30 ? 3-5*(t-12)/18 : -2+3*(t-30)/570; }
+// lsnudge_tv.dat: shift of the targets
+double target_shift(double t) { return t <= 15 ? t/15 : 1-2*(t-15)/585; }
+double sst(double t) { return t <= 18 ? 299+1.8*t/18 : 300.8-2.8*(t-18)/582; }
+
+std::string message(const std::function<void()>& f) {
+  try { f(); } catch (const std::exception& e) { return e.what(); }
+  return "";
+}
+bool contains(const std::string& s, const std::string& what) { return s.find(what) != std::string::npos; }
+
+// A directory for this process with copies of the made-up files, one of them replaced or removed
+struct Files {
+  std::string dir;
+  Files() : dir("time_varying_tests_real" + std::to_string(sizeof(Real)) + "_np" + std::to_string(testing::decomp(16, 16).numprocs) + "_" + std::to_string(testing::decomp(16, 16).myid)) {
+    std::filesystem::remove_all(dir);
+    std::filesystem::copy(CM1K_TEST_SHARE_DIR "/tv", dir);
+  }
+  ~Files() { std::filesystem::remove_all(dir); }
+  void put(const std::string& name, const std::string& text) const { std::ofstream(dir + "/" + name) << text; }
+  std::string path(const std::string& name) const { return dir + "/" + name; }
+};
+
+struct Run {
+  Config c;
+  Model m;
+  TimeVaryingForcing* tv = nullptr;
+  Run(const Namelist& nl, const Decomp& d) : c(Config::from_namelist(nl)), m(c, d) {
+    m.add_default_processes();
+    initialize_case(m, InitConfig::from_namelist(nl, c));
+    for (const auto& p : m.processes()) if (auto* t = dynamic_cast<TimeVaryingForcing*>(p.get())) tv = t;
+  }
+};
+const double tight = sizeof(Real) == 4 ? 2.0e-6 : 1.0e-12;
+} // namespace
+
+TEST_CASE("Profile files: values, and errors that name the line but not what it holds", "[files]") {
+  const auto p = ProfileFile::read(CM1K_TEST_SHARE_DIR "/tv/lsforce_tv.dat", {"wls", "thl_adv", "qt_adv", "u_adv", "v_adv", "ug", "vg"}, 2);
+  REQUIRE(p.z == std::vector<double>{0, 1000, 2000, 4000});
+  REQUIRE(p.t == std::vector<double>{0, 12, 30, 600});
+  REQUIRE(p.columns == 7);
+  REQUIRE(p.profile(0, 1)[3] == -0.024);
+  REQUIRE(p.profile(5, 0)[1] == -6.5);
+  const auto s = SeriesFile::read(CM1K_TEST_SHARE_DIR "/tv/sst_tv.dat", "tsk");
+  REQUIRE(s.t == std::vector<double>{0, 18, 600});
+  REQUIRE(s.x == std::vector<double>{299.0, 300.8, 298.0});
+  REQUIRE(s.checksum() != p.checksum());
+
+  const Files f;
+  auto read = [&](const std::string& text, int times = 1) { f.put("p", text); return ProfileFile::read(f.path("p"), {"a", "b"}, times); };
+  const std::string top = "title 777\n2 2\n", names = "z a b\n", one = "0.0\n0 1 2\n10 3 4\n", two = "5.0\n0 1 2\n10 3 4\n";
+  const auto good = read(top+names+one+two);
+  REQUIRE(good.checksum() == read("another title\n2,2\nz, a, b\n0.0d0\n 0.0, 1.0, 2.0E+0\n1.0e1\t3 4\r\n5\n0 1 2\n10 3 4\n\n").checksum());   // blanks, tabs, commas
+  REQUIRE(good.checksum() != read(top+names+one+"5.0\n0 1 2\n10 3 4.5\n").checksum());
+  const std::pair<std::string, std::string> bad[] = {
+    {"title\n2 2 2\n"+names+one+two, "line 2"},                    // counts
+    {"title\n1 2\n"+names+one+two, "line 2"},
+    {"title\n2 2.5\n"+names+one+two, "line 2"},
+    {top+"z b a\n"+one+two, "line 3"},                              // columns in another order
+    {top+"a b\n"+one+two, "line 3"},
+    {top+names+one+"0.0\n0 1 2\n10 3 4\n", "line 7"},              // times that do not increase
+    {top+names+"0.0\n0 1 2\n0 3 4\n"+two, "line 6"},               // heights that do not increase
+    {top+names+one+"5.0\n0 1 2\n11 3 4\n", "line 9"},              // other heights in a later block
+    {top+names+"0.0\n0 1 777.25\n10 3\n"+two, "line 6"},            // a number missing
+    {top+names+"0.0\n0 1 777.25x\n10 3 4\n"+two, "line 5"},         // not a number
+    {top+names+"0.0\n0 1 777.25-5\n10 3 4\n"+two, "line 5"},
+    {top+names+"0.0\n0 nan 777.25\n10 3 4\n"+two, "line 5"},
+    {top+names+"0.0\n0 1 777.25e99\n10 3 4\n"+two, "line 5"},
+    {top+names+"0.0\n0 1,,777.25\n10 3 4\n"+two, "line 5"},
+    {top+names+one+two+"777.25\n", "line 10"},                      // more than nt blocks
+    {top+names+one+"5.0\n0 1 777.25\n", "after line 8"}};           // fewer
+  for (const auto& [text, where] : bad) {
+    INFO(text);
+    const std::string e = message([&, &t = text] { read(t); });
+    INFO(e);
+    REQUIRE(contains(e, where));
+    REQUIRE(contains(e, f.path("p")));
+    REQUIRE_FALSE(contains(e, "777"));
+  }
+  REQUIRE_THROWS(read("title\n2 1\n"+names+one, 2));
+  REQUIRE_NOTHROW(read("title\n2 1\n"+names+one, 1));
+  for (const char* text : {"title\n2\nt a\n0 1\n0 2\n", "title\n1\nt a\n0 1\n", "title\n2\nt b\n0 1\n5 2\n", "title\n2\nt a\n0 1\n", "title\n2\nt a\n0 1\n5 2\n6 3\n"}) {
+    f.put("s", text);
+    INFO(text);
+    REQUIRE_THROWS(SeriesFile::read(f.path("s"), "a"));
+  }
+}
+
+TEST_CASE("A missing private file stops the run with its path and what to do", "[files]") {
+  for (const char* name : {"input_sounding", "lsforce_tv.dat", "lsnudge_tv.dat", "lsnudge_tv_rate.dat", "sst_tv.dat"}) {
+    const Files f;
+    Namelist nl = testing::tv_case(16, 16);
+    nl.set("input_dir", f.dir);
+    REQUIRE_NOTHROW(Config::from_namelist(nl));
+    std::filesystem::remove(f.path(name));
+    // also when the file is next to the namelist: input_dir is the only place then
+    const std::string e = message([&] { Config::from_namelist(nl); });
+    INFO(e);
+    REQUIRE(contains(e, f.path(name)));
+    REQUIRE(contains(e, "No such file"));
+    REQUIRE(contains(e, "--input-dir"));
+    REQUIRE(contains(e, "docs/MAGPIE.md"));
+    f.put(name, "");
+    REQUIRE(contains(message([&] { Config::from_namelist(nl); }), "it is empty"));
+  }
+}
+
+TEST_CASE("Interpolation in height and time", "[interpolation]") {
+  const std::vector<double> z{10, 30, 70}, p{1, 5, -3}, t{0, 6, 20};
+  REQUIRE(interpolate_height(z, p.data(), 10) == 1);
+  REQUIRE(interpolate_height(z, p.data(), 30) == 5);
+  REQUIRE(interpolate_height(z, p.data(), 70) == -3);
+  REQUIRE(interpolate_height(z, p.data(), 15) == 2);
+  REQUIRE(interpolate_height(z, p.data(), 50) == 1);
+  auto is = [&](double time, int n, double a) {
+    const auto x = time_interval(t, time, "file");
+    INFO(time);
+    REQUIRE(x.n == n);
+    REQUIRE(x.a == Approx(a).margin(1e-14));
+  };
+  is(0, 0, 0); is(3, 0, 0.5); is(6, 1, 0); is(13, 1, 0.5); is(20, 1, 1);        // at a time of the file: the interval that starts there
+  REQUIRE(time_interval(t, std::nextafter(6.0, 0.0), "file").n == 0);
+  REQUIRE(time_interval(t, 6.0, "file").a == 0.0);
+  REQUIRE_THROWS(time_interval(t, -0.001, "file"));
+  REQUIRE_THROWS(time_interval(t, 20.001, "file"));
+  REQUIRE_NOTHROW(require_times(t, 0, 20, "file"));
+  REQUIRE_THROWS(require_times(t, 0, 20.5, "file"));
+  REQUIRE_THROWS(require_times({1, 20}, 0, 20, "file"));
+}
+
+TEST_CASE("Forcing at the model's levels and times, in the frame of the grid", "[forcing]") {
+  Run r(testing::tv_case(16, 16), testing::decomp(16, 16));
+  REQUIRE(r.tv);
+  const auto zh = r.m.grid().zh.to_host(), zf = r.m.grid().zf.to_host();
+  const int nk = r.c.nz;
+  for (double t : {0.0, 4.5, 12.0, 13.0, 30.0, 315.0, 600.0}) {
+    INFO(t);
+    r.tv->update_forcing(r.m, t);
+    const double s = forcing_factor(t);
+    const auto& f = r.m.forcing();
+    const auto w = f.wprof.to_host(), th = f.thfrc.to_host(), qv = f.qvfrc.to_host(), u = f.ufrc.to_host(), v = f.vfrc.to_host(), ug = f.ug.to_host(), vg = f.vg.to_host();
+    for (int k = 1; k <= nk; ++k) {
+      INFO(k);
+      const double h = double(zh(k))/1000;
+      REQUIRE(double(w(k)) == Approx(k == 1 ? 0.0 : -0.002*double(zf(k))/1000*s).epsilon(tight).margin(1e-12));   // m/s, at the w levels
+      REQUIRE(double(th(k)) == Approx(-1e-5*s*(1+h)).epsilon(tight).margin(1e-14));                               // K/s
+      REQUIRE(double(qv(k)) == Approx(-1e-8*s*(5-h)).epsilon(tight).margin(1e-17));                               // kg/kg/s
+      REQUIRE(double(u(k)) == Approx(1e-5*s).epsilon(tight).margin(1e-14));                                       // m/s2
+      REQUIRE(double(v(k)) == Approx(-2e-5*h*s).epsilon(tight).margin(1e-14));
+      REQUIRE(double(ug(k)) == Approx(-8+h+0.5*s + 6.0).margin(5*tight));                                         // the file: relative to the ground
+      REQUIRE(double(vg(k)) == Approx(-1-0.25*h+s + 1.5).margin(5*tight));
+    }
+    REQUIRE(w(nk + 1) == 0.0_r);
+    REQUIRE(ug(ug.lb(0)) == ug(1));
+    REQUIRE(vg(vg.ub(0)) == vg(nk));
+  }
+  REQUIRE_THROWS(r.tv->update_forcing(r.m, 600.5));
+}
+
+TEST_CASE("Nudging pulls the domain means to the targets", "[nudging]") {
+  Namelist nl = testing::tv_case(18, 16);
+  Run r(nl, testing::decomp(18, 16));
+  REQUIRE(r.c.irdamp == 2);                          // from 1: the damping must not pull to the initial state
+  Model& m = r.m;
+  const auto zh = m.grid().zh.to_host();
+  const double dt = m.dt();
+  for (int n = 0; n < 6; ++n) {                      // across 15 s, a time of the target file
+    const double t = m.mtime();
+    m.dyn().begin_tendencies();                      // the means at the start of the step
+    const auto mean = m.dyn().means();
+    std::array<std::vector<Real>, 4> now{mean.th_host, mean.qv_host, mean.u_host, mean.v_host};
+    m.step();
+    for (int k = 1; k <= r.c.nz; ++k) {
+      INFO("step " << n << " level " << k);
+      const double h = double(zh(k))/1000, s = target_shift(t);
+      const double target[4] = {298+4*h+s, 0.015-0.003*h+0.0005*s, -8+h+s, -1+0.5*s}, rate[4] = {1e-3*h, 5e-4*h, 2e-3*h, 1e-3}, move[4] = {0, 0, -6.0, -1.5};
+      for (int q = 0; q < 4; ++q) {
+        INFO("quantity " << q);
+        const double scale = q == 1 ? 1.0e-2 : q == 0 ? 300.0 : 10.0;
+        REQUIRE(double(r.tv->target(q)[k - 1]) == Approx(target[q]).margin(tight*scale));
+        REQUIRE(double(r.tv->tendency(q)[k - 1]) == Approx(-rate[q]*(double(now[q][k - 1])+move[q]-target[q])).margin(rate[q]*4*tight*scale));
+      }
+    }
+  }
+  REQUIRE(m.mtime() == 6*dt);
+  REQUIRE(m.nonfinite().empty());
+
+  // a rate that would overshoot the target in one step
+  const Files f;
+  f.put("lsnudge_tv_rate.dat", "made up\n2 1\nz rate_th rate_qv rate_u rate_v\n0.0\n0 0.4 0 0 0\n5000 0.4 0 0 0\n");
+  nl.set("input_dir", f.dir);
+  Run fast(nl, testing::decomp(18, 16));
+  REQUIRE_THROWS(fast.m.step());
+}
+
+TEST_CASE("Domain means are exact sums", "[nudging]") {
+  Run r(testing::tv_case(18, 16), testing::decomp(18, 16)), one(testing::tv_case(18, 16), Decomp::serial(18, 16));
+  DomainMeans a, b;
+  a.compute(r.c, r.m.decomp(), r.m.grid(), r.m.state());
+  b.compute(one.c, one.m.decomp(), one.m.grid(), one.m.state());
+  REQUIRE(a.th_host == b.th_host);
+  REQUIRE(a.qv_host == b.qv_host);
+  REQUIRE(a.u_host == b.u_host);
+  const auto th0 = one.m.grid().th0.to_host();
+  const auto tha = one.m.state().tha.to_host();
+  double sum = 0;
+  for (int j = 1; j <= 16; ++j) for (int i = 1; i <= 18; ++i) sum += double(th0(3)+tha(i, j, 3));
+  REQUIRE(double(b.th_host[2]) == Approx(sum/288).epsilon(tight/4));
+  const auto x = r.m.state().tha;
+  Kokkos::parallel_for("nan", Kokkos::RangePolicy<ExeSpace>(0, 1), KOKKOS_LAMBDA(int) { x(1, 1, 5) = Kokkos::Experimental::quiet_NaN_v<Real>; });
+  REQUIRE_THROWS(a.compute(r.c, r.m.decomp(), r.m.grid(), r.m.state()));
+}
+
+TEST_CASE("Files that do not cover the grid or the run, and options that do not go together", "[config]") {
+  const Decomp d = testing::decomp(16, 16);
+  const Namelist nl = testing::tv_case(16, 16);
+  auto fails = [&](const char* key, const char* value) {
+    Namelist x = nl;
+    x.set(key, value);
+    INFO(key << " = " << value);
+    REQUIRE_THROWS(Run(x, d));
+  };
+  REQUIRE_NOTHROW(Run(nl, d));
+  fails("timax", "601.0");                           // the files end at 600 s
+  fails("dz", "80.0");                               // levels up to 4760 m, above the files
+  fails("testcase", "7"); fails("testcase", "3");    // forcing of their own
+  fails("lspgrad", "0"); fails("icor", "0");
+  fails("do_qrfrc", ".true."); fails("do_lsforce", ".true."); fails("rad_fixed_sza", ".true."); fails("rad_clearsky", ".true.");
+  fails("snd_thl_qt", "2"); fails("pert_ztop", "-1.0"); fails("do_lsnudge", ".true.");
+  auto fails_with = [&](const char* name, const std::string& text) {
+    const Files f;
+    f.put(name, text);
+    Namelist x = nl;
+    x.set("input_dir", f.dir);
+    INFO(name << ": " << text);
+    REQUIRE_THROWS(Run(x, d));
+  };
+  const std::string rate = "z rate_th rate_qv rate_u rate_v\n0.0\n0 0 0 0 0\n";
+  fails_with("lsnudge_tv_rate.dat", "a\n2 1\n"+rate+"5000 0 -1e-3 0 0\n");           // negative
+  fails_with("lsnudge_tv_rate.dat", "a\n2 1\n"+rate+"3000 0 0 0 0\n");               // too low
+  fails_with("lsnudge_tv_rate.dat", "a\n2 2\n"+rate+"5000 0 0 0 0\n1.0\n0 0 0 0 0\n5000 0 0 0 0\n");   // more than one block
+  fails_with("sst_tv.dat", "a\n2\nt tsk\n0 26.0\n600 27.0\n");                         // Celsius
+  fails_with("sst_tv.dat", "a\n2\nt tsk\n0 299.0\n500 299.0\n");                       // too short
+}
+
+TEST_CASE("The start of testcase 17 from theta and vapour", "[init]") {
+  Namelist nl = testing::tv_case(18, 16);
+  Run r(nl, testing::decomp(18, 16)), one(nl, Decomp::serial(18, 16));
+  REQUIRE(r.m.checksum() == one.m.checksum());
+  const auto& g = one.m.grid();
+  const auto zh = g.zh.to_host(), th0 = g.th0.to_host(), qv0 = g.qv0.to_host(), qc0 = g.qc0.to_host(), u0 = g.u0.to_host(), v0 = g.v0.to_host();
+  const auto tha = one.m.state().tha.to_host();
+  const auto qv = one.m.fields().f3.at("qa_qv").a.to_host(), qc = one.m.fields().f3.at("qa_qc").a.to_host();
+  double th_max = 0, qv_max = 0;
+  for (int k = 1; k <= one.c.nz; ++k) {
+    INFO(k);
+    const double h = double(zh(k))/1000;
+    REQUIRE(double(th0(k)) == Approx(298+4*h).margin(4*tight*300));
+    REQUIRE(double(u0(k)) == Approx(-8+h+6.0).margin(4*tight*10));
+    REQUIRE(double(v0(k)) == Approx(-1+1.5).margin(4*tight));
+    REQUIRE(qc0(k) == 0.0_r);
+    REQUIRE(qc(1, 1, k) == 0.0_r);
+    // CM1 interpolates relative humidity, not vapour: close to linear between the levels of the file
+    REQUIRE(double(qv0(k)) == Approx(0.015-0.003*h).epsilon(0.05));
+    for (int j = 1; j <= 16; ++j) for (int i = 1; i <= 18; ++i) {
+      const double dth = std::fabs(double(tha(i, j, k))), dq = std::fabs(double(qv(i, j, k)-qv0(k)));
+      if (h >= 1.0) { REQUIRE(dth == 0.0); REQUIRE(dq == 0.0); }
+      th_max = std::max(th_max, dth); qv_max = std::max(qv_max, dq);
+    }
+  }
+  REQUIRE(th_max == Approx(0.10).epsilon(0.02));
+  REQUIRE(qv_max == Approx(2.5e-5).epsilon(0.02));
+  // the amplitudes and the height from the namelist
+  nl.set("pert_ztop", "500.0"); nl.set("pert_th_amp", "0.4"); nl.set("pert_qv_amp", "0.0");
+  Run p(nl, Decomp::serial(18, 16));
+  const auto a = p.m.state().tha.to_host();
+  const auto q = p.m.fields().f3.at("qa_qv").a.to_host();
+  double most = 0;
+  for (int k = 1; k <= p.c.nz; ++k) for (int j = 1; j <= 16; ++j) for (int i = 1; i <= 18; ++i) {
+    if (zh(k) >= 500.0_r) REQUIRE(a(i, j, k) == 0.0_r);
+    REQUIRE(q(i, j, k) == qv0(k));
+    most = std::max(most, std::fabs(double(a(i, j, k))));
+  }
+  REQUIRE(most == Approx(0.4).epsilon(0.02));
+}
+
+#ifdef CM1K_HAVE_PNETCDF
+TEST_CASE("Any decomposition, and exact restart across the times of the files", "[restart]") {
+  const Namelist nl = testing::tv_case(18, 16);
+  const Decomp d = testing::decomp(18, 16), s = Decomp::serial(18, 16);
+  Run m(nl, d), one(nl, s);
+  REQUIRE(m.m.fields().f2.at("tsk").to_host()(1, 1) == Real(sst(0)));
+  const std::string path = "time_varying_tests_real" + std::to_string(sizeof(Real)) + "_np" + std::to_string(d.numprocs) + ".nc";
+  // dt 3 s. Written at 9 s: before the next time of every file (12, 15 and 18 s); 12 steps later all three are past
+  for (int n = 0; n < 3; ++n) { m.m.step(); one.m.step(); }
+  m.m.write_restart(path);
+  for (int n = 0; n < 8; ++n) { m.m.step(); one.m.step(); }
+  const auto end = m.m.restart_checksums();
+  REQUIRE(end == one.m.restart_checksums());
+  REQUIRE(m.m.mtime() == 33.0);
+  REQUIRE(double(m.m.fields().f2.at("tsk").to_host()(1, 1)) == Approx(sst(33)).epsilon(1e-6));
+  for (const Decomp& to : {d, s}) {
+    Model again(m.c, to);
+    again.add_default_processes();
+    again.load_restart(path);
+    for (int n = 0; n < 8; ++n) again.step();
+    REQUIRE(again.restart_checksums() == end);
+  }
+  // other files: the restart says so
+  const Files f;
+  std::ifstream in(f.path("sst_tv.dat"));
+  std::string text((std::istreambuf_iterator<char>(in)), {});
+  text.replace(text.find("298.0"), 5, "297.0");
+  f.put("sst_tv.dat", text);
+  Namelist other = nl;
+  other.set("input_dir", f.dir);
+  const Config oc = Config::from_namelist(other);
+  Model changed(oc, d);
+  changed.add_default_processes();
+  const auto stats = changed.load_restart(path);
+  bool named = false;
+  for (const auto& c : stats.changed) named = named || contains(c, "sst_tv");
+  REQUIRE(named);
+  MPI_Barrier(MPI_COMM_WORLD);
+  if (d.myid == 0) std::remove(path.c_str());
+}
+#endif
