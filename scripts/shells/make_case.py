@@ -52,7 +52,7 @@ def main():
     n = 200000//a.dx
     new = {"nx": n, "ny": n, "nz": 20000//a.dx, "ppnode": 1, "dx": float(a.dx), "dy": float(a.dx), "dz": float(a.dx), "dtl": a.dx/100.0}
     if a.part == "spinup":
-        new.update(timax=36000.0, tapfrq=3600.0, prclfrq=3600.0, statfrq=300.0, rstfrq=3600.0, iprcl=0)
+        new.update(timax=36000.0, tapfrq=3600.0, prclfrq=3600.0, statfrq=300.0, rstfrq=1800.0, iprcl=0)
     else:
         new.update(timax=39600.0, tapfrq=30.0, prclfrq=30.0, statfrq=30.0, rstfrq=600.0, iprcl=1)
     # only what sample.py reads

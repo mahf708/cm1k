@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH -A cli115 -p batch -q debug -N 8 -t 01:55:00 -J cm1k-shells-sample
+#SBATCH -A cli115 -p batch -q normal -N 8 -t 01:00:00 -J cm1k-shells-sample
 #SBATCH -o /lustre/orion/cli115/proj-shared/mahf708/cm1k/shells/logs/%x.%j.log
 # sample.py on every snapshot of a run that has none yet, PER_NODE at a time on each node.
 #   sbatch [-N nodes] sample_job.sh CASE_DIR FIRST.nc     (FIRST: the snapshot at t = 0 of the spin-up)
