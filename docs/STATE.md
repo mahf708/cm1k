@@ -153,6 +153,8 @@ behaviour (22 Dec 2026); set them to 0 for CM1's.
 | `fix_clip_water` | Morrison: negative condensate is refilled from the vapour of its point, with the latent heat, before CM1's clipping (`pdefq`) makes water ([issue 41](https://github.com/mahf708/cm1k/issues/41)) |
 | `fix_calm_znt` | **on by default** (cm1-ucla `1915afa`): with `set_ust = 1`, the roughness is at most the height of the lowest level (report 04) |
 | `fix_cloud_start` | **on by default** (cm1-ucla `f18f4d5`), `isnd = 16` only: the run starts with the cloud of the sounding; 0: with no cloud water ([report 14](reports/14_ss11.md)) |
+| `lsnudge_zmin` | m: `do_lsnudge` acts only on levels centred above this height (CM1: everywhere). Vapour only (`do_lsnudge_qv`), one file |
+| `prcl_start`, `prcl_dxy`, `prcl_dz`, `prcl_z1`, `prcl_z2` | with `iprcl = 1`: parcels start at `prcl_start` (s), every `prcl_dxy` m from the domain's edge and every `prcl_dz` m from `prcl_z1` to `prcl_z2`. CM1 has this in `init3d.F`. Positions go to `parcels_<step>.bin` with every snapshot (layout in `driver/cm1k_parcels.cpp`); `prclfrq` must equal `tapfrq` |
 | `budgets` | budgets of theta, vapour, wind, water and energy in the output ([report 06](reports/06_io.md)). Changes no results |
 
 `output_maps = 1` adds maps to the snapshots, for pictures and animations: cloud top and base (`ctop`, `cbase`: qc >= 1e-5 kg/kg, 0 without cloud), `th1` and `qv1`
