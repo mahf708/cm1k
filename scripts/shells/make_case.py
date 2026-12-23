@@ -10,6 +10,7 @@ lsnudge_0001.dat (not in their archive; the paper says that the vapour is nudged
 What differs from their namelist, besides the grid spacing:
   spinup  0 to 10 h: a snapshot every hour, no parcels
   hour    10 to 11 h: from a restart file at 36000 s, snapshots and parcels every 30 s, 121 of them
+  fix_clip_water = 0, as the Fortran of the paper (Morrison's clipping makes water, issue 41)
   nudging above 3900 m, which is their hard-coded level 40 at 100 m, at every grid spacing
   parcels every 500 m from edge to edge and every 100 m from 1.5 to 15 km, at the start of the hour. Their text has these
   distances "across the entire domain" and starts them with the run; their archived count (201 x 201 x 136) covers a quarter of it
@@ -72,7 +73,7 @@ def main():
     text = re.sub(r"(?mi)^(\s*output_q\s*=.*)$", r"\1\n output_q_ice = 1,", text, count=1)
     if not re.search(r"(?s)&nssl2mom_params[^&]*\n\s*/", text):
         text += "\n /\n"
-    text += "\n &cm1k\n lsnudge_zmin = 3900.0,\n prcl_start = 36000.0,\n prcl_dxy = 500.0,\n prcl_dz = 100.0,\n prcl_z1 = 1500.0,\n prcl_z2 = 15000.0,\n /\n"
+    text += "\n &cm1k\n lsnudge_zmin = 3900.0,\n prcl_start = 36000.0,\n prcl_dxy = 500.0,\n prcl_dz = 100.0,\n prcl_z1 = 1500.0,\n prcl_z2 = 15000.0,\n fix_clip_water = 0,\n /\n"
     a.dir.mkdir(parents=True, exist_ok=True)
     (a.dir/"namelist.input").write_text(text)
     sounding = (setup/f"{a.season}_season_CM1_input_sounding").read_text()
