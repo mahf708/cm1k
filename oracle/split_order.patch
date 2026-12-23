@@ -1,0 +1,442 @@
+--- a/cm1r21.0/src/adv.F
++++ b/cm1r21.0/src/adv.F
+@@ -131,19 +131,19 @@
+ 
+     IF( doweno )THEN
+ 
+-      if(     weno_order.eq.3 )then
++      if(     hadvorder.eq.3 )then
+ 
+         call     hadv_weno3(  1 ,ni,nj,nk,c1,c2,rru,rrv,dumx,dumy,s,pdef,weps)
+ 
+-      elseif( weno_order.eq.5 )then
++      elseif( hadvorder.eq.5 )then
+ 
+         call     hadv_weno5(  1 ,ni,nj,nk,c1,c2,rru,rrv,dumx,dumy,s,pdef,weps)
+ 
+-      elseif( weno_order.eq.7 )then
++      elseif( hadvorder.eq.7 )then
+ 
+         call     hadv_weno7(  1 ,ni,nj,nk,c1,c2,rru,rrv,dumx,dumy,s,pdef,weps)
+ 
+-      elseif( weno_order.eq.9 )then
++      elseif( hadvorder.eq.9 )then
+ 
+         call     hadv_weno9(  1 ,ni,nj,nk,c1,c2,rru,rrv,dumx,dumy,s,pdef,weps)
+ 
+@@ -463,19 +463,19 @@
+ 
+     IF( doweno )THEN
+ 
+-      if(     weno_order.eq.3 )then
++      if(     vadvorder.eq.3 )then
+ 
+         call     vadv_weno3(  1 ,ni,nj,nk,c1,c2,rrw,dumz,s,pdef,weps)
+ 
+-      elseif( weno_order.eq.5 )then
++      elseif( vadvorder.eq.5 )then
+ 
+         call     vadv_weno5(  1 ,ni,nj,nk,c1,c2,rrw,dumz,s,pdef,pdefweno,weps)
+ 
+-      elseif( weno_order.eq.7 )then
++      elseif( vadvorder.eq.7 )then
+ 
+         call     vadv_weno7(  1 ,ni,nj,nk,c1,c2,rrw,dumz,s,pdef,weps)
+ 
+-      elseif( weno_order.eq.9 )then
++      elseif( vadvorder.eq.9 )then
+ 
+         call     vadv_weno9(  1 ,ni,nj,nk,c1,c2,rrw,dumz,s,pdef,weps)
+ 
+@@ -766,26 +766,26 @@
+       ! step1: get non-diffusive advective fluxes:
+       ! buh31a !
+     IF( axisymm.eq.0 )THEN
+-      if(     hadvorder.eq.3 .or. ( advwenos.ge.1 .and. weno_order.eq.3 ) )then
++      if(     hadvorder.eq.3 .or. ( advwenos.ge.1 .and. hadvorder.eq.3 ) )then
+         call     hadv_flx4(  1 ,ni,nj,nk,c1,c2,rru,rrv,dumx,dumy,s)
+-      elseif( hadvorder.eq.5 .or. ( advwenos.ge.1 .and. weno_order.eq.5 ) )then
++      elseif( hadvorder.eq.5 .or. ( advwenos.ge.1 .and. hadvorder.eq.5 ) )then
+         call     hadv_flx6(  1 ,ni,nj,nk,c1,c2,rru,rrv,dumx,dumy,s)
+-      elseif( hadvorder.eq.7 .or. ( advwenos.ge.1 .and. weno_order.eq.7 ) )then
++      elseif( hadvorder.eq.7 .or. ( advwenos.ge.1 .and. hadvorder.eq.7 ) )then
+         call     hadv_flx8(  1 ,ni,nj,nk,c1,c2,rru,rrv,dumx,dumy,s)
+-      elseif( hadvorder.eq.9 .or. ( advwenos.ge.1 .and. weno_order.eq.9 ) )then
++      elseif( hadvorder.eq.9 .or. ( advwenos.ge.1 .and. hadvorder.eq.9 ) )then
+         call     hadv_flx10(  1 ,ni,nj,nk,c1,c2,rru,rrv,dumx,dumy,s)
+       else
+         print *,' 13941 '
+         call stopcm1
+       endif
+     ELSE
+-      if(     hadvorder.eq.3 .or. ( advwenos.ge.1 .and. weno_order.eq.3 ) )then
++      if(     hadvorder.eq.3 .or. ( advwenos.ge.1 .and. hadvorder.eq.3 ) )then
+         hadv = 4
+-      elseif( hadvorder.eq.5 .or. ( advwenos.ge.1 .and. weno_order.eq.5 ) )then
++      elseif( hadvorder.eq.5 .or. ( advwenos.ge.1 .and. hadvorder.eq.5 ) )then
+         hadv = 6
+-      elseif( hadvorder.eq.7 .or. ( advwenos.ge.1 .and. weno_order.eq.7 ) )then
++      elseif( hadvorder.eq.7 .or. ( advwenos.ge.1 .and. hadvorder.eq.7 ) )then
+         hadv = 8
+-      elseif( hadvorder.eq.9 .or. ( advwenos.ge.1 .and. weno_order.eq.9 ) )then
++      elseif( hadvorder.eq.9 .or. ( advwenos.ge.1 .and. hadvorder.eq.9 ) )then
+         hadv = 10
+       else
+         print *,' 13981 '
+@@ -857,13 +857,13 @@
+       ! vert implicit diffusion tendency:
+       ! step1: get non-diffusive advective fluxes:
+       ! buh32a !
+-      if(     vadvorder.eq.3 .or. ( advwenos.ge.1 .and. weno_order.eq.3 ) )then
++      if(     vadvorder.eq.3 .or. ( advwenos.ge.1 .and. vadvorder.eq.3 ) )then
+         call     vadv_flx4(  1 ,ni,nj,nk,c1,c2,rrw,dumz,s)
+-      elseif( vadvorder.eq.5 .or. ( advwenos.ge.1 .and. weno_order.eq.5 ) )then
++      elseif( vadvorder.eq.5 .or. ( advwenos.ge.1 .and. vadvorder.eq.5 ) )then
+         call     vadv_flx6(  1 ,ni,nj,nk,c1,c2,rrw,dumz,s)
+-      elseif( vadvorder.eq.7 .or. ( advwenos.ge.1 .and. weno_order.eq.7 ) )then
++      elseif( vadvorder.eq.7 .or. ( advwenos.ge.1 .and. vadvorder.eq.7 ) )then
+         call     vadv_flx8(  1 ,ni,nj,nk,c1,c2,rrw,dumz,s)
+-      elseif( vadvorder.eq.9 .or. ( advwenos.ge.1 .and. weno_order.eq.9 ) )then
++      elseif( vadvorder.eq.9 .or. ( advwenos.ge.1 .and. vadvorder.eq.9 ) )then
+         call     vadv_flx10(  1 ,ni,nj,nk,c1,c2,rrw,dumz,s)
+       else
+         print *,' 13942 '
+@@ -1050,19 +1050,19 @@
+ 
+     IF( doweno )THEN
+ 
+-      if(     weno_order.eq.3 )then
++      if(     hadvordrv.eq.3 )then
+ 
+         call     hadv_weno3(  2 ,ni+1,nj,nk,c1,c2,rru,rrv,dumx,dumy,u3d,0,weps)
+ 
+-      elseif( weno_order.eq.5 )then
++      elseif( hadvordrv.eq.5 )then
+ 
+         call     hadv_weno5(  2 ,ni+1,nj,nk,c1,c2,rru,rrv,dumx,dumy,u3d,0,weps)
+ 
+-      elseif( weno_order.eq.7 )then
++      elseif( hadvordrv.eq.7 )then
+ 
+         call     hadv_weno7(  2 ,ni+1,nj,nk,c1,c2,rru,rrv,dumx,dumy,u3d,0,weps)
+ 
+-      elseif( weno_order.eq.9 )then
++      elseif( hadvordrv.eq.9 )then
+ 
+         call     hadv_weno9(  2 ,ni+1,nj,nk,c1,c2,rru,rrv,dumx,dumy,u3d,0,weps)
+ 
+@@ -1295,19 +1295,19 @@
+ 
+     IF( doweno )THEN
+ 
+-      if(     weno_order.eq.3 )then
++      if(     vadvordrv.eq.3 )then
+ 
+         call     vadv_weno3(  2 ,ni+1,nj,nk,c1,c2,rrw,dumz,u3d,0,weps)
+ 
+-      elseif( weno_order.eq.5 )then
++      elseif( vadvordrv.eq.5 )then
+ 
+         call     vadv_weno5(  2 ,ni+1,nj,nk,c1,c2,rrw,dumz,u3d,0,0,weps)
+ 
+-      elseif( weno_order.eq.7 )then
++      elseif( vadvordrv.eq.7 )then
+ 
+         call     vadv_weno7(  2 ,ni+1,nj,nk,c1,c2,rrw,dumz,u3d,0,weps)
+ 
+-      elseif( weno_order.eq.9 )then
++      elseif( vadvordrv.eq.9 )then
+ 
+         call     vadv_weno9(  2 ,ni+1,nj,nk,c1,c2,rrw,dumz,u3d,0,weps)
+ 
+@@ -1680,26 +1680,26 @@
+       ! step1: get non-diffusive advective fluxes:
+       ! buh31a !
+     IF( axisymm.eq.0 )THEN
+-      if(     hadvordrv.eq.3 .or. ( advwenov.ge.1 .and. weno_order.eq.3 ) )then
++      if(     hadvordrv.eq.3 .or. ( advwenov.ge.1 .and. hadvordrv.eq.3 ) )then
+         call     hadv_flx4(  2 ,ni+1,nj,nk,c1,c2,rru,rrv,dumx,dumy,u3d)
+-      elseif( hadvordrv.eq.5 .or. ( advwenov.ge.1 .and. weno_order.eq.5 ) )then
++      elseif( hadvordrv.eq.5 .or. ( advwenov.ge.1 .and. hadvordrv.eq.5 ) )then
+         call     hadv_flx6(  2 ,ni+1,nj,nk,c1,c2,rru,rrv,dumx,dumy,u3d)
+-      elseif( hadvordrv.eq.7 .or. ( advwenov.ge.1 .and. weno_order.eq.7 ) )then
++      elseif( hadvordrv.eq.7 .or. ( advwenov.ge.1 .and. hadvordrv.eq.7 ) )then
+         call     hadv_flx8(  2 ,ni+1,nj,nk,c1,c2,rru,rrv,dumx,dumy,u3d)
+-      elseif( hadvordrv.eq.9 .or. ( advwenov.ge.1 .and. weno_order.eq.9 ) )then
++      elseif( hadvordrv.eq.9 .or. ( advwenov.ge.1 .and. hadvordrv.eq.9 ) )then
+         call     hadv_flx10(  2 ,ni+1,nj,nk,c1,c2,rru,rrv,dumx,dumy,u3d)
+       else
+         print *,' 13951 '
+         call stopcm1
+       endif
+     ELSE
+-      if(     hadvordrv.eq.3 .or. ( advwenov.ge.1 .and. weno_order.eq.3 ) )then
++      if(     hadvordrv.eq.3 .or. ( advwenov.ge.1 .and. hadvordrv.eq.3 ) )then
+         hadv = 4
+-      elseif( hadvordrv.eq.5 .or. ( advwenov.ge.1 .and. weno_order.eq.5 ) )then
++      elseif( hadvordrv.eq.5 .or. ( advwenov.ge.1 .and. hadvordrv.eq.5 ) )then
+         hadv = 6
+-      elseif( hadvordrv.eq.7 .or. ( advwenov.ge.1 .and. weno_order.eq.7 ) )then
++      elseif( hadvordrv.eq.7 .or. ( advwenov.ge.1 .and. hadvordrv.eq.7 ) )then
+         hadv = 8
+-      elseif( hadvordrv.eq.9 .or. ( advwenov.ge.1 .and. weno_order.eq.9 ) )then
++      elseif( hadvordrv.eq.9 .or. ( advwenov.ge.1 .and. hadvordrv.eq.9 ) )then
+         hadv = 10
+       else
+         print *,' 13981 '
+@@ -1777,13 +1777,13 @@
+       ! vert implicit diffusion tendency:
+       ! step1: get non-diffusive advective fluxes:
+       ! buh32a !
+-      if(     vadvordrv.eq.3 .or. ( advwenov.ge.1 .and. weno_order.eq.3 ) )then
++      if(     vadvordrv.eq.3 .or. ( advwenov.ge.1 .and. vadvordrv.eq.3 ) )then
+         call     vadv_flx4(  2 ,ni+1,nj,nk,c1,c2,rrw,dumz,u3d)
+-      elseif( vadvordrv.eq.5 .or. ( advwenov.ge.1 .and. weno_order.eq.5 ) )then
++      elseif( vadvordrv.eq.5 .or. ( advwenov.ge.1 .and. vadvordrv.eq.5 ) )then
+         call     vadv_flx6(  2 ,ni+1,nj,nk,c1,c2,rrw,dumz,u3d)
+-      elseif( vadvordrv.eq.7 .or. ( advwenov.ge.1 .and. weno_order.eq.7 ) )then
++      elseif( vadvordrv.eq.7 .or. ( advwenov.ge.1 .and. vadvordrv.eq.7 ) )then
+         call     vadv_flx8(  2 ,ni+1,nj,nk,c1,c2,rrw,dumz,u3d)
+-      elseif( vadvordrv.eq.9 .or. ( advwenov.ge.1 .and. weno_order.eq.9 ) )then
++      elseif( vadvordrv.eq.9 .or. ( advwenov.ge.1 .and. vadvordrv.eq.9 ) )then
+         call     vadv_flx10(  2 ,ni+1,nj,nk,c1,c2,rrw,dumz,u3d)
+       else
+         print *,' 13952 '
+@@ -2004,19 +2004,19 @@
+ 
+     IF( doweno )THEN
+ 
+-      if(     weno_order.eq.3 )then
++      if(     hadvordrv.eq.3 )then
+ 
+         call     hadv_weno3(  3 ,ni,nj+1,nk,c1,c2,rru,rrv,dumx,dumy,v3d,0,weps)
+ 
+-      elseif( weno_order.eq.5 )then
++      elseif( hadvordrv.eq.5 )then
+ 
+         call     hadv_weno5(  3 ,ni,nj+1,nk,c1,c2,rru,rrv,dumx,dumy,v3d,0,weps)
+ 
+-      elseif( weno_order.eq.7 )then
++      elseif( hadvordrv.eq.7 )then
+ 
+         call     hadv_weno7(  3 ,ni,nj+1,nk,c1,c2,rru,rrv,dumx,dumy,v3d,0,weps)
+ 
+-      elseif( weno_order.eq.9 )then
++      elseif( hadvordrv.eq.9 )then
+ 
+         call     hadv_weno9(  3 ,ni,nj+1,nk,c1,c2,rru,rrv,dumx,dumy,v3d,0,weps)
+ 
+@@ -2248,19 +2248,19 @@
+ 
+     IF( doweno )THEN
+ 
+-      if(     weno_order.eq.3 )then
++      if(     vadvordrv.eq.3 )then
+ 
+         call     vadv_weno3(  3 ,ni,nj+1,nk,c1,c2,rrw,dumz,v3d,0,weps)
+ 
+-      elseif( weno_order.eq.5 )then
++      elseif( vadvordrv.eq.5 )then
+ 
+         call     vadv_weno5(  3 ,ni,nj+1,nk,c1,c2,rrw,dumz,v3d,0,0,weps)
+ 
+-      elseif( weno_order.eq.7 )then
++      elseif( vadvordrv.eq.7 )then
+ 
+         call     vadv_weno7(  3 ,ni,nj+1,nk,c1,c2,rrw,dumz,v3d,0,weps)
+ 
+-      elseif( weno_order.eq.9 )then
++      elseif( vadvordrv.eq.9 )then
+ 
+         call     vadv_weno9(  3 ,ni,nj+1,nk,c1,c2,rrw,dumz,v3d,0,weps)
+ 
+@@ -2616,26 +2616,26 @@
+       ! step1: get non-diffusive advective fluxes:
+       ! buh31a !
+     IF( axisymm.eq.0 )THEN
+-      if(     hadvordrv.eq.3 .or. ( advwenov.ge.1 .and. weno_order.eq.3 ) )then
++      if(     hadvordrv.eq.3 .or. ( advwenov.ge.1 .and. hadvordrv.eq.3 ) )then
+         call     hadv_flx4(  3 ,ni,nj+1,nk,c1,c2,rru,rrv,dumx,dumy,v3d)
+-      elseif( hadvordrv.eq.5 .or. ( advwenov.ge.1 .and. weno_order.eq.5 ) )then
++      elseif( hadvordrv.eq.5 .or. ( advwenov.ge.1 .and. hadvordrv.eq.5 ) )then
+         call     hadv_flx6(  3 ,ni,nj+1,nk,c1,c2,rru,rrv,dumx,dumy,v3d)
+-      elseif( hadvordrv.eq.7 .or. ( advwenov.ge.1 .and. weno_order.eq.7 ) )then
++      elseif( hadvordrv.eq.7 .or. ( advwenov.ge.1 .and. hadvordrv.eq.7 ) )then
+         call     hadv_flx8(  3 ,ni,nj+1,nk,c1,c2,rru,rrv,dumx,dumy,v3d)
+-      elseif( hadvordrv.eq.9 .or. ( advwenov.ge.1 .and. weno_order.eq.9 ) )then
++      elseif( hadvordrv.eq.9 .or. ( advwenov.ge.1 .and. hadvordrv.eq.9 ) )then
+         call     hadv_flx10(  3 ,ni,nj+1,nk,c1,c2,rru,rrv,dumx,dumy,v3d)
+       else
+         print *,' 13961 '
+         call stopcm1
+       endif
+     ELSE
+-      if(     hadvordrv.eq.3 .or. ( advwenov.ge.1 .and. weno_order.eq.3 ) )then
++      if(     hadvordrv.eq.3 .or. ( advwenov.ge.1 .and. hadvordrv.eq.3 ) )then
+         hadv = 4
+-      elseif( hadvordrv.eq.5 .or. ( advwenov.ge.1 .and. weno_order.eq.5 ) )then
++      elseif( hadvordrv.eq.5 .or. ( advwenov.ge.1 .and. hadvordrv.eq.5 ) )then
+         hadv = 6
+-      elseif( hadvordrv.eq.7 .or. ( advwenov.ge.1 .and. weno_order.eq.7 ) )then
++      elseif( hadvordrv.eq.7 .or. ( advwenov.ge.1 .and. hadvordrv.eq.7 ) )then
+         hadv = 8
+-      elseif( hadvordrv.eq.9 .or. ( advwenov.ge.1 .and. weno_order.eq.9 ) )then
++      elseif( hadvordrv.eq.9 .or. ( advwenov.ge.1 .and. hadvordrv.eq.9 ) )then
+         hadv = 10
+       else
+         print *,' 13981 '
+@@ -2724,13 +2724,13 @@
+       ! vert implicit diffusion tendency:
+       ! step1: get non-diffusive advective fluxes:
+       ! buh32a !
+-      if(     vadvordrv.eq.3 .or. ( advwenov.ge.1 .and. weno_order.eq.3 ) )then
++      if(     vadvordrv.eq.3 .or. ( advwenov.ge.1 .and. vadvordrv.eq.3 ) )then
+         call     vadv_flx4(  3 ,ni,nj+1,nk,c1,c2,rrw,dumz,v3d)
+-      elseif( vadvordrv.eq.5 .or. ( advwenov.ge.1 .and. weno_order.eq.5 ) )then
++      elseif( vadvordrv.eq.5 .or. ( advwenov.ge.1 .and. vadvordrv.eq.5 ) )then
+         call     vadv_flx6(  3 ,ni,nj+1,nk,c1,c2,rrw,dumz,v3d)
+-      elseif( vadvordrv.eq.7 .or. ( advwenov.ge.1 .and. weno_order.eq.7 ) )then
++      elseif( vadvordrv.eq.7 .or. ( advwenov.ge.1 .and. vadvordrv.eq.7 ) )then
+         call     vadv_flx8(  3 ,ni,nj+1,nk,c1,c2,rrw,dumz,v3d)
+-      elseif( vadvordrv.eq.9 .or. ( advwenov.ge.1 .and. weno_order.eq.9 ) )then
++      elseif( vadvordrv.eq.9 .or. ( advwenov.ge.1 .and. vadvordrv.eq.9 ) )then
+         call     vadv_flx10(  3 ,ni,nj+1,nk,c1,c2,rrw,dumz,v3d)
+       else
+         print *,' 13962 '
+@@ -2933,19 +2933,19 @@
+ 
+     IF( doweno )THEN
+ 
+-      if(     weno_order.eq.3 )then
++      if(     hadvordrv.eq.3 )then
+ 
+         call     hadv_weno3(  4 ,ni,nj,nk+1,c1,c2,rru,rrv,dumx,dumy,w3d,0,weps)
+ 
+-      elseif( weno_order.eq.5 )then
++      elseif( hadvordrv.eq.5 )then
+ 
+         call     hadv_weno5(  4 ,ni,nj,nk+1,c1,c2,rru,rrv,dumx,dumy,w3d,0,weps)
+ 
+-      elseif( weno_order.eq.7 )then
++      elseif( hadvordrv.eq.7 )then
+ 
+         call     hadv_weno7(  4 ,ni,nj,nk+1,c1,c2,rru,rrv,dumx,dumy,w3d,0,weps)
+ 
+-      elseif( weno_order.eq.9 )then
++      elseif( hadvordrv.eq.9 )then
+ 
+         call     hadv_weno9(  4 ,ni,nj,nk+1,c1,c2,rru,rrv,dumx,dumy,w3d,0,weps)
+ 
+@@ -3263,19 +3263,19 @@
+ 
+     IF( doweno )THEN
+ 
+-      if(     weno_order.eq.3 )then
++      if(     vadvordrv.eq.3 )then
+ 
+         call     vadv_weno3(  4 ,ni,nj,nk+1,c1,c2,rrw,dumz,w3d,0,weps)
+ 
+-      elseif( weno_order.eq.5 )then
++      elseif( vadvordrv.eq.5 )then
+ 
+         call     vadv_weno5(  4 ,ni,nj,nk+1,c1,c2,rrw,dumz,w3d,0,0,weps)
+ 
+-      elseif( weno_order.eq.7 )then
++      elseif( vadvordrv.eq.7 )then
+ 
+         call     vadv_weno7(  4 ,ni,nj,nk+1,c1,c2,rrw,dumz,w3d,0,weps)
+ 
+-      elseif( weno_order.eq.9 )then
++      elseif( vadvordrv.eq.9 )then
+ 
+         call     vadv_weno9(  4 ,ni,nj,nk+1,c1,c2,rrw,dumz,w3d,0,weps)
+ 
+@@ -3521,26 +3521,26 @@
+       ! step1: get non-diffusive advective fluxes:
+       ! buh31 !
+     IF( axisymm.eq.0 )THEN
+-      if(     hadvorder.eq.3 .or. ( advwenov.ge.1 .and. weno_order.eq.3 ) )then
++      if(     hadvorder.eq.3 .or. ( advwenov.ge.1 .and. hadvordrv.eq.3 ) )then
+         call     hadv_flx4(  4 ,ni,nj,nk+1,c1,c2,rru,rrv,dumx,dumy,w3d)
+-      elseif( hadvorder.eq.5 .or. ( advwenov.ge.1 .and. weno_order.eq.5 ) )then
++      elseif( hadvorder.eq.5 .or. ( advwenov.ge.1 .and. hadvordrv.eq.5 ) )then
+         call     hadv_flx6(  4 ,ni,nj,nk+1,c1,c2,rru,rrv,dumx,dumy,w3d)
+-      elseif( hadvorder.eq.7 .or. ( advwenov.ge.1 .and. weno_order.eq.7 ) )then
++      elseif( hadvorder.eq.7 .or. ( advwenov.ge.1 .and. hadvordrv.eq.7 ) )then
+         call     hadv_flx8(  4 ,ni,nj,nk+1,c1,c2,rru,rrv,dumx,dumy,w3d)
+-      elseif( hadvorder.eq.9 .or. ( advwenov.ge.1 .and. weno_order.eq.9 ) )then
++      elseif( hadvorder.eq.9 .or. ( advwenov.ge.1 .and. hadvordrv.eq.9 ) )then
+         call     hadv_flx10(  4 ,ni,nj,nk+1,c1,c2,rru,rrv,dumx,dumy,w3d)
+       else
+         print *,' 13971 '
+         call stopcm1
+       endif
+     ELSE
+-      if(     hadvorder.eq.3 .or. ( advwenov.ge.1 .and. weno_order.eq.3 ) )then
++      if(     hadvorder.eq.3 .or. ( advwenov.ge.1 .and. hadvordrv.eq.3 ) )then
+         hadv = 4
+-      elseif( hadvorder.eq.5 .or. ( advwenov.ge.1 .and. weno_order.eq.5 ) )then
++      elseif( hadvorder.eq.5 .or. ( advwenov.ge.1 .and. hadvordrv.eq.5 ) )then
+         hadv = 6
+-      elseif( hadvorder.eq.7 .or. ( advwenov.ge.1 .and. weno_order.eq.7 ) )then
++      elseif( hadvorder.eq.7 .or. ( advwenov.ge.1 .and. hadvordrv.eq.7 ) )then
+         hadv = 8
+-      elseif( hadvorder.eq.9 .or. ( advwenov.ge.1 .and. weno_order.eq.9 ) )then
++      elseif( hadvorder.eq.9 .or. ( advwenov.ge.1 .and. hadvordrv.eq.9 ) )then
+         hadv = 10
+       else
+         print *,' 13981 '
+@@ -3618,13 +3618,13 @@
+       ! vert implicit diffusion tendency:
+       ! step1: get non-diffusive advective fluxes:
+       ! buh32 !
+-      if(     vadvorder.eq.3 .or. ( advwenov.ge.1 .and. weno_order.eq.3 ) )then
++      if(     vadvorder.eq.3 .or. ( advwenov.ge.1 .and. vadvordrv.eq.3 ) )then
+         call     vadv_flx4(  4 ,ni,nj,nk+1,c1,c2,rrw,dumz,w3d)
+-      elseif( vadvorder.eq.5 .or. ( advwenov.ge.1 .and. weno_order.eq.5 ) )then
++      elseif( vadvorder.eq.5 .or. ( advwenov.ge.1 .and. vadvordrv.eq.5 ) )then
+         call     vadv_flx6(  4 ,ni,nj,nk+1,c1,c2,rrw,dumz,w3d)
+-      elseif( vadvorder.eq.7 .or. ( advwenov.ge.1 .and. weno_order.eq.7 ) )then
++      elseif( vadvorder.eq.7 .or. ( advwenov.ge.1 .and. vadvordrv.eq.7 ) )then
+         call     vadv_flx8(  4 ,ni,nj,nk+1,c1,c2,rrw,dumz,w3d)
+-      elseif( vadvorder.eq.9 .or. ( advwenov.ge.1 .and. weno_order.eq.9 ) )then
++      elseif( vadvorder.eq.9 .or. ( advwenov.ge.1 .and. vadvordrv.eq.9 ) )then
+         call     vadv_flx10(  4 ,ni,nj,nk+1,c1,c2,rrw,dumz,w3d)
+       else
+         print *,' 13972 '
+--- a/cm1r21.0/src/param.F
++++ b/cm1r21.0/src/param.F
+@@ -10990,6 +10990,10 @@
+       subroutine wenocheck
+       use input
+       implicit none
++      ! TEST ONLY (not CM1): CM1_HORDER / CM1_VORDER override the order of the horizontal /
++      ! vertical advection (linear stages and WENO stage) after the stock code below.
++      character(len=16) :: ordenv
++      integer :: ordh,ordv
+ 
+       IF( advwenos.ge.1 )THEN
+         if( weno_order.eq.3 )then
+@@ -11027,6 +11031,22 @@
+           vadvordrv = 9
+         endif
+       ENDIF
++      ordh = 0
++      ordv = 0
++      call get_environment_variable('CM1_HORDER',ordenv)
++      if( len_trim(ordenv).gt.0 ) read(ordenv,*) ordh
++      call get_environment_variable('CM1_VORDER',ordenv)
++      if( len_trim(ordenv).gt.0 ) read(ordenv,*) ordv
++      if( ordh.ne.0 )then
++        hadvordrs = ordh
++        hadvordrv = ordh
++      endif
++      if( ordv.ne.0 )then
++        vadvordrs = ordv
++        vadvordrv = ordv
++      endif
++      if( ordh.ne.0 .or. ordv.ne.0 ) print *,'  TEST ONLY: CM1_HORDER, CM1_VORDER = ',ordh,ordv,   &
++           ' -> hadvordrs,vadvordrs,hadvordrv,vadvordrv = ',hadvordrs,vadvordrs,hadvordrv,vadvordrv
+ 
+       end subroutine wenocheck
+ 
