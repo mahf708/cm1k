@@ -5,7 +5,8 @@
 
 Selection as in the authors' ShellAnalysis.ipynb: the longest unbroken time in the shell with
 w <= -1.5 m/s somewhere and at least 500 m between its highest and lowest point; extended both ways while w < 0;
-at least 90% of the descent in the shell; from 5 km or higher (`deep`) or 2 to 5 km (`congestus`).
+at least 90% of the descent in the shell; from 5 km or higher (`deep`, their Fig. 14 a to c), from 2 to 5 km
+(`congestus`, Fig. 14 d to f) or from 2 km or higher (`all`, Fig. 11: its 1148 and 749 parcels are the sums of the two).
 Then the accelerations are integrated along z, and each parcel is put on 100 points of its own time from 0 to 1.
 Upward is positive: with dz < 0 a downward acceleration gives positive energy.
 
@@ -101,7 +102,7 @@ def main():
     save = {"time": t}
     rng = np.random.default_rng(1)
     for mask, bit in MASKS.items():
-        for kind, zlo, zhi in (("deep", 5000.0, 1e9), ("congestus", 2000.0, 5000.0)):
+        for kind, zlo, zhi in (("deep", 5000.0, 1e9), ("congestus", 2000.0, 5000.0), ("all", 2000.0, 1e9)):
             sel = select(d, bit, zlo, zhi)
             if len(sel) < 2:
                 print(f"{mask:8s} {kind:9s} {len(sel)} parcels")
@@ -121,7 +122,7 @@ def main():
                 save[tag+n+"_se_parcels"] = v.std(0, ddof=1)/np.sqrt(len(v))
                 save[tag+n+"_ci_clouds"] = np.percentile(boot, [2.5, 97.5], axis=0)
             m = {n: v.mean(0) for n, v in c.items()}
-            print(f"{mask:8s} {kind:9s} {len(sel):6d} parcels {nc:5d} clouds, largest {size.max():4d}; mean of lowest w {np.mean([d['w'][x:y+1, q].min() for q, x, y in sel]):.2f} m/s, descent {np.mean(d['z'][sel[:, 1], p]-d['z'][sel[:, 2], p]):.0f} m in {np.mean(sel[:, 2]-sel[:, 1])*(t[1]-t[0]):.0f} s")
+            print(f"{mask:8s} {kind:9s} {len(sel):6d} parcels {nc:5d} clouds, largest {size.max():4d}; mean of lowest w {np.mean([d['w'][x:y+1, q].min() for q, x, y in sel]):.2f} m/s, lowest mean w {m['w'].min():.2f} m/s, descent {np.mean(d['z'][sel[:, 1], p]-d['z'][sel[:, 2], p]):.0f} m in {np.mean(sel[:, 2]-sel[:, 1])*(t[1]-t[0]):.0f} s")
             for n in ("ke", "ke_sum", "ke_beff", "ke_vb", "ke_b", "ke_vl", "ke_vn"):
                 lo_, hi_ = save[tag+n+"_ci_clouds"][:, -1]
                 print(f"    {n:8s} peak {m[n].max():6.2f}  low {m[n].min():6.2f}  end {m[n][-1]:6.2f}  [{lo_:.2f}, {hi_:.2f}] m2/s2")
