@@ -4,6 +4,7 @@
 #include "driver/cm1k_nudging.hpp"
 #include "driver/cm1k_parcels.hpp"
 #include "driver/cm1k_swaths.hpp"
+#include "driver/cm1k_time_varying.hpp"
 #include "microphysics/cm1k_morrison_process.hpp"
 #include "radiation/cm1k_radiation.hpp"
 #include "surface/cm1k_surface.hpp"
@@ -248,8 +249,9 @@ void Model::add_default_processes(bool keep_sgs_terms) {
   if (m_c.idiss == 1) add(std::make_unique<DissipativeHeating>());
   if (m_c.radopt == 2) add(std::make_unique<Radiation>());
   if (m_c.use_tke()) add(std::make_unique<Sgs>(keep_sgs_terms));
-  if (m_c.testcase >= 1) add(std::make_unique<LargeScaleForcing>());
+  if (m_c.testcase >= 1 || m_c.lsforce_tv) add(std::make_unique<LargeScaleForcing>());
   if (m_c.nudging.on) add(std::make_unique<Nudging>());
+  if (m_c.lsforce_tv || m_c.lsnudge_tv) add(std::make_unique<TimeVaryingForcing>());
   if (m_c.parcels.on) add(std::make_unique<Parcels>());
   if (!m_c.swaths.empty()) add(std::make_unique<Swaths>());
   if (m_c.budgets) {
@@ -264,6 +266,7 @@ void Model::require_complete() const {
     for (const auto& p : m_proc) if (p->role() == role) return;
     throw std::runtime_error("cm1k: " + why + " needs a '" + role + "' process, and none is registered");
   };
+  if (m_c.lsforce_tv || m_c.lsnudge_tv) need("time_varying_forcing", "do_lsforce_tv or do_lsnudge_tv");
   if (m_c.use_tke()) need("sgs", "sgsmodel = " + std::to_string(m_c.sgsmodel));
   if (m_c.bbc == 3) need("surface", "bbc = 3");
   if (m_c.radopt >= 1) need("radiation", "radopt = " + std::to_string(m_c.radopt));
@@ -288,6 +291,7 @@ void Model::step() {
   const Real dt = m_time.dt();
   m_time.begin_step(m_mtime);
   if (m_budget) m_budget->begin(*this);
+  for (auto& p : m_proc) p->prepare(*this);
   { Region r("begin_tendencies");
     m_dyn->begin_tendencies();
     if (m_c.use_tke()) m_t.tketen.fill(0.0_r); }

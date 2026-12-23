@@ -5,6 +5,7 @@
 #include "io/cm1k_output.hpp"
 #include "io/cm1k_output_impl.hpp"
 #include "driver/cm1k_budget.hpp"
+#include "driver/cm1k_time_varying.hpp"
 #include "dynamics/cm1k_flux.hpp"
 #include "io/cm1k_cape.hpp"
 #include "radiation/cm1k_radiation.hpp"
@@ -775,6 +776,14 @@ SeriesList domain_diagnostics(Model& m, const Namelist& nl) {
     scalar("int_tke_res", "vertically integrated resolved tke", "kg/s^2", ir);
     scalar("int_tke_tot", "vertically integrated total tke", "kg/s^2", is + ir);
   }
+  for (const auto& p : m.processes())
+    if (const auto* t = dynamic_cast<const TimeVaryingForcing*>(p.get()); t && c.lsnudge_tv) {
+      const struct { const char *name, *what, *units; } x[] = {{"th", "th", "K"}, {"qv", "qv", "kg/kg"}, {"u", "u (ground-relative)", "m/s"}, {"v", "v (ground-relative)", "m/s"}};
+      const auto put = [&](const std::string& n, const std::string& l, const std::string& unit, const auto& v) { column(n, l, unit, S, std::vector<double>(v.begin(), v.end())); };
+      for (int q = 0; q < 4; ++q) put(std::string(x[q].name) + "b_ntv", std::string(x[q].name) + " budget: nudging (lsnudge_tv)", std::string(x[q].units) + "/s", t->tendency(q));
+      for (int q = 0; q < 4; ++q) put(std::string("ntv_tgt_") + x[q].name, std::string("nudging target of ") + x[q].what, x[q].units, t->target(q));
+      for (int q = 0; q < 4; ++q) put(std::string("ntv_rate_") + x[q].name, std::string("nudging rate w/tau of ") + x[q].name, "1/s", t->rate(q));
+    }
   if (auto* b = m.budget()) for (auto& x : b->profiles(m)) out.push_back(std::move(x));
   return out;
 }

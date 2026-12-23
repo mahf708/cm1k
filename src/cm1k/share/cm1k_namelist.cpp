@@ -79,11 +79,15 @@ const std::map<std::string, std::string>& known_names() {
   const std::pair<const char*, const char*> known[] = {
 #include "cm1k_namelist_groups.inc"
     {"param11", "rad_full_sun"},   // cm1-ucla since e640474; stock CM1 stops on it
-    {"param2", "snd_thl_qt"},      // cm1-ucla since f18f4d5
+    // CM1_ASR_CPs 495464c (testcase 17), snd_thl_qt also cm1-ucla since f18f4d5; config.cpp refuses those that are not ported
+    {"param2", "snd_thl_qt"}, {"param2", "pert_ztop"}, {"param2", "pert_th_amp"}, {"param2", "pert_qv_amp"},
+    {"param11", "rad_fixed_sza"}, {"param11", "rad_sza_deg"}, {"param11", "rad_fixed_solcon"}, {"param11", "rad_clearsky"},
+    {"param19", "do_lsforce"}, {"param19", "do_qrfrc"}, {"param19", "qr_cool"}, {"param19", "qr_z1"}, {"param19", "qr_z2"},
+    {"param23", "do_lsforce_tv"}, {"param23", "do_lsnudge_tv"}, {"param23", "do_sst_tv"},
     // cm1k's own; CM1 stops on them
     {"cm1k", "rad_index_seeds"}, {"cm1k", "budgets"}, {"cm1k", "tke_shear"},
     {"cm1k", "fix_swddni"}, {"cm1k", "fix_wdiff"}, {"cm1k", "fix_free_slip"}, {"cm1k", "fix_calm_znt"}, {"cm1k", "fix_cloud_start"}, {"cm1k", "fix_clip_water"}, {"cm1k", "fix_top_subsidence"},
-    {"cm1k", "nodex"}, {"cm1k", "lsnudge_zmin"},
+    {"cm1k", "nodex"}, {"cm1k", "input_dir"}, {"cm1k", "lsnudge_zmin"},
     {"cm1k", "prcl_start"}, {"cm1k", "prcl_dxy"}, {"cm1k", "prcl_dz"}, {"cm1k", "prcl_z1"}, {"cm1k", "prcl_z2"},
     {"cm1k", "output_maps"}, {"cm1k", "map_z1"}, {"cm1k", "map_z2"}, {"cm1k", "map_z3"},
   };
@@ -114,7 +118,8 @@ void Namelist::check_cm1_names() const {
 }
 
 std::string Namelist::input_path(const std::string& name) const {
-  return m_dir.empty() ? name : m_dir + "/" + name;
+  const std::string own = gets("input_dir", ""), &d = own.empty() ? m_dir : own;
+  return d.empty() ? name : d + "/" + name;
 }
 
 Namelist Namelist::from_string(const std::string& text) {

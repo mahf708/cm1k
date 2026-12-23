@@ -14,6 +14,7 @@ struct InitConfig {
   int isnd = 0, iwnd = 0, iinit = 0, irandp = 0, iorigin = 2, stretch_z = 0;
   int member = 0;             // not in the namelist: ensemble member, changes the random numbers (cm1k_random.hpp)
   Real ztop = 0, str_bot = 0, str_top = 0, dz_bot = 0, dz_top = 0;
+  Real pert_ztop = -1, pert_th_amp = -1, pert_qv_amp = -1;   // random perturbations: depth (m), theta (K), qv (g/kg); negative: those of the testcase
   std::vector<Real> levels;   // stretch_z = 3 or 4: contents of input_grid_z
   static InitConfig from_namelist(const Namelist& nl, const Config& c);
 };
@@ -26,6 +27,9 @@ void init_damping(const Config& c, Grid& g);                                    
 void init_base_state(const InitConfig& ic, const Config& c, const Constants& k, Grid& g);     // base.F, isnd and iwnd
 void init_forcing(const Config& c, const Constants& k, const Grid& g, Forcing& f);            // base.F, by testcase
 void init_fields(const InitConfig& ic, const Config& c, const Constants& k, const Decomp& d, const Grid& g, State& s);   // init3d.F
+
+// Levels of the base state above 99.9% relative humidity; a theta and vapour sounding (isnd = 7) cannot start a cloud there
+int saturated_levels(const Constants& k, const Grid& g);
 
 // All of the above, then Model::start().
 void initialize_case(Model& m, const InitConfig& ic);

@@ -184,7 +184,7 @@ ranks and through `cm1k_validate --tol 0` against the Fortran: single steps and 
 | [27](https://github.com/mahf708/cm1k/issues/27) Faster halo exchange | in work |
 | [32](https://github.com/mahf708/cm1k/issues/32) Does rain depend on the time step? | done: chance ([report 10](10_scaling.md)) |
 | [36](https://github.com/mahf708/cm1k/issues/36) Licence | waits for Naser |
-| [41](https://github.com/mahf708/cm1k/issues/41) The microphysics makes water where advection leaves negative cloud water | `fix_clip_water` (off by default) since 22 Dec, measured in report 06; Maria decides for cm1-ucla (cm1-ucla 5) |
+| [41](https://github.com/mahf708/cm1k/issues/41) The microphysics makes water where advection leaves negative cloud water | done: `fix_clip_water`, measured in report 06; cm1-ucla adopted it (`c07c3ce`), on by default here since 23 Dec |
 
 Closed on 20 Dec: 23, 24, 25, 28 to 31 and 33 to 35. Each issue says what was found and where it is described. Two points of issue 29 stay open in reports 05 and 06: the slow
 write from 124 A100s and slow small snapshots.

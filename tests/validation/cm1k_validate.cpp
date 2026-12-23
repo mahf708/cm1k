@@ -40,6 +40,7 @@
 
 #include "driver/cm1k_model.hpp"
 #include "driver/cm1k_nudging.hpp"
+#include "driver/cm1k_time_varying.hpp"
 #include "init/cm1k_init.hpp"
 #include "io/cm1k_output.hpp"
 #include "microphysics/cm1k_morrison_process.hpp"
@@ -175,6 +176,7 @@ struct Physics {
   Surface surface;
   Sgs sgs{true};
   Radiation radiation;
+  TimeVaryingForcing time_varying;
   bool have_turb = false, have_rad = false;
 };
 
@@ -420,7 +422,9 @@ void check_stages(Model& m, Physics& ph, const std::string& root, int step) {
       ph.have_turb = true;
     }
   }
+  const bool from_files = cfg.lsforce_tv || cfg.lsnudge_tv;
   if (solve1) {
+    if (from_files) { ph.time_varying.initialize(m); ph.time_varying.prepare(m); }
     m.dyn().begin_tendencies();
     if (cfg.use_tke()) {
       m.ten().tketen.fill(0.0_r);
@@ -432,18 +436,20 @@ void check_stages(Model& m, Physics& ph, const std::string& root, int step) {
     }
     if (cfg.use_tke()) ph.sgs.add_tendencies(m);
     LargeScaleForcing lsf;
-    if (cfg.testcase >= 1) lsf.add_tendencies(m);
+    if (cfg.testcase >= 1 || cfg.lsforce_tv) lsf.add_tendencies(m);
     if (cfg.nudging.on) {
       Nudging nudge;
       nudge.initialize(m);
       nudge.add_tendencies(m);
     }
+    if (from_files) ph.time_varying.add_tendencies(m);
     m.dyn().end_tendencies(m.dt());
     for (const auto& n : ten) compare(m, n, s1, n, "solve1");
     if (cfg.use_tke()) compare(m, "tketen", s1, "tketen", "solve1");
   }
 
   set_state(m, s1);
+  if (from_files) ph.time_varying.update_forcing(m, s1.mtime());
   for (const auto& n : ten) m.read_field(s1, n, f.at(n).a, f.at(n).stag);
   if (cfg.use_tke()) m.read_field(s1, "tketen", f.at("tketen").a, Stagger::W);
   m.dyn().advance(m.dt(), m.nsound());
@@ -602,9 +608,9 @@ bool built_from(const std::string& version, std::initializer_list<const char*> c
     if (version.rfind(c, 0) == 0) return true;
   return false;
 }
-bool has_1915afa(const std::string& version) { return built_from(version, {"1915afa", "f18f4d5"}); }
+bool has_1915afa(const std::string& version) { return built_from(version, {"1915afa", "f18f4d5", "495464c", "c07c3ce", "a80574e"}); }
 // ... and with the cloud of the sounding at the start of isnd = 16 (since f18f4d5, 22 Dec 2026)
-bool has_f18f4d5(const std::string& version) { return built_from(version, {"f18f4d5"}); }
+bool has_f18f4d5(const std::string& version) { return built_from(version, {"f18f4d5", "495464c", "c07c3ce", "a80574e"}); }   // 495464c: CM1_ASR_CPs, with testcase 17
 
 int run(int argc, char** argv) {
   if (argc < 3) { std::fprintf(stderr, "usage: cm1k_validate <case dir> stages|turb|rad|run|time|init|halos N... [--tol X] [--tile X Y] [--write D] [--out D] [--init] [--from N]\n"); return 2; }
@@ -626,14 +632,16 @@ int run(int argc, char** argv) {
   }
   if (steps.empty() && mode != "init") throw std::runtime_error("cm1k_validate: no step numbers");
   Namelist nl = Namelist::from_file(dir + "/namelist.input");
-  // References from cm1-ucla before e640474 have no rad_full_sun and lose the light of five bands
-  if (!nl.has("rad_full_sun")) nl.set("rad_full_sun", "0");
-  // ... and before 1915afa copy the stress of the next level to a free-slip boundary, with no limit on the roughness
   const std::string version = code_version(dir);
+  // References from cm1-ucla before e640474 have no rad_full_sun and lose the light of five bands; since then it is on by default
+  if (!nl.has("rad_full_sun") && !built_from(version, {"e640474", "1915afa", "f18f4d5", "495464c", "c07c3ce", "a80574e"})) nl.set("rad_full_sun", "0");
+  // ... and before 1915afa copy the stress of the next level to a free-slip boundary, with no limit on the roughness
   const bool new_ucla = has_1915afa(version);
   if (!new_ucla) { nl.set("fix_free_slip", "0"); nl.set("fix_calm_znt", "0"); }
   // ... and before f18f4d5 start isnd = 16 without cloud water
   if (!has_f18f4d5(version)) nl.set("fix_cloud_start", "0");
+  // ... and before c07c3ce do not fill negative condensate from the vapour
+  nl.set("fix_clip_water", built_from(version, {"c07c3ce", "a80574e"}) ? "1" : "0");
   Config cfg = Config::from_namelist(nl);
   cfg.nx *= tx;
   cfg.ny *= ty;
@@ -660,6 +668,7 @@ int run(int argc, char** argv) {
     std::printf("  mass1 %.17g  ref %.17g  diff %.2e\n", m.dyn().mass1(), r0.mass1(), m.dyn().mass1() / r0.mass1() - 1.0);
 
   if (mode == "init") {
+    if (cfg.lsforce_tv || cfg.lsnudge_tv) TimeVaryingForcing().initialize(m);
     compare_columns(m, r0);
     for (const char* v : {"ua", "va", "wa", "ppi", "tha", "rho", "prs"}) compare(m, v, r0, v, "init");
     for (const auto& q : cfg.qname) compare(m, "qa_" + q, r0, "qa_" + q, "init");

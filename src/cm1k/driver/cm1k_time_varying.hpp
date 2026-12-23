@@ -1,0 +1,51 @@
+#ifndef CM1K_TIME_VARYING_HPP
+#define CM1K_TIME_VARYING_HPP
+
+#include "driver/cm1k_process.hpp"
+#include "share/cm1k_types.hpp"
+
+#include <array>
+#include <vector>
+
+namespace cm1k {
+
+struct ProfileFile;
+
+// Large-scale forcing (do_lsforce_tv) and nudging (do_lsnudge_tv) from files with profiles at a series of
+// times: lsforce_tv.F of CM1_ASR_CPs. The profiles are interpolated in height once, in double precision, and in
+// time at the start of every step.
+//
+// Forcing: wls (m/s) becomes the subsidence wprof; thl_adv (K/s), qt_adv (kg/kg/s), u_adv and v_adv (m/s2) the
+// tendencies thfrc, qvfrc, ufrc and vfrc, which LargeScaleForcing adds; ug and vg (m/s, relative to the ground)
+// the geostrophic wind, minus the velocity of the grid.
+// Nudging: adds -rate (<X> - target) to theta (K), qv (kg/kg), u and v (m/s, relative to the ground), the same
+// at all points of a level; <X> is the domain mean at the start of the step.
+//
+// Nothing goes to the restart files: the profiles depend on the time and the files only.
+class TimeVaryingForcing : public Process {
+public:
+  using Profile = std::vector<Real>;                    // [k - 1]
+  std::string name() const override { return "time_varying_forcing"; }
+  std::string role() const override { return "time_varying_forcing"; }
+  void initialize(Model& m) override;                   // throws if the files do not cover the levels or the run
+  void prepare(Model& m) override;
+  void add_tendencies(Model& m) override;
+
+  void update_forcing(Model& m, double mtime);          // Model::forcing() at time mtime
+  // q: 0 theta, 1 qv, 2 u, 3 v. Tendency and target of the last step (at the start: none, and the target then)
+  const Profile& tendency(int q) const { return m_tendency[std::size_t(q)]; }
+  const Profile& target(int q) const { return m_target[std::size_t(q)]; }
+  const std::vector<double>& rate(int q) const { return m_rate[std::size_t(q)]; }
+
+private:
+  void update_targets(const Model& m, double mtime);
+  // [k - 1 + levels*(column + columns*time)]
+  std::vector<double> m_forcing, m_targets;
+  std::array<std::vector<double>, 4> m_rate;
+  std::array<Profile, 4> m_tendency, m_target;
+  double m_max_rate = 0;
+};
+
+} // namespace cm1k
+
+#endif

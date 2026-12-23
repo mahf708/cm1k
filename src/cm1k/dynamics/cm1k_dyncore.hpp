@@ -2,6 +2,7 @@
 #define CM1K_DYNCORE_HPP
 
 #include "dynamics/cm1k_adv.hpp"
+#include "dynamics/cm1k_means.hpp"
 #include "dynamics/cm1k_sound.hpp"
 #include "share/cm1k_constants.hpp"
 #include "share/cm1k_state.hpp"
@@ -44,6 +45,9 @@ public:
   // max over the domain of CM1's Courant number (cflmax) of the current state
   double courant(Real dt) const;
 
+  // Domain means at the start of the step, set by begin_tendencies() with irdamp = 2 or nudging
+  const DomainMeans& means() const { return m_means; }
+
   // Levels where species n (1..numq) of the "a" arrays is not zero on some rank
   const Levels& species_levels(int n) const { return m_now[n - 1]; }
   // Call it (on all ranks) after writing to the water species between two steps. initialize() and finish() do.
@@ -76,6 +80,7 @@ private:
   State m_s;
   Tendencies m_t;
   DynScratch m_w;
+  DomainMeans m_means;
   MassFlux m_stage, m_mean;
   FArray3 uten, vten, wten, sadv, t11, t22, thterm, buoy;
   Advection m_adv;

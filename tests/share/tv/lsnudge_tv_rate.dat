@@ -1,0 +1,8 @@
+made-up rates for the tests of cm1k
+4 1
+z rate_th rate_qv rate_u rate_v
+0.0
+0 0 0 0 0.001
+1000 0.001 0.0005 0.002 0.001
+2000 0.002 0.001 0.004 0.001
+4000 0.004 0.002 0.008 0.001

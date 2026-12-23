@@ -64,6 +64,8 @@ TEST_CASE("Stretched grid reaches its top and checks its options", "[init]") {
   REQUIRE_THROWS(init_vertical_grid(InitConfig::from_namelist(nl, c), g));
   nl.set("isnd", "17");
   REQUIRE_THROWS(InitConfig::from_namelist(nl, c));
+  nl.set("isnd", "7");          // read from a file, and only with testcase = 0 or 17
+  REQUIRE_THROWS(Config::from_namelist(nl));
 }
 
 TEST_CASE("BOMEX dynamics: initial state and run do not depend on ranks; restart is exact", "[init]") {

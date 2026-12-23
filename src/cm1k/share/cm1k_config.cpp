@@ -133,6 +133,32 @@ Config::Parcels read_parcels(const Config& c, const Namelist& nl) {
   if (p.iorigin < 1 || p.iorigin > 2) unported("iorigin = " + std::to_string(p.iorigin));
   return p;
 }
+
+// &param23: files with forcing profiles, nudging and SST that depend on time. The conditions are those of param.F.
+void read_time_varying(Config& c, const Namelist& nl) {
+  if (nl.getb("do_lsforce_tv", false)) {
+    if (c.lspgrad != 2 || c.icor != 1) throw std::runtime_error("cm1k: do_lsforce_tv needs lspgrad = 2 (geostrophic wind of the file) and icor = 1");
+    // the profiles of the file replace those of the testcase
+    if (c.testcase != 0 && c.testcase != 17) throw std::runtime_error("cm1k: do_lsforce_tv needs a testcase without large-scale forcing of its own (0 or 17), not " + std::to_string(c.testcase));
+    c.lsforce_tv = std::make_shared<ProfileFile>(ProfileFile::read(nl.input_path("lsforce_tv.dat"), {"wls", "thl_adv", "qt_adv", "u_adv", "v_adv", "ug", "vg"}, 2));
+  }
+  if (nl.getb("do_lsnudge_tv", false)) {
+    c.lsnudge_tv = std::make_shared<ProfileFile>(ProfileFile::read(nl.input_path("lsnudge_tv.dat"), {"th", "qv", "u", "v"}, 2));
+    const std::string path = nl.input_path("lsnudge_tv_rate.dat");
+    c.lsnudge_rate = std::make_shared<ProfileFile>(ProfileFile::read(path, {"rate_th", "rate_qv", "rate_u", "rate_v"}, 1));
+    if (c.lsnudge_rate->nt() != 1) throw std::runtime_error("cm1k: " + path + " must hold one block (nt = 1)");
+    for (double x : c.lsnudge_rate->x) if (x < 0.0) throw std::runtime_error("cm1k: " + path + " holds a negative nudging rate");
+    if (c.irdamp == 1) c.irdamp = 2;      // param.F: the damping must not pull toward the initial state against the nudging
+  }
+  if (nl.getb("do_sst_tv", false)) {
+    if (c.bbc != 3) throw std::runtime_error("cm1k: do_sst_tv needs a surface model (bbc = 3)");
+    for (int t : {1, 2, 9, 11, 14, 16, 20})
+      if (c.testcase == t) throw std::runtime_error("cm1k: do_sst_tv cannot be used with testcase = " + std::to_string(t) + ", which sets the surface temperature itself");
+    const std::string path = nl.input_path("sst_tv.dat");
+    c.sst_tv = std::make_shared<SeriesFile>(SeriesFile::read(path, "tsk"));
+    for (double x : c.sst_tv->x) if (!(x >= 250.0 && x <= 320.0)) throw std::runtime_error("cm1k: " + path + ": a temperature is outside 250 to 320 K (it must be in kelvin)");
+  }
+}
 } // namespace
 
 Config Config::from_namelist(const Namelist& nl) {
@@ -154,6 +180,7 @@ Config Config::from_namelist(const Namelist& nl) {
     // getnewdt shortens the step for this output too (and for hifrqfrq: cm1k_run warns)
     if (nl.getb("doazimavg", false)) unported("doazimavg = .true. with adapt_dt = 1");
   }
+  c.timax = nl.getr("timax", 0.0_r); c.run_time = nl.getr("run_time", -999.0_r);
   c.testcase = nl.geti("testcase");
   c.sgsmodel = nl.geti("sgsmodel");
   c.ptype = nl.geti("ptype");
@@ -193,12 +220,13 @@ Config Config::from_namelist(const Namelist& nl) {
     if (nl.getb(k, false)) unported(std::string(k) + " = .true.");
   if (nl.geti("ipbl", 0) != 0) unported("ipbl /= 0");
   if (nl.geti("iconly", 0) != 0) unported("iconly = " + nl.gets("iconly", ""));
+  if (nl.getb("do_lsnudge", false) && (nl.getb("do_lsforce_tv", false) || nl.getb("do_lsnudge_tv", false))) unported("do_lsnudge with do_lsforce_tv or do_lsnudge_tv");
   if (nl.getb("do_lsnudge", false)) c.nudging = read_nudging(nl);
   if (nl.geti("iprcl", 0) != 0) c.parcels = read_parcels(c, nl);
   if (c.cm1setup != 0 && c.cm1setup != 1) unported("cm1setup = " + std::to_string(c.cm1setup));
   if (c.cm1setup == 1 && c.sgsmodel != 0 && c.sgsmodel != 1) unported("sgsmodel = " + std::to_string(c.sgsmodel));
   if (c.icor < 0 || c.icor > 1) unported("icor = " + std::to_string(c.icor));
-  if (c.irdamp < 0 || c.irdamp > 1) unported("irdamp = " + std::to_string(c.irdamp));
+  if (c.irdamp < 0 || c.irdamp > 2) unported("irdamp = " + std::to_string(c.irdamp));
   if (c.lspgrad != 0 && c.lspgrad != 2) unported("lspgrad = " + std::to_string(c.lspgrad));
   if (c.apmasscon < 0 || c.apmasscon > 1) unported("apmasscon = " + std::to_string(c.apmasscon));
   for (int v : {c.advwenos, c.advwenov})
@@ -207,6 +235,9 @@ Config Config::from_namelist(const Namelist& nl) {
   // nudges theta and qv with domain means, 14 has time-dependent forcing
   if (c.testcase == 4 || c.testcase == 5 || c.testcase == 10 || c.testcase == 14) unported("testcase = " + std::to_string(c.testcase));
   if (c.irdamp == 0) c.rdalpha = 0.0_r;   // param.F
+  for (const char* k : {"do_lsforce", "do_qrfrc", "rad_fixed_sza", "rad_clearsky"})
+    if (nl.getb(k, false)) unported(std::string(k) + " = .true.");
+  read_time_varying(c, nl);
 
   // the drag and the surface fluxes enter through the sub-grid scheme
   if (c.bbc != 1 && !c.use_tke()) unported("bbc = " + std::to_string(c.bbc) + " without sgsmodel = 1");
@@ -215,19 +246,18 @@ Config Config::from_namelist(const Namelist& nl) {
   if (c.use_tke()) c.sgs = read_sgs(c, nl);
   if (c.bbc == 3) c.surface = read_surface(c, nl);
 
-  c.dolsw = (c.testcase >= 3 && c.testcase <= 7) || c.testcase == 16;
+  c.dolsw = (c.testcase >= 3 && c.testcase <= 7) || c.testcase == 16 || c.lsforce_tv;
   // Sandu and Stevens (2011): the subsidence needs the surface pressure of the sounding
-  if ((c.testcase == 16) != (nl.geti("isnd", 0) == 16)) unported("testcase = 16 without isnd = 16, or the reverse");
-  // param.F: isnd = 16 is isnd = 7 with snd_thl_qt = 1 (input_sounding has theta_l and total water). cm1k has no isnd = 17, and isnd = 7 only with snd_thl_qt = 0
-  const int thl_qt = nl.geti("snd_thl_qt", 0);
+  const int isnd = nl.geti("isnd", 0), thl_qt = nl.geti("snd_thl_qt", isnd == 16 ? 1 : 0);
+  if (c.testcase == 16 && isnd != 16) unported("testcase = 16 without isnd = 16");
+  if (isnd == 16 && c.testcase != 16 && c.testcase != 17) unported("isnd = 16 with testcase = " + std::to_string(c.testcase) + " (only 16 and 17)");
+  if (isnd == 7 && c.testcase != 0 && c.testcase != 17) unported("isnd = 7 with testcase = " + std::to_string(c.testcase) + " (only 0 and 17)");
+  if (isnd == 7 && c.testcase == 0 && (thl_qt == 1 || c.radopt != 0)) unported("testcase = 0 and isnd = 7 with snd_thl_qt = 1 or radiation");
   require_01("snd_thl_qt", thl_qt);
-  if (thl_qt == 1 && c.testcase != 16) unported("snd_thl_qt = 1 without isnd = 16");
-  if (c.testcase == 16 && c.ptype < 1) throw std::runtime_error("cm1k: isnd = 16 needs ptype >= 1: the sounding has a cloud");
-  if (c.testcase == 16) c.sounding = InputSounding::read(nl.input_path("input_sounding"));
-  if (nl.geti("isnd", 0) == 7) {
-    if (c.radopt != 0) unported("isnd = 7 with radiation");
-    c.sounding = InputSounding::read(nl.input_path("input_sounding"), true);
-  }
+  if (thl_qt == 1 && isnd != 7 && isnd != 16) throw std::runtime_error("cm1k: snd_thl_qt = 1 needs a sounding from input_sounding (isnd = 7 or 16)");
+  // (isnd = 16 always means theta_l and total water: param.F sets snd_thl_qt)
+  if (isnd == 7 || isnd == 16) c.sounding = InputSounding::read(nl.input_path("input_sounding"), isnd == 16 || thl_qt == 1);
+  if (c.sounding.thetal_qt && !c.sounding.empty() && c.ptype < 1) throw std::runtime_error("cm1k: a sounding in theta_l and total water needs ptype >= 1: it can have a cloud");
 
   const Real m = 1.0e-2_r, n = 1.0e6_r;
   switch (c.ptype) {
@@ -260,8 +290,8 @@ Config Config::from_namelist(const Namelist& nl) {
   c.fix_wdiff = nl.geti("fix_wdiff", 0) != 0;
   c.fix_free_slip = nl.geti("fix_free_slip", 1) != 0;   // on since cm1-ucla 1915afa (22 Dec 2026)
   c.fix_calm_znt = nl.geti("fix_calm_znt", 1) != 0;
-  c.fix_cloud_start = c.testcase == 16 && nl.geti("fix_cloud_start", 1) != 0;   // on since cm1-ucla f18f4d5 (22 Dec 2026)
-  c.fix_clip_water = nl.geti("fix_clip_water", 0) != 0;
+  c.fix_cloud_start = !c.sounding.empty() && c.sounding.thetal_qt && nl.geti("fix_cloud_start", 1) != 0;   // theta_l soundings have a cloud; on since cm1-ucla f18f4d5 (22 Dec 2026)
+  c.fix_clip_water = c.ptype == 5 && nl.geti("fix_clip_water", 1) != 0;   // Morrison only; on since cm1-ucla c07c3ce (23 Dec 2026)
   c.fix_top_subsidence = nl.geti("fix_top_subsidence", 0) != 0;
   // param.F checks rad_full_sun whatever radopt is
   if (const int fs = nl.geti("rad_full_sun", 1); fs != 0 && fs != 1)
