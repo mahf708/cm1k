@@ -39,6 +39,7 @@
 // Differences are over owned points. Exit status 1 if any exceeds the tolerance.
 
 #include "driver/cm1k_model.hpp"
+#include "driver/cm1k_nudging.hpp"
 #include "init/cm1k_init.hpp"
 #include "io/cm1k_output.hpp"
 #include "microphysics/cm1k_morrison_process.hpp"
@@ -424,6 +425,7 @@ void check_stages(Model& m, Physics& ph, const std::string& root, int step) {
     if (cfg.use_tke()) {
       m.ten().tketen.fill(0.0_r);
     }
+    if (cfg.idiss == 1) DissipativeHeating().add_tendencies(m);
     if (cfg.radopt == 2) {
       read_heating(m, ph, root, step);
       ph.radiation.add_tendencies(m);
@@ -431,6 +433,11 @@ void check_stages(Model& m, Physics& ph, const std::string& root, int step) {
     if (cfg.use_tke()) ph.sgs.add_tendencies(m);
     LargeScaleForcing lsf;
     if (cfg.testcase >= 1) lsf.add_tendencies(m);
+    if (cfg.nudging.on) {
+      Nudging nudge;
+      nudge.initialize(m);
+      nudge.add_tendencies(m);
+    }
     m.dyn().end_tendencies(m.dt());
     for (const auto& n : ten) compare(m, n, s1, n, "solve1");
     if (cfg.use_tke()) compare(m, "tketen", s1, "tketen", "solve1");

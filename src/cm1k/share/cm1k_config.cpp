@@ -1,6 +1,8 @@
 #include "cm1k_config.hpp"
 
 #include <cstdlib>
+#include <fstream>
+#include <sstream>
 #include <stdexcept>
 
 namespace cm1k {
@@ -83,6 +85,54 @@ Config::Radiation read_radiation(const Config& c, const Namelist& nl) {
   if (!(r.scratch_gib > 0.0 && r.scratch_gib < 1.0e4)) throw std::runtime_error("cm1k: CM1K_RRTMG_SCRATCH_GIB must be a positive number");
   return r;
 }
+
+// lsnudge.F: two times (s) in the second line, from the fifth on height (m), theta (K), qv (g/kg), u, v (m/s).
+// The profile is extended to the ground and to the model top (when it is used: driver/cm1k_nudging.cpp).
+Config::Nudging read_nudging(const Namelist& nl) {
+  Config::Nudging n;
+  n.on = true;
+  for (const char* k : {"do_lsnudge_u", "do_lsnudge_v", "do_lsnudge_th"})
+    if (nl.getb(k, false)) unported(std::string(k) + " = .true.");
+  if (!nl.getb("do_lsnudge_qv", false)) throw std::runtime_error("cm1k: do_lsnudge = .true. without a variable to nudge");
+  n.tau = nl.getr("lsnudge_tau"); n.start = nl.getr("lsnudge_start"); n.end = nl.getr("lsnudge_end");
+  n.ramp = nl.getr("lsnudge_ramp_time"); n.zmin = nl.getr("lsnudge_zmin", 0.0_r);
+  if (!(n.tau > 0.0_r)) throw std::runtime_error("cm1k: lsnudge_tau must be positive");
+  if (n.ramp > n.end-n.start) throw std::runtime_error("cm1k: lsnudge_ramp_time is longer than the nudging");
+  const std::string path = nl.input_path("lsnudge_0001.dat");
+  if (std::ifstream(nl.input_path("lsnudge_0002.dat"))) unported("more than one lsnudge file");
+  std::ifstream f(path);
+  if (!f) throw std::runtime_error("cm1k: cannot open " + path);
+  Real time2 = 0;
+  int number = 0;
+  for (std::string line; std::getline(f, line);) {
+    std::istringstream words(line);
+    if (++number == 2 && !(words >> n.time1 >> time2)) throw std::runtime_error("cm1k: " + path + ": no two times in the second line");
+    if (number < 5) continue;
+    Real z, th, qv, u, v;
+    if (!(words >> z)) continue;
+    if (!(words >> th >> qv >> u >> v)) throw std::runtime_error("cm1k: " + path + ": a line has fewer than 5 numbers: '" + line + "'");
+    if (!n.z.empty() && !(z > n.z.back())) throw std::runtime_error("cm1k: " + path + ": the heights do not increase at '" + line + "'");
+    n.z.push_back(z); n.qv.push_back(0.001_r*qv);
+  }
+  if (n.z.size() < 3) throw std::runtime_error("cm1k: " + path + " needs at least three levels");
+  if (time2 < n.end) throw std::runtime_error("cm1k: " + path + " ends before lsnudge_end");
+  return n;
+}
+
+Config::Parcels read_parcels(const Config& c, const Namelist& nl) {
+  Config::Parcels p;
+  p.on = true;
+  p.iorigin = nl.geti("iorigin");
+  for (const char* k : {"prcl_dxy", "prcl_dz", "prcl_z1", "prcl_z2"})
+    if (!nl.has(k)) throw std::runtime_error(std::string("cm1k: iprcl = 1 needs ") + k + " in &cm1k (CM1 sets the first positions in init3d.F)");
+  p.start = nl.getr("prcl_start", 0.0_r);
+  p.dxy = nl.getr("prcl_dxy"); p.dz = nl.getr("prcl_dz"); p.z1 = nl.getr("prcl_z1"); p.z2 = nl.getr("prcl_z2");
+  if (!(p.dxy > 0.0_r && p.dz > 0.0_r && p.z1 > 0.0_r && p.z2 >= p.z1)) throw std::runtime_error("cm1k: prcl_dxy, prcl_dz and prcl_z1 <= prcl_z2 must be positive");
+  // positions go out with the snapshots, so that both are from the same step
+  if (nl.getd("prclfrq", 0) != c.tapfrq) unported("prclfrq other than tapfrq");
+  if (p.iorigin < 1 || p.iorigin > 2) unported("iorigin = " + std::to_string(p.iorigin));
+  return p;
+}
 } // namespace
 
 Config Config::from_namelist(const Namelist& nl) {
@@ -113,6 +163,7 @@ Config Config::from_namelist(const Namelist& nl) {
   c.icor = nl.geti("icor");
   c.lspgrad = nl.geti("lspgrad");
   c.bbc = nl.geti("bbc"); c.tbc = nl.geti("tbc");
+  if (c.cm1setup >= 1 && nl.geti("sfcmodel") >= 1) c.bbc = 3;   // param.F: a surface model has the semi-slip boundary, whatever bbc says
   c.advwenos = nl.geti("advwenos"); c.advwenov = nl.geti("advwenov");
   c.fcor = nl.getr("fcor"); c.kdiv = nl.getr("kdiv"); c.alph = nl.getr("alph");
   c.rdalpha = nl.getr("rdalpha"); c.zd = nl.getr("zd");
@@ -124,18 +175,26 @@ Config Config::from_namelist(const Namelist& nl) {
 
   // options with exactly one ported value
   const std::pair<const char*, int> only[] = {
-    {"psolver", 3}, {"eqtset", 2}, {"imoist", 1}, {"idiff", 0}, {"hrdamp", 0}, {"axisymm", 0},
+    {"eqtset", 2}, {"imoist", 1}, {"idiff", 0}, {"hrdamp", 0}, {"axisymm", 0},
     {"wbc", 1}, {"ebc", 1}, {"sbc", 1}, {"nbc", 1}, {"stretch_x", 0}, {"stretch_y", 0}, {"iptra", 0},
-    {"idiss", 0}, {"rterm", 0},
+    {"rterm", 0},
     {"hadvordrs", 5}, {"vadvordrs", 5}, {"hadvordrv", 5}, {"vadvordrv", 5}, {"weno_order", 5}};
   for (const auto& [k, v] : only)
     if (nl.geti(k) != v) unported(std::string(k) + " = " + std::to_string(nl.geti(k)) + " (only " + std::to_string(v) + ")");
+  c.psolver = nl.geti("psolver");
+  if (c.psolver != 2 && c.psolver != 3) unported("psolver = " + std::to_string(c.psolver) + " (only 2 and 3)");
+  if (c.psolver == 2 && nl.geti("stretch_z") != 0) unported("psolver = 2 with stretch_z /= 0");
+  c.idiss = nl.geti("idiss");
+  require_01("idiss", c.idiss);
+  if (c.idiss == 1 && !c.use_tke()) unported("idiss = 1 without sgsmodel = 1");
   if (nl.getb("terrain_flag")) unported("terrain_flag = .true.");
   if (nl.geti("betaplane", 0) != 0) unported("betaplane = 1");
-  for (const char* k : {"do_ib", "do_lsnudge", "do_recycle_w", "do_recycle_s", "do_recycle_e", "do_recycle_n", "do_adapt_move"})
+  for (const char* k : {"do_ib", "do_recycle_w", "do_recycle_s", "do_recycle_e", "do_recycle_n", "do_adapt_move"})
     if (nl.getb(k, false)) unported(std::string(k) + " = .true.");
   if (nl.geti("ipbl", 0) != 0) unported("ipbl /= 0");
-  for (const char* k : {"iconly", "iprcl"}) if (nl.geti(k, 0) != 0) unported(std::string(k) + " = " + nl.gets(k, ""));
+  if (nl.geti("iconly", 0) != 0) unported("iconly = " + nl.gets("iconly", ""));
+  if (nl.getb("do_lsnudge", false)) c.nudging = read_nudging(nl);
+  if (nl.geti("iprcl", 0) != 0) c.parcels = read_parcels(c, nl);
   if (c.cm1setup != 0 && c.cm1setup != 1) unported("cm1setup = " + std::to_string(c.cm1setup));
   if (c.cm1setup == 1 && c.sgsmodel != 0 && c.sgsmodel != 1) unported("sgsmodel = " + std::to_string(c.sgsmodel));
   if (c.icor < 0 || c.icor > 1) unported("icor = " + std::to_string(c.icor));
@@ -159,12 +218,16 @@ Config Config::from_namelist(const Namelist& nl) {
   c.dolsw = (c.testcase >= 3 && c.testcase <= 7) || c.testcase == 16;
   // Sandu and Stevens (2011): the subsidence needs the surface pressure of the sounding
   if ((c.testcase == 16) != (nl.geti("isnd", 0) == 16)) unported("testcase = 16 without isnd = 16, or the reverse");
-  // param.F: isnd = 16 is isnd = 7 with snd_thl_qt = 1 (input_sounding has theta_l and total water). cm1k has no isnd = 7 or 17
+  // param.F: isnd = 16 is isnd = 7 with snd_thl_qt = 1 (input_sounding has theta_l and total water). cm1k has no isnd = 17, and isnd = 7 only with snd_thl_qt = 0
   const int thl_qt = nl.geti("snd_thl_qt", 0);
   require_01("snd_thl_qt", thl_qt);
   if (thl_qt == 1 && c.testcase != 16) unported("snd_thl_qt = 1 without isnd = 16");
   if (c.testcase == 16 && c.ptype < 1) throw std::runtime_error("cm1k: isnd = 16 needs ptype >= 1: the sounding has a cloud");
   if (c.testcase == 16) c.sounding = InputSounding::read(nl.input_path("input_sounding"));
+  if (nl.geti("isnd", 0) == 7) {
+    if (c.radopt != 0) unported("isnd = 7 with radiation");
+    c.sounding = InputSounding::read(nl.input_path("input_sounding"), true);
+  }
 
   const Real m = 1.0e-2_r, n = 1.0e6_r;
   switch (c.ptype) {

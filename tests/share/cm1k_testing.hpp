@@ -107,6 +107,23 @@ inline Namelist ss11_case(int nx, int ny) {
   return nl;
 }
 
+// Deep convection as in Mulhern et al. (2026): testcase = 0 with a sounding (isnd = 7), explicit acoustic steps, set
+// surface fluxes, dissipative heating, nudging of the vapour, and parcels. The sounding is made up, not one of theirs.
+inline Namelist shells_case(int nx, int ny) {
+  Namelist nl = rico_case(nx, ny);
+  const std::pair<const char*, const char*> kv[] = {{"testcase", "0"}, {"nz", "30"}, {"dx", "500.0"}, {"dy", "500.0"}, {"dz", "500.0"},
+    {"dtl", "4.0"}, {"isnd", "7"}, {"iwnd", "0"}, {"iorigin", "2"}, {"psolver", "2"}, {"icor", "0"}, {"lspgrad", "0"}, {"fcor", "0.0"},
+    {"iautoc", "1"}, {"ndcnst", "250.0"}, {"tconfig", "2"}, {"idiss", "1"}, {"bbc", "1"}, {"irdamp", "1"}, {"rdalpha", "0.00333"}, {"zd", "12000.0"},
+    {"cecd", "1"}, {"cnstcd", "0.001"}, {"cnstce", "0.001"}, {"set_flx", "1"}, {"cnst_shflx", "0.06"}, {"cnst_lhflx", "2.0e-4"}, {"tsk0", "302.0"},
+    {"radopt", "0"}, {"tapfrq", "40.0"}, {"prclfrq", "40.0"}, {"do_lsnudge", ".true."}, {"do_lsnudge_u", ".false."}, {"do_lsnudge_v", ".false."},
+    {"do_lsnudge_th", ".false."}, {"do_lsnudge_qv", ".true."}, {"lsnudge_tau", "21600.0"}, {"lsnudge_start", "0.0"}, {"lsnudge_end", "43200.0"},
+    {"lsnudge_ramp_time", "0.0"}, {"lsnudge_zmin", "3900.0"}, {"iprcl", "1"}, {"prcl_dxy", "1000.0"}, {"prcl_dz", "1000.0"}, {"prcl_z1", "100.0"},
+    {"prcl_z2", "10100.0"}};
+  for (const auto& x : kv) nl.set(x.first, x.second);
+  nl.set_dir(CM1K_TEST_SHARE_DIR "/shells");
+  return nl;
+}
+
 } // namespace cm1k::testing
 
 #endif

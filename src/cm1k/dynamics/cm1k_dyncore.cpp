@@ -318,7 +318,7 @@ void Dyncore::advance(Real dt, int nsound) {
     h_thv.end();
 
     Sound::Args a;
-    a.nrk = nrk; a.nsound = nsound; a.dt = dt; a.alph = m_c.alph; a.kdiv = m_c.kdiv; a.cp = m_k.cp;
+    a.nrk = nrk; a.nsound = nsound; a.psolver = m_c.psolver; a.dt = dt; a.alph = m_c.alph; a.kdiv = m_c.kdiv; a.cp = m_k.cp;
     a.uten = uten; a.vten = vten; a.wten = wten; a.piadv = sadv; a.thv = t11; a.ppterm = t22; a.ppten = m_t.ppten;
     m_sound.run(a, m_s, m_mean);
     w_boundaries(m_s.w3d);

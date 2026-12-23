@@ -135,9 +135,11 @@ void Sgs::initialize(Model& m) {
     r.add("t11", f.t11); r.add("t12", f.t12); r.add("t13", f.t13);
     r.add("t22", f.t22); r.add("t23", f.t23); r.add("t33", f.t33);
     r.add("tkesrc", f.tkesrc, Stagger::W);
+    m_heat = c.idiss == 1;
+    if (m_heat || m_keep) { f.dissten = a("dissten", 1); r.add("dissten", f.dissten, Stagger::W); }
     if (m_keep) {
-      f.nm = a("nm", 1); f.lenscl = a("lenscl", 1); f.dissten = a("dissten", 1); f.epst = a("epst", 1);
-      for (const auto& x : {f.nm, f.lenscl, f.dissten, f.epst}) r.add(x.label(), x, Stagger::W);
+      f.nm = a("nm", 1); f.lenscl = a("lenscl", 1); f.epst = a("epst", 1);
+      for (const auto& x : {f.nm, f.lenscl, f.epst}) r.add(x.label(), x, Stagger::W);
     }
     // level 1 is computed in the halo too, level nk+1 is always zero
     std::vector<HaloField> h{HaloField{f.kmh, Stagger::W, 1, kAll, 2, b.nk}, HaloField{f.khh, Stagger::W, 1, kFaces, 2, b.nk}};
@@ -173,7 +175,8 @@ void Sgs::initialize(Model& m) {
 // with diagnose(), so nothing is stored (11 three-dimensional fields).
 void Sgs::restart_fields(RestartFields& r) {
   for (const char* n : {"kmh", "kmv", "khh", "khv", "t11", "t12", "t13", "t22", "t23", "t33", "tkesrc"}) r.derived(n);
-  if (m_keep) for (const char* n : {"nm", "lenscl", "dissten", "epst"}) r.derived(n);
+  if (m_heat || m_keep) r.derived("dissten");
+  if (m_keep) for (const char* n : {"nm", "lenscl", "epst"}) r.derived(n);
 }
 
 void Sgs::diagnose(Model& m) {
@@ -204,7 +207,7 @@ void Sgs::viscosity(Model& m) {
   const auto f = m_f;
   const auto tkea = s.tkea;
   const auto grdscl = m_grdscl, rgrdscl = m_rgrdscl;
-  const bool keep = m_keep, aniso = cfg.sgs.tconfig == 2;
+  const bool keep = m_keep, keep_diss = m_keep || m_heat, aniso = cfg.sgs.tconfig == 2;
   const Real lenh = m_lenh;
   Kokkos::parallel_for("sgs_viscosity", box3(1, b.ni, 1, b.nj, 2, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
     constexpr Real tke_min = 1.0e-10_r, nm_min = 1.0e-6_r, small_len_frac = 0.001_r;
@@ -239,8 +242,8 @@ void Sgs::viscosity(Model& m) {
     if (keep) {
       f.nm(i, j, k) = nm;
       f.lenscl(i, j, k) = len;
-      f.dissten(i, j, k) = diss;
     }
+    if (keep_diss) f.dissten(i, j, k) = diss;
   });
 }
 
@@ -714,6 +717,40 @@ void Sgs::diffuse_scalars(Model& m) {
       }
     });
   }
+}
+
+//===========================================================================
+
+void DissipativeHeating::add_tendencies(Model& m) {
+  const auto& c = m.config();
+  const auto& b = m.grid().b;
+  const auto diss = m.fields().f3.at("dissten").a;
+  const auto thten1 = m.ten().thten1, ppi = m.state().ppi;
+  const auto qa = m.state().qa;
+  const auto pi0 = m.grid().pi0;
+  const bool semi_slip = c.bbc == 3;
+  const FArray2 ust = semi_slip ? m.fields().f2.at("ust") : FArray2();
+  const FArray2 znt = semi_slip ? m.fields().f2.at("znt") : FArray2();
+  const Real dz1 = m.grid().zf.to_host()(2)-m.grid().zf.to_host()(1);
+  const int nqv = c.nqv, nql1 = c.nql1, nql2 = c.nql2, nqs1 = c.nqs1, nqs2 = c.nqs2;
+  const Constants k0 = m.constants();
+  Kokkos::parallel_for("dissipative_heating", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+    auto sum = [&](int n1, int n2) {
+      if (n1 < 1 || n2 < n1) return Real(0);
+      Real q = qa(i, j, k, n1);
+      for (int n = n1 + 1; n <= n2; ++n) q = q+qa(i, j, k, n);
+      return q;
+    };
+    const Real cvm = k0.cv+k0.cvv*qa(i, j, k, nqv)+k0.cpl*sum(nql1, nql2)+k0.cpi*sum(nqs1, nqs2);
+    Real eps;
+    if (semi_slip && k == 1) {
+      const Real us = ust(i, j), z0 = znt(i, j);
+      eps = (us*us*us)*libm::log((dz1+z0)/z0)/(phys::karman*dz1);
+    } else {
+      eps = 0.5_r*(diss(i, j, k)+diss(i, j, k + 1));
+    }
+    thten1(i, j, k) = thten1(i, j, k)+eps/( k0.cpdcv*cvm*(pi0(k)+ppi(i, j, k)) );
+  });
 }
 
 } // namespace cm1k

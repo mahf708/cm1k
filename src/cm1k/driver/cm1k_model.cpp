@@ -1,6 +1,8 @@
 #include "driver/cm1k_model.hpp"
 
 #include "driver/cm1k_budget.hpp"
+#include "driver/cm1k_nudging.hpp"
+#include "driver/cm1k_parcels.hpp"
 #include "driver/cm1k_swaths.hpp"
 #include "microphysics/cm1k_morrison_process.hpp"
 #include "radiation/cm1k_radiation.hpp"
@@ -243,9 +245,12 @@ void Model::add_default_processes(bool keep_sgs_terms) {
   if (m_c.ptype == 0) add(std::make_unique<PositiveVapor>());
   if (m_c.ptype == 5) add(std::make_unique<MorrisonProcess>());
   if (m_c.bbc == 3) add(std::make_unique<Surface>());
+  if (m_c.idiss == 1) add(std::make_unique<DissipativeHeating>());
   if (m_c.radopt == 2) add(std::make_unique<Radiation>());
   if (m_c.use_tke()) add(std::make_unique<Sgs>(keep_sgs_terms));
   if (m_c.testcase >= 1) add(std::make_unique<LargeScaleForcing>());
+  if (m_c.nudging.on) add(std::make_unique<Nudging>());
+  if (m_c.parcels.on) add(std::make_unique<Parcels>());
   if (!m_c.swaths.empty()) add(std::make_unique<Swaths>());
   if (m_c.budgets) {
     auto b = std::make_unique<Budget>();

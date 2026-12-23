@@ -8,9 +8,9 @@
 
 namespace cm1k {
 
-int acoustic_steps(Real dx, Real dy, double dbldt, double* shortened) {
+int acoustic_steps(Real dx, Real dy, double dbldt, double* shortened, Real dz) {
   constexpr int max_nsound = 192;
-  const Real dtsm = 0.60_r * std::min(dx, dy) / 360.0_r;
+  const Real dtsm = dz > 0.0_r ? 0.50_r * std::min(std::min(dx, dy), dz) / 360.0_r : 0.60_r * std::min(dx, dy) / 360.0_r;
   int nsound = std::max(int(std::lround(dbldt / dtsm)), 4);
   if (nsound % 2 != 0) nsound = nsound + 1;
   if (dbldt / Real(nsound) > dtsm) nsound = nsound + 2;
@@ -199,6 +199,7 @@ void Sound::run(const Args& a, const State& s, const MassFlux& avg) {
     nloop = a.nrk == 2 ? a.nsound / 2 : a.nsound;
     dts = dt / a.nsound;
   }
+  if (a.psolver == 2) { run_explicit(a, s, avg, nloop, dts); return; }
 
   const auto mf = m_g.mf, c1 = m_g.c1, c2 = m_g.c2;
   const auto mm = m_w.w1, gam = m_w.w2, piv = m_w.w3, ppd = m_w.w4, fpk = m_w.w5;
@@ -274,6 +275,92 @@ void Sound::run(const Args& a, const State& s, const MassFlux& avg) {
                       w, wa, pp, u3d, v3d, w3d, pp3d, ppx, piadv, thv, ppterm, ppten, wten, mm, gam, piv, fpk, ppd, rrw};
     Kokkos::parallel_for("sound_up", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) { sweep.up(i, j); });
     Kokkos::parallel_for("sound_down", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) { sweep.down(i, j); });
+    if (!last) m_ppd.start();
+  }
+}
+
+// sounde.F: forward-backward steps, all explicit. u, v and w from the pressure of
+// the last step, then the pressure from the new velocities.
+void Sound::run_explicit(const Args& a, const State& s, const MassFlux& avg, int nloop, Real dts) {
+  const auto& b = m_g.b;
+  const int ni = b.ni, nj = b.nj, nk = b.nk;
+  const Real rdx = m_g.rdx, rdy = m_g.rdy, rdz = m_g.rdz, kdiv = a.kdiv, cp = a.cp;
+  const auto mh = m_g.mh, mf = m_g.mf, c1 = m_g.c1, c2 = m_g.c2, rr0 = m_g.rr0, rf0 = m_g.rf0;
+  const auto ppd = m_w.w4;
+  const auto rru = avg.u, rrv = avg.v, rrw = avg.w;
+  const auto u3d = s.u3d, v3d = s.v3d, w3d = s.w3d, pp3d = s.pp3d, wa = s.wa, ppx = s.ppx;
+  const auto uten = a.uten, vten = a.vten, wten = a.wten;
+  const auto piadv = a.piadv, ppten = a.ppten, thv = a.thv, ppterm = a.ppterm;
+
+  //  vertical advection of pi in the pressure equation: pk1 * w(k) + pk2 * w(k+1)
+  const auto col = m_col;
+  Kokkos::parallel_for("sounde_columns", Kokkos::RangePolicy<ExeSpace>(1, nk + 1), KOKKOS_LAMBDA(int k) {
+    col(1, k) =  dts*rdz*mh(k)*rr0(k)*rf0(k + 1)*(1.0_r-c1(k + 1));
+    col(2, k) = -dts*rdz*mh(k)*rr0(k)*rf0(k + 1)*c2(k + 1);
+    col(3, k) =  dts*rdz*mh(k)*rr0(k)*rf0(k)*c1(k);
+    col(4, k) =  dts*rdz*mh(k)*rr0(k)*rf0(k)*(c2(k)-1.0_r);
+  });
+
+  const Real tem1 = rdx * cp * 0.5_r;
+  const Real tem2 = rdy * cp * 0.5_r;
+  const Real temx = dts * 0.5_r * rdx;
+  const Real temy = dts * 0.5_r * rdy;
+  const Real tavg = 1.0_r / Real(nloop);
+
+  for (int n = 1; n <= nloop; ++n) {
+    const bool first = (n == 1), last = (n == nloop), save_ppx = last && a.nrk == 3;
+    const auto u = first ? s.ua : u3d, v = first ? s.va : v3d, w = first ? wa : w3d, pp = first ? s.ppi : pp3d;
+    const auto pd = first ? ppx : ppd;
+    if (!first) m_ppd.end();
+    Kokkos::parallel_for("sound_uv", box3(1, ni + 1, 1, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+      const Real pc = pd(i, j, k), tc = thv(i, j, k);
+      if (j <= nj) {
+        const Real x = u(i, j, k) + dts * (uten(i, j, k)
+                       - tem1 * (pc - pd(i - 1, j, k))
+                             * (tc + thv(i - 1, j, k)));
+        u3d(i, j, k) = x;
+        const Real sum = (first ? 0.0_r : rru(i, j, k)) + x;
+        rru(i, j, k) = last ? sum * tavg : sum;
+      }
+      if (i <= ni) {
+        const Real x = v(i, j, k) + dts * (vten(i, j, k)
+                       - tem2 * (pc - pd(i, j - 1, k))
+                             * (tc + thv(i, j - 1, k)));
+        v3d(i, j, k) = x;
+        const Real sum = (first ? 0.0_r : rrv(i, j, k)) + x;
+        rrv(i, j, k) = last ? sum * tavg : sum;
+      }
+    });
+
+    Kokkos::parallel_for("sounde_w", box3(1, ni, 1, nj, 2, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+      const Real x = w(i, j, k)+dts*( wten(i, j, k)
+                       -(rdz*cp*mf(k))*(pd(i, j, k)-pd(i, j, k - 1))
+                             *(c2(k)*thv(i, j, k)+c1(k)*thv(i, j, k - 1)) );
+      w3d(i, j, k) = x;
+      const Real sum = (first ? 0.0_r : rrw(i, j, k)) + x;
+      rrw(i, j, k) = last ? sum * tavg : sum;
+    });
+    Kokkos::parallel_for("sounde_p", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+      const Real pc = piadv(i, j, k);
+      const Real pk1 = k == 1  ? 0.0_r : col(3, k)*piadv(i, j, k - 1)+col(4, k)*pc;
+      const Real pk2 = k == nk ? 0.0_r : col(2, k)*piadv(i, j, k + 1)+col(1, k)*pc;
+      const Real uw = u3d(i, j, k), ue = u3d(i + 1, j, k), vs = v3d(i, j, k), vn = v3d(i, j + 1, k);
+      const Real wb = w3d(i, j, k), wt = w3d(i, j, k + 1);     // zero at the ground and the top (w_boundaries)
+      Real div = ( (ue-uw)*rdx+(vn-vs)*rdy )+(wt-wb)*rdz*mh(k);
+      if (Kokkos::fabs(div) < smeps) div = 0.0_r;
+      const Real delp = dts*( ppten(i, j, k)-ppterm(i, j, k)*div )
+         +( -( uw*(pc-piadv(i - 1, j, k))
+              +ue*(piadv(i + 1, j, k)-pc) )*temx
+            -( vs*(pc-piadv(i, j - 1, k))
+              +vn*(piadv(i, j + 1, k)-pc) )*temy )
+         +( wb*pk1+wt*pk2 );
+      Real x = pp(i, j, k)+delp;
+      if (Kokkos::fabs(x) < smeps) x = 0.0_r;
+      pp3d(i, j, k) = x;
+      const Real damp = kdiv*delp;
+      if (!last) ppd(i, j, k) = x+damp;
+      if (save_ppx) ppx(i, j, k) = damp;
+    });
     if (!last) m_ppd.start();
   }
 }

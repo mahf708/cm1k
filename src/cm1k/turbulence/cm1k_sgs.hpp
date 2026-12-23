@@ -60,12 +60,21 @@ public:
   void diffuse_scalars(Model& m);
 
 private:
-  bool m_keep;
+  bool m_keep, m_heat = false;          // m_heat: keep dissten for DissipativeHeating (idiss = 1)
   SgsFields m_f;
   FArray1 m_grdscl, m_rgrdscl;          // grid length scale on w levels and its inverse
   FArray1 m_thoff;                      // th0 - th0r
   Real m_lenh = 0;                      // horizontal length scale (tconfig = 2)
   HaloExchange m_halo;
+};
+
+// idiss = 1 (solve1.F): the sub-grid TKE that was dissipated heats the air. In
+// the lowest layer the dissipation is that of the log layer. Uses dissten, ust
+// and znt of the end of the last step.
+class DissipativeHeating : public Process {
+public:
+  std::string name() const override { return "dissipative_heating"; }
+  void add_tendencies(Model& m) override;
 };
 
 } // namespace cm1k

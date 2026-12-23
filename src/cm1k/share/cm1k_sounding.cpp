@@ -24,7 +24,7 @@ Real to_real(const std::string& s, const std::string& path) {
 }
 } // namespace
 
-InputSounding InputSounding::read(const std::string& path) {
+InputSounding InputSounding::read(const std::string& path, bool surface_twice) {
   std::ifstream f(path);
   if (!f) throw std::runtime_error("cm1k: cannot open " + path);
   InputSounding s;
@@ -41,7 +41,7 @@ InputSounding InputSounding::read(const std::string& path) {
       s.z = {0.0_r}; s.thl = {x[1]}; s.qt = {x[2]/1000.0_r}; s.u = {0.0_r}; s.v = {0.0_r};
       surface = false;
     } else {
-      if (!(x[0] > s.z.back())) throw std::runtime_error("cm1k: " + path + ": the heights do not increase at '" + line + "'");
+      if (!(x[0] > s.z.back()) && !(surface_twice && s.levels() == 1 && x[0] == 0.0_r)) throw std::runtime_error("cm1k: " + path + ": the heights do not increase at '" + line + "'");
       s.z.push_back(x[0]); s.thl.push_back(x[1]); s.qt.push_back(x[2]/1000.0_r); s.u.push_back(x[3]); s.v.push_back(x[4]);
     }
   }

@@ -90,7 +90,7 @@ TEST_CASE("Options that are not ported throw", "[config]") {
   REQUIRE(c.nx == 16);
   REQUIRE(c.numq == 1);
   const std::pair<const char*, const char*> bad[] = {
-    {"psolver", "2"}, {"wbc", "2"}, {"terrain_flag", ".true."}, {"adapt_dt", "2"}, {"ptype", "3"}, {"hadvordrs", "6"},
+    {"psolver", "4"}, {"wbc", "2"}, {"terrain_flag", ".true."}, {"adapt_dt", "2"}, {"ptype", "3"}, {"hadvordrs", "6"},
     {"idiss", "1"}, {"rterm", "1"}, {"testcase", "14"}, {"do_lsnudge", ".true."}, {"stretch_x", "1"},
     {"imove", "2"}, {"iconly", "1"}, {"iprcl", "1"}, {"bbc", "2"}, {"bbc", "3"}, {"tbc", "2"}, {"rad_full_sun", "2"}, {"snd_thl_qt", "1"}};
   for (const auto& [k, v] : bad) {

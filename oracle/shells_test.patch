@@ -1,0 +1,39 @@
+--- a/cm1r21.0/src/init3d.F
++++ b/cm1r21.0/src/init3d.F
+@@ -365,9 +365,9 @@
+         if(dowr) write(outfile,*) '  npvals,nparcels = ',npvals,nparcels
+         if(dowr) write(outfile,*) '  Initial parcel locations (x,y,z):'
+         n = 0
+-        do k=1,10
+-        do j=1,60
+-        do i=1,60
++        do k=1,12
++        do j=1,12
++        do i=1,12
+           n = n + 1
+           if(n.gt.nparcels)then
+             if(dowr) write(outfile,*)
+@@ -377,9 +377,9 @@
+             if(dowr) write(outfile,*)
+             call stopcm1
+           endif
+-          pdata(n,prx) = minx + 2000.0*(i-1)
+-          pdata(n,pry) = miny + 2000.0*(j-1)
+-          pdata(n,prz) = zh(1,1,1) + 1000.0*(k-1)
++          pdata(n,prx) = minx + 1000.0*(i-1)
++          pdata(n,pry) = miny + 1000.0*(j-1)
++          pdata(n,prz) = 50.0 + 1000.0*(k-1)
+ !!!          if(dowr) write(outfile,*) n,pdata(n,prx),pdata(n,pry),pdata(n,prz)
+         enddo
+         enddo
+--- a/cm1r21.0/src/solve1.F
++++ b/cm1r21.0/src/solve1.F
+@@ -1654,7 +1654,7 @@
+       if( donudge .and. do_lsnudge_qv .and. imoist.eq.1 )then
+         if( myid.eq.0 ) print *,'  applying large-scale nudging of qv, lsnudge_count = ',lsnudge_count
+         rdt = 1.0/dt
+-        do k=1,nk
++        do k=40,nk
+           tem1 = -lsnudgefac*( qavg(k,nqv)-lsnudge_qv(k,lsnudge_count) )/(lsnudge_tau)
+           ! apply nudging tendency:
+           do j=1,nj
