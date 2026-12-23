@@ -333,6 +333,24 @@ TEST_CASE("fix_top_subsidence: vapour added to the top level is replaced from ab
   REQUIRE(1.0 - fixed == Approx(2.0*growth).epsilon(0.1));
 }
 
+TEST_CASE("fix_top_subsidence: the start profile stays in balance at the top", "[fixes]") {
+  // Above 3260 m RICO's subsidence of the linear vapour profile balances the large-scale moistening
+  const Decomp d = testing::decomp(18, 16);
+  Namelist nl = testing::rico_case(18, 16);
+  nl.set("radopt", "0");
+  nl.set("fix_top_subsidence", "1");
+  auto m = start(nl, d, false);
+  const int nk = m->config().nz;
+  const auto qv = [&](int k) { return level_mean(*m, m->state().qa.slice(m->config().nqv), k); };
+  const double top = qv(nk), next = qv(nk - 1);
+  while (m->mtime() < 59.9) m->step();
+  const double subsided = 60.0*0.005*(next - top)/60.0;   // w = -5 mm/s, dz = 60 m
+  INFO(top << " " << next << " " << subsided << " changes " << qv(nk) - top << " " << qv(nk - 1) - next);
+  REQUIRE(subsided > 0);
+  REQUIRE(std::abs(qv(nk) - top) < 0.1*subsided);
+  REQUIRE(std::abs(qv(nk - 1) - next) < 0.1*subsided);
+}
+
 TEST_CASE("Index seeds do not depend on the decomposition", "[rad_index_seeds]") {
   Namelist nl = wet();
   nl.set("rad_index_seeds", "1");

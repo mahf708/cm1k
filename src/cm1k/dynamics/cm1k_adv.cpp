@@ -37,6 +37,7 @@ FArray1 theta_offset(const Grid& g) {
 Real above_top(const Grid& g, const FArray1& profile) {
   const auto a = profile.to_host(), zh = g.zh.to_host(), zf = g.zf.to_host();
   const int nk = g.b.nk;
+  if (zh(nk) <= zh(nk - 1)) return 0.0_r;       // the grid is not set yet
   return a(nk)+(a(nk)-a(nk - 1))*(zf(nk + 1)-zf(nk))/(zh(nk)-zh(nk - 1));
 }
 } // namespace
@@ -108,8 +109,8 @@ struct Subsidence {
     if (k <= 1 || k > nk) return 0.0_r;
     if (k < nk && wprof(k) <= 0.0_r)
       return rf0(k)*wprof(k)*upstrpd(a[n + 1], a[n], a[n - 1], weps);
-    // from upstream; CM1's mean of the top two levels lets differences between them grow
-    if (fix_top && k == nk && wprof(k) <= 0.0_r) return rf0(k)*wprof(k)*a[n];
+    // as at the faces below; CM1's mean of the top two levels lets differences between them grow
+    if (fix_top && k == nk && wprof(k) <= 0.0_r) return rf0(k)*wprof(k)*upstrpd(above_top, a[n], a[n - 1], weps);
     if (k == 2 || k == nk)
       return rf0(k)*wprof(k)*(c1(k)*a[n - 1]+c2(k)*a[n]);
     return rf0(k)*wprof(k)*upstrpd(a[n - 2], a[n - 1], a[n], weps);
@@ -429,7 +430,7 @@ void Advection::moisture(int nrk, Real dt, const MassFlux& f, const State& s, co
 }
 
 void Advection::tke(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t) {
-  const auto a = velocity_transport(m_c, m_g, m_wprof, 0.0_r, f);
+  const auto a = velocity_transport(m_c, m_g, m_wprof, 0.0_r, f);     // no subsidence of TKE, as in CM1
   const auto& b = m_g.b;
   if (use_weno(m_c.advwenos, nrk)) tke_kernel<true>(b, a, dt, s.tke3d, s.tkea, t.tketen, m_w.w1);
   else                             tke_kernel<false>(b, a, dt, s.tke3d, s.tkea, t.tketen, m_w.w1);
