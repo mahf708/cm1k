@@ -32,6 +32,13 @@ FArray1 theta_offset(const Grid& g) {
   });
   return off;
 }
+
+// A profile continued linearly to one level above the top
+Real above_top(const Grid& g, const FArray1& profile) {
+  const auto a = profile.to_host(), zh = g.zh.to_host(), zf = g.zf.to_host();
+  const int nk = g.b.nk;
+  return a(nk)+(a(nk)-a(nk - 1))*(zf(nk + 1)-zf(nk))/(zh(nk)-zh(nk - 1));
+}
 } // namespace
 
 Advection::Advection(const Config& c, const Decomp& d, const Grid& g, const Forcing& f, const DynScratch& w)
@@ -40,6 +47,7 @@ Advection::Advection(const Config& c, const Decomp& d, const Grid& g, const Forc
 {
   if (g.b.nk < 5) throw std::runtime_error("cm1k advection: nk must be at least 5");
   m_thoff = theta_offset(g);
+  m_above = {above_top(g, m_thoff), max2(0.0_r, above_top(g, g.qv0)), above_top(g, g.u0), above_top(g, g.v0)};
   m_count = Kokkos::View<int, Device>("limiter_count");
 }
 
@@ -92,6 +100,7 @@ struct Subsidence {
   int nk;
   Real rdz;
   FArray1 wprof, c1, c2, mh, rr0, rf0;
+  Real above_top;       // the start profile one level above the top; fix_top_subsidence
 
   // through the w level k at offset n from the pencil's point
   KOKKOS_FORCEINLINE_FUNCTION Real flux(int k, int n, const Pencil& a, Real weps) const {
@@ -99,21 +108,23 @@ struct Subsidence {
     if (k <= 1 || k > nk) return 0.0_r;
     if (k < nk && wprof(k) <= 0.0_r)
       return rf0(k)*wprof(k)*upstrpd(a[n + 1], a[n], a[n - 1], weps);
-    // fix_top_subsidence: from upstream, the top level itself. CM1's mean makes the difference of the top two levels grow
+    // from upstream; CM1's mean of the top two levels lets differences between them grow
     if (fix_top && k == nk && wprof(k) <= 0.0_r) return rf0(k)*wprof(k)*a[n];
     if (k == 2 || k == nk)
       return rf0(k)*wprof(k)*(c1(k)*a[n - 1]+c2(k)*a[n]);
     return rf0(k)*wprof(k)*upstrpd(a[n - 2], a[n - 1], a[n], weps);
   }
   KOKKOS_FORCEINLINE_FUNCTION Real operator()(int k, const Pencil& a, Real weps) const {
+    // CM1 has no inflow at the lid
+    if (fix_top && k == nk && wprof(k) <= 0.0_r) return -wprof(k)*(above_top-a[0])*rdz*mh(k);
     const Real div = (rf0(k + 1)*wprof(k + 1)-rf0(k)*wprof(k))*rdz*mh(k);
     return ( -(flux(k + 1, 1, a, weps)-flux(k, 0, a, weps))*rdz*mh(k)
              +a[0]*div )*rr0(k);
   }
 };
 
-Subsidence subsidence(const Config& c, const Grid& g, const FArray1& wprof) {
-  return {c.dolsw, c.fix_top_subsidence, g.b.nk, g.rdz, wprof, g.c1, g.c2, g.mh, g.rr0, g.rf0};
+Subsidence subsidence(const Config& c, const Grid& g, const FArray1& wprof, Real above_top) {
+  return {c.dolsw, c.fix_top_subsidence, g.b.nk, g.rdz, wprof, g.c1, g.c2, g.mh, g.rr0, g.rf0, above_top};
 }
 
 //------------------------------------------------------------------------------
@@ -246,8 +257,8 @@ void limiter_kernels(const Bounds& b, const ScalarTransport& a, Real dt, const S
   });
 }
 
-ScalarTransport scalar_transport(const Config& c, const Grid& g, const FArray1& wprof, const MassFlux& f, bool pdef) {
-  return {f, subsidence(c, g, wprof), g.c1, g.c2, g.rho0, g.rr0, pdef};
+ScalarTransport scalar_transport(const Config& c, const Grid& g, const FArray1& wprof, Real above_top, const MassFlux& f, bool pdef) {
+  return {f, subsidence(c, g, wprof, above_top), g.c1, g.c2, g.rho0, g.rr0, pdef};
 }
 
 //------------------------------------------------------------------------------
@@ -325,13 +336,13 @@ struct VelocityTransport {
   }
 };
 
-VelocityTransport velocity_transport(const Config& c, const Grid& g, const FArray1& wprof, const MassFlux& f) {
-  return {f, subsidence(c, g, wprof), g.c1, g.c2, g.mf, g.rr0, g.rrf0, double(100.0_r*phys::epsilon)};
+VelocityTransport velocity_transport(const Config& c, const Grid& g, const FArray1& wprof, Real above_top, const MassFlux& f) {
+  return {f, subsidence(c, g, wprof, above_top), g.c1, g.c2, g.mf, g.rr0, g.rrf0, double(100.0_r*phys::epsilon)};
 }
 
 template <bool W>
-void velocity_kernels(const Config& c, const Bounds& b, const VelocityTransport& a, const State& s, const Tendencies& t,
-                      const FArray3& buoy, const FArray3& uten, const FArray3& vten, const FArray3& wten) {
+void velocity_kernels(const Config& c, const Bounds& b, const VelocityTransport& a, const VelocityTransport& av, const State& s,
+                      const Tendencies& t, const FArray3& buoy, const FArray3& uten, const FArray3& vten, const FArray3& wten) {
   const auto u3d = s.u3d, v3d = s.v3d, w3d = s.w3d, uten1 = t.uten1, vten1 = t.vten1, wten1 = t.wten1;
   const bool cor = c.icor == 1;
   const Real fcor = c.fcor, umove = c.umove, vmove = c.vmove;
@@ -346,7 +357,7 @@ void velocity_kernels(const Config& c, const Bounds& b, const VelocityTransport&
     Real ten = vten1(i, j, k);
     if (cor) ten = ten-fcor*( 0.25_r*( (u3d(i, j  , k)+u3d(i + 1, j  , k))
                                       +(u3d(i, j - 1, k)+u3d(i + 1, j - 1, k)) ) + umove );
-    vten(i, j, k) = a.horizontal<W, 0>(i, j, k, v3d, ten);
+    vten(i, j, k) = av.horizontal<W, 0>(i, j, k, v3d, ten);
   });
   Kokkos::parallel_for(W ? "advance_w_weno" : "advance_w", box3(1, ni, 1, nj, 2, nk), KOKKOS_LAMBDA(int i, int j, int k) {
     wten(i, j, k) = a.w<W>(i, j, k, w3d, wten1(i, j, k))+(a.c1(k)*buoy(i, j, k - 1)+a.c2(k)*buoy(i, j, k));
@@ -374,13 +385,13 @@ void copy(const Bounds& b, int k1, int k2, const FArray3& from, const FArray3& t
 
 void Advection::velocities(int nrk, const MassFlux& f, const State& s, const Tendencies& t, const FArray3& buoy,
                            const FArray3& uten, const FArray3& vten, const FArray3& wten) {
-  const auto a = velocity_transport(m_c, m_g, m_wprof, f);
-  if (use_weno(m_c.advwenov, nrk)) velocity_kernels<true>(m_c, m_g.b, a, s, t, buoy, uten, vten, wten);
-  else                             velocity_kernels<false>(m_c, m_g.b, a, s, t, buoy, uten, vten, wten);
+  const auto a = velocity_transport(m_c, m_g, m_wprof, m_above.u, f), av = velocity_transport(m_c, m_g, m_wprof, m_above.v, f);
+  if (use_weno(m_c.advwenov, nrk)) velocity_kernels<true>(m_c, m_g.b, a, av, s, t, buoy, uten, vten, wten);
+  else                             velocity_kernels<false>(m_c, m_g.b, a, av, s, t, buoy, uten, vten, wten);
 }
 
 void Advection::theta(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t, const FArray3& thterm) {
-  const auto a = scalar_transport(m_c, m_g, m_wprof, f, false);
+  const auto a = scalar_transport(m_c, m_g, m_wprof, m_above.theta, f, false);
   const double weps = double(10.0_r*phys::epsilon);
   const auto& b = m_g.b;
   if (use_weno(m_c.advwenos, nrk)) theta_kernel<true>(b, a, dt, weps, m_thoff, s.th3d, s.tha, t.thten1, thterm, m_w.w1);
@@ -391,7 +402,7 @@ void Advection::theta(int nrk, Real dt, const MassFlux& f, const State& s, const
 void Advection::moisture(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t,
                          const std::vector<Levels>& levels) {
   const bool weno = use_weno(m_c.advwenos, nrk), pdef = (nrk == phys::nrkmax);
-  const auto a = scalar_transport(m_c, m_g, m_wprof, f, pdef);
+  auto a = scalar_transport(m_c, m_g, m_wprof, 0.0_r, f, pdef);
   const auto& b = m_g.b;
   // a work array holds the list, with one int per owned point
   static_assert(sizeof(Real) >= sizeof(int));
@@ -399,6 +410,7 @@ void Advection::moisture(int nrk, Real dt, const MassFlux& f, const State& s, co
   for (int n = 1; n <= m_c.numq; ++n) {
     const Levels lev = levels[n - 1];
     if (lev.empty()) continue;
+    a.sub.above_top = n == m_c.nqv ? m_above.qv : 0.0_r;
     const Species q{species(s.q3d, n), species(s.qa, n), species(t.qten, n), double(m_c.qmag[n - 1]*phys::epsilon), n != m_c.nqv,
                     m_w.w1, m_w.w2, m_w.w3, m_w.w4, list, m_count, lev};
     if (weno && pdef) species_kernel<true, true>(b, a, dt, q);
@@ -417,7 +429,7 @@ void Advection::moisture(int nrk, Real dt, const MassFlux& f, const State& s, co
 }
 
 void Advection::tke(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t) {
-  const auto a = velocity_transport(m_c, m_g, m_wprof, f);
+  const auto a = velocity_transport(m_c, m_g, m_wprof, 0.0_r, f);
   const auto& b = m_g.b;
   if (use_weno(m_c.advwenos, nrk)) tke_kernel<true>(b, a, dt, s.tke3d, s.tkea, t.tketen, m_w.w1);
   else                             tke_kernel<false>(b, a, dt, s.tke3d, s.tkea, t.tketen, m_w.w1);

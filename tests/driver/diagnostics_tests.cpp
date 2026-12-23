@@ -302,9 +302,10 @@ TEST_CASE("The corrections of CM1 act only where they should", "[fixes]") {
   REQUIRE(sum("fix_clip_water") != stock);      // advection leaves negative cloud water next to clouds
 }
 
-TEST_CASE("fix_top_subsidence: the top level keeps its difference from the level below", "[fixes]") {
+TEST_CASE("fix_top_subsidence: vapour added to the top level is replaced from above", "[fixes]") {
   const Decomp d = testing::decomp(18, 16);
-  // Vapour added to the whole top level: how much of it is there after a minute. CM1's subsidence makes it grow at |w|/(2 dz).
+  // Vapour added to the whole top level: how much of it is there after a minute. CM1's subsidence makes it grow at
+  // |w|/(2 dz); with the start profile coming in it decays at |w|/dz.
   // It is little, because its buoyancy moves the air: 1e-3 would leave 1.0006 of it at first, with no growth later.
   auto kept = [&](const char* fix) {
     double q[2];
@@ -328,8 +329,8 @@ TEST_CASE("fix_top_subsidence: the top level keeps its difference from the level
   const double growth = 60.0*0.005/(2.0*60.0);   // w = -5 mm/s, dz = 60 m
   const double stock = kept("0"), fixed = kept("1");
   INFO(stock << " " << fixed);
-  REQUIRE(stock - fixed == Approx(growth).epsilon(0.1));
-  REQUIRE(fixed <= 1.0 + 0.1*growth);
+  REQUIRE(stock - 1.0 == Approx(growth).epsilon(0.1));
+  REQUIRE(1.0 - fixed == Approx(2.0*growth).epsilon(0.1));
 }
 
 TEST_CASE("Index seeds do not depend on the decomposition", "[rad_index_seeds]") {
