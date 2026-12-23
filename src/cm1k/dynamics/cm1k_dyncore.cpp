@@ -94,7 +94,17 @@ void Dyncore::begin_tendencies() {
   const auto ua = m_s.ua, va = m_s.va, wa = m_s.wa, tha = m_s.tha;
   const auto u0 = m_g.u0, v0 = m_g.v0, tauh = m_g.tauh, taus = m_g.taus, tauf = m_g.tauf;
   m_t.qten.fill(0.0_r);
-  if (m_c.irdamp == 1) {
+  if (m_c.irdamp == 2 || m_c.lsnudge_tv) m_means.compute(m_c, m_d, m_g, m_s);
+  if (m_c.irdamp == 2) {                           // toward the domain means
+    const Real rdalpha = m_c.rdalpha;
+    const auto uavg = m_means.u, vavg = m_means.v, thavg = m_means.th, th0 = m_g.th0;
+    Kokkos::parallel_for("rdamp_means", box3(1, ni + 1, 1, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+      uten1(i, j, k) = -rdalpha*tauh(k)*(ua(i, j, k)-uavg(k));
+      vten1(i, j, k) = -rdalpha*tauh(k)*(va(i, j, k)-vavg(k));
+      wten1(i, j, k) = -rdalpha*tauf(k)*wa(i, j, k);
+      thten1(i, j, k) = -rdalpha*taus(k)*((th0(k)-thavg(k))+tha(i, j, k));
+    });
+  } else if (m_c.irdamp == 1) {
     const Real rdalpha = m_c.rdalpha;
     Kokkos::parallel_for("rdamp", box3(1, ni + 1, 1, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
       uten1(i, j, k) = -rdalpha*tauh(k)*(ua(i, j, k)-u0(k));

@@ -13,6 +13,8 @@ class RestartFields;
 // hooks in the order the processes were added; the order of the hooks is the
 // order of CM1's main loop:
 //
+//   prepare          start of the step, before the dynamics' own tendencies: update
+//                    what depends on time only (forcing profiles).
 //   add_tendencies   during solve1. State "a" arrays are at time n; docs/STATE.md
 //                    lists which halo points are valid. Add to model.ten() (never overwrite): uten1, vten1,
 //                    wten1, thten1, qten, tketen.
@@ -42,6 +44,7 @@ public:
   // the role it fills: "sgs", "surface", "microphysics", "radiation", "output", or ""
   virtual std::string role() const { return ""; }
   virtual void initialize(Model&) {}
+  virtual void prepare(Model&) {}
   virtual void add_tendencies(Model&) {}
   virtual void adjust(Model&) {}
   virtual void diagnose(Model&) {}

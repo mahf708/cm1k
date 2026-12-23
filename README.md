@@ -18,8 +18,10 @@ from a CM1 namelist, on CPUs, NVIDIA GPUs and AMD GPUs.
 | 200 km x 200 km grids at 40 m and 20 m | run at full size on up to 4096 Frontier GPUs (512 nodes), with RICO-like forcing | report [10](docs/reports/10_scaling.md) |
 | Cost of one simulated day on Frontier | about 190 node-hours at 40 m, 1,500 at 20 m with 164 levels, 3,600 to 3,900 at 20 m with 400 levels, 60,000 at 10 m with 800 (extrapolated) | report [10](docs/reports/10_scaling.md) |
 
-**Not there yet:** the MAGPIE case (`testcase = 17`; its inputs are
-[requested](https://github.com/mchinita/cm1-ucla/issues/4)), and a rehearsal of an
+**The MAGPIE case** (`testcase = 17`) runs, with the Fortran's bits on a CPU, and the same bits on GPUs with made-up inputs ([report 17](docs/reports/17_magpie.md)). Its input
+files are unpublished and not in this repository: [docs/MAGPIE.md](docs/MAGPIE.md).
+
+**Not there yet:** the MAGPIE case at full size, and a rehearsal of an
 interrupted run at full size. What is open is in the
 [issues](https://github.com/mahf708/cm1k/issues).
 

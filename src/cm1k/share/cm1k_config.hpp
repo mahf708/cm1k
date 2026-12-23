@@ -3,8 +3,10 @@
 
 #include "cm1k_comm.hpp"
 #include "cm1k_namelist.hpp"
+#include "cm1k_profile_file.hpp"
 #include "cm1k_sounding.hpp"
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -22,10 +24,13 @@ struct Config {
   int psolver = 3;          // acoustic steps: 2 explicit, 3 implicit in the vertical (dynamics/cm1k_sound.hpp)
   int idiss = 0;            // 1: dissipated sub-grid TKE heats the air
   double tapfrq = 0, rstfrq = 0, statfrq = 0, diagfrq = 0;
+  Real timax = 0, run_time = -999;   // end of the run (s): timax, or run_time after the start of this leg if > 0
+  double end_time(double start) const { return run_time > 0 ? start+double(run_time) : double(timax); }
   Real viscosity = 0, pr_num = 1;
   int cm1setup = 1, testcase = 0, sgsmodel = 1, ptype = 0, radopt = 0;
   int imove = 0;            // 1: the grid moves with (umove, vmove)
   int output_rain = 0;      // 1 with imove = 1: a second rain total that stays with the ground
+  // irdamp: Rayleigh damping toward 1 the base state, 2 the domain means (always with do_lsnudge_tv, as param.F)
   int apmasscon = 1, irdamp = 0, icor = 0, lspgrad = 0, bbc = 1, tbc = 1;
   int advwenos = 2, advwenov = 2;
   Real fcor = 0, kdiv = 0, alph = 0, rdalpha = 0, zd = 0, umove = 0, vmove = 0;
@@ -54,6 +59,9 @@ struct Config {
   bool use_tke() const { return cm1setup == 1 && sgsmodel == 1; }
   bool dolsw = false;       // large-scale subsidence (param.F, by testcase)
   InputSounding sounding;   // isnd = 7 and 16 only; also the atmosphere above the model top for the radiation
+  // Files with time-dependent profiles (driver/cm1k_time_varying.hpp) and SST (surface/cm1k_surface.hpp); null: off
+  std::shared_ptr<const ProfileFile> lsforce_tv, lsnudge_tv, lsnudge_rate;   // do_lsforce_tv; do_lsnudge_tv: targets, rates
+  std::shared_ptr<const SeriesFile> sst_tv;                                  // do_sst_tv
 
   // water species (param.F): q(:,:,:,n), n = 1..numq; liquid nql1..nql2, ice nqs1..nqs2
   int numq = 1, nqv = 1, nqc = 0, nql1 = 0, nql2 = -1, nqs1 = 0, nqs2 = -1;

@@ -56,7 +56,9 @@ public:
   // for them next to the namelist, or in the working directory.
   const std::string& dir() const { return m_dir; }
   void set_dir(const std::string& d) { m_dir = d; }
-  // path of an extra input file: dir()/name, or name when dir() is empty
+  // Path of an extra input file: input_dir/name if the namelist (&cm1k) or --input-dir sets input_dir,
+  // else dir()/name, or name when dir() is empty. Never a second place to look: with input_dir, a
+  // file that is missing there is an error, even if there is one next to the namelist.
   std::string input_path(const std::string& name) const;
 
 private:

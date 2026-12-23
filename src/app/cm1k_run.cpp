@@ -4,6 +4,8 @@
 //   cm1k_run <namelist.input> [options]
 //     --out DIR          output directory (default: output)
 //     --set name=value   override a namelist variable (repeatable)
+//     --input-dir DIR    where the input files of the case are (input_sounding, input_grid_z,
+//                        lsforce_tv.dat, ...; default: next to the namelist)
 //     --steps N          stop after step N (default: timax, or run_time if > 0)
 //     --dump             write the full state every tapfrq seconds and at the
 //                        end (DIR/dump, cm1dump format, one tree per rank)
@@ -136,6 +138,7 @@ int run(int argc, char** argv) {
       hints[kv.substr(0, eq)] = kv.substr(eq + 1);
       options.hints = hints;
     }
+    else if (a == "--input-dir") sets.emplace_back("input_dir", "'" + next() + "'");
     else if (a == "--set") {
       const std::string kv = next();
       const auto eq = kv.find('=');
@@ -144,7 +147,7 @@ int run(int argc, char** argv) {
     } else if (a.rfind("--", 0) == 0 || !nml.empty()) throw std::runtime_error("cm1k_run: unknown argument " + a);
     else nml = a;
   }
-  if (nml.empty()) throw std::runtime_error("usage: cm1k_run <namelist.input> [--out DIR] [--set name=value] [--steps N] [--dump] [--restart DIR N | --restart-file F] [--io-hint K=V] [--checksum] [--member N] [--files N] [--restart-files N] [--background-io] [--stripes N] [--write-now] [--no-netcdf]");
+  if (nml.empty()) throw std::runtime_error("usage: cm1k_run <namelist.input> [--out DIR] [--input-dir DIR] [--set name=value] [--steps N] [--dump] [--restart DIR N | --restart-file F] [--io-hint K=V] [--checksum] [--member N] [--files N] [--restart-files N] [--background-io] [--stripes N] [--write-now] [--no-netcdf]");
 
   if (!restart.empty() && !restart_file.empty()) throw std::runtime_error("cm1k_run: --restart and --restart-file exclude each other");
   const bool cold = restart.empty() && restart_file.empty();
@@ -207,6 +210,9 @@ int run(int argc, char** argv) {
     InitConfig ic = InitConfig::from_namelist(nl, cfg);
     ic.member = member;
     initialize_case(m, ic);
+    if (const int n = saturated_levels(m.constants(), m.grid()); root && n > 0 && !cfg.sounding.empty() && !cfg.sounding.thetal_qt)
+      std::printf("cm1k_run: WARNING: the sounding (theta and vapour) is saturated at %d levels; the run starts without cloud water there. "
+                  "A sounding in theta_l and total water (snd_thl_qt = 1) can hold a cloud\n", n);
   }
   else if (!restart_file.empty()) report("read", restart_file, m.load_restart(restart_file, hints));
   else m.load_dump(restart, restart_step);
@@ -214,8 +220,7 @@ int run(int argc, char** argv) {
   if (const auto* r = radiation(m); r && root) for (const auto& w : r->warnings(m)) std::printf("cm1k_run: WARNING: %s\n", w.c_str());
   if (root) std::printf("initial state in %.2f s; dry mass %.17g kg/m2 x points; %d acoustic steps\n", clock.seconds(), m.dyn().mass1(), m.nsound());
 
-  const double dt = m.dt(), run_time = nl.getr("run_time", -999.0_r);
-  const double timax = run_time > 0 ? m.mtime() + run_time : double(nl.getr("timax"));
+  const double dt = m.dt(), timax = cfg.end_time(m.mtime());
   double rstfrq = cfg.rstfrq;
   if (rstfrq > 0 && !restart_files_available()) {
     if (root) std::printf("cm1k_run: WARNING: rstfrq = %g, but this build cannot write restart files (CM1K_ENABLE_PNETCDF)\n", rstfrq);

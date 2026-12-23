@@ -128,8 +128,8 @@ the log, all output and the restart files.
 
 ## Other places
 
-- MAGPIE (`testcase = 17`) Fortran: branches of the private `mchinita/CM1_ASR_CPs`, `feature/magpie-v8-lsforcing` (static forcing) and `run/gridB-nudging`,
-  `run/aug13-fw2` (time-varying). No input files there; requested in [cm1-ucla issue 4](https://github.com/mchinita/cm1-ucla/issues/4).
+- MAGPIE (`testcase = 17`) Fortran: main of the private `mchinita/cm1-ucla` (`a80574e`). Input files: main of the private `mchinita/CM1_ASR_CPs`, folder `les_MAGPIE_composite`. The files are
+  unpublished; no copy may be here or in a shared folder ([MAGPIE.md](MAGPIE.md)).
 - Plan (living doc): https://claude.ai/artifact/QnjrBvXM9nunYYHFhZSBQm
 - Earlier exploratory port: [mahf708/CM1](https://github.com/mahf708/CM1), `claude/*` branches
   (cm1k on stock CM1, double precision; see `docs/PLAN.md`).

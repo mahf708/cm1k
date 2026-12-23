@@ -3,7 +3,8 @@
 The Fortran CM1 (cm1-ucla, r21.0, commit `f18f4d5`) is the reference that cm1k is checked against, bit for bit.
 Older references still match:
 - Before 21 December 2026 they are from `78c10fc`, which is `e640474` with `rad_full_sun = 0` and the start minute
-  ignored; `cm1k_validate` sets `rad_full_sun = 0` for a reference whose namelist does not name it.
+  ignored; `cm1k_validate` sets `rad_full_sun = 0` for a reference whose namelist does not name it, unless its `cm1.log`
+  names `e640474` or a later pin, where 1 is the default.
 - Before 22 December 2026 they are from `78c10fc` or `e640474`, which copy the stress of the next level to a
   free-slip boundary and do not limit the roughness length in calm air. `cm1k_validate` reads the code version in
   the reference's `cm1.log` and sets `fix_free_slip = 0` and `fix_calm_znt = 0` unless it is `1915afa` (or a later
@@ -21,6 +22,7 @@ Where the data sets are: [docs/LOCATIONS.md](../docs/LOCATIONS.md).
 | `shells_test.patch` | Optional: the two source edits behind the references for nudging and parcels (vapour nudging from level 40 as Mulhern et al. (2026) have it, and 12 x 12 x 12 first parcel positions 1 km apart); cm1k has them as `lsnudge_zmin` and `prcl_*` |
 | `split_order.patch` | Optional, test only: the environment variables `CM1_HORDER` and `CM1_VORDER` set the order of the horizontal and of the vertical advection apart (`adv.F`, `param.F`); stock CM1 forces both to `weno_order` when WENO is on. With neither set the model is unchanged. Applies to `f18f4d5` and `c07c3ce`. [Report 16](../docs/reports/16_moving_grid.md) |
 | `set_makefile.py`, `env_cpu.sh`, `build.sh` | Perlmutter GNU flags for single (SP) and double (DP) precision, modules, full build |
+| `build_asr.sh`, `asr_hooks.py`, `run/magpie_ref.sh` | The Fortran with `testcase = 17` from a clone of the private cm1-ucla (`a80574e`), with the dump hooks (dp: exact means too), and one small MAGPIE run ([MAGPIE.md](../docs/MAGPIE.md)) |
 | `run/rrun.sh` | One run: namelist edits (more with `EXTRA="sfcmodel=3 set_flx=0"`), dump settings, launch |
 | `run/replay_all.sh`, `replay/` | Call one Fortran routine again from its dumped inputs and compare with its dumped outputs |
 | `cmpdump.py` | Compare two state or stage dumps on the global grid (any rank counts) |

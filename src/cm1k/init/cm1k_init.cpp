@@ -1,6 +1,7 @@
 #include "cm1k_init.hpp"
 
 #include "cm1k_random.hpp"
+#include "share/cm1k_input_file.hpp"
 #include "share/cm1k_math.hpp"
 #include "share/cm1k_saturation.hpp"
 
@@ -64,12 +65,15 @@ InitConfig InitConfig::from_namelist(const Namelist& nl, const Config& c) {
   ic.stretch_z = nl.geti("stretch_z");
   // base.F: testcase 11 changes the sounding of isnd = 19; the other
   // testcases have forcing that is not ported
-  if (c.testcase != 0 && c.testcase != 3 && c.testcase != 7 && c.testcase != 16) unported("initial state of testcase = " + std::to_string(c.testcase) + " (only 0, 3, 7 and 16)");
+  if (c.testcase != 0 && c.testcase != 3 && c.testcase != 7 && c.testcase != 16 && c.testcase != 17) unported("initial state of testcase = " + std::to_string(c.testcase) + " (only 0, 3, 7, 16 and 17)");
   if (ic.isnd != 7 && ic.isnd != 16 && ic.isnd != 19 && ic.isnd != 20) unported("isnd = " + std::to_string(ic.isnd) + " (only 7, 16, 19 and 20)");
-  if (c.testcase == 0 && c.lspgrad != 0) unported("testcase = 0 with lspgrad = " + std::to_string(c.lspgrad));
-  if (ic.isnd != 7 && ic.isnd != 16 && ic.iwnd != 9 && ic.iwnd != 11) unported("iwnd = " + std::to_string(ic.iwnd) + " (only 9 and 11)");
+  if (c.testcase == 0 && c.lspgrad != 0 && !c.lsforce_tv) unported("testcase = 0 with lspgrad = " + std::to_string(c.lspgrad) + " and without do_lsforce_tv");
+  if (c.sounding.empty() && ic.iwnd != 9 && ic.iwnd != 11) unported("iwnd = " + std::to_string(ic.iwnd) + " (only 9 and 11)");
   if (ic.iinit < 0 || ic.iinit > 1) unported("iinit = " + std::to_string(ic.iinit) + " (only 0 and 1)");
   if (ic.irandp < 0 || ic.irandp > 1) unported("irandp = " + std::to_string(ic.irandp));
+  ic.pert_ztop = nl.getr("pert_ztop", -1.0_r); ic.pert_th_amp = nl.getr("pert_th_amp", -1.0_r); ic.pert_qv_amp = nl.getr("pert_qv_amp", -1.0_r);
+  if (ic.irandp != 1 && (ic.pert_ztop >= 0 || ic.pert_th_amp >= 0 || ic.pert_qv_amp >= 0)) throw std::runtime_error("cm1k: pert_ztop, pert_th_amp and pert_qv_amp need irandp = 1");
+  if (c.testcase == 17 && ic.irandp == 1 && ic.pert_ztop < 0) throw std::runtime_error("cm1k: testcase = 17 with irandp = 1 needs pert_ztop in &param2, the height (m) up to which the start is perturbed (docs/MAGPIE.md)");
   if (ic.iorigin < 1 || ic.iorigin > 2) unported("iorigin = " + std::to_string(ic.iorigin));
   if (nl.geti("ibalance") != 0) unported("ibalance = " + std::to_string(nl.geti("ibalance")) + " (only 0)");
   if (nl.geti("irst", 0) != 0) unported("irst = 1 (restart)");
@@ -81,8 +85,7 @@ InitConfig InitConfig::from_namelist(const Namelist& nl, const Config& c) {
       break;
     case 3: case 4: {
       const std::string path = nl.input_path("input_grid_z");
-      std::ifstream f(path);
-      if (!f) throw std::runtime_error("cm1k: cannot open " + path);
+      std::ifstream f = open_input_file(path);
       const int n = c.nz + (ic.stretch_z == 4);
       for (std::string line; int(ic.levels.size()) < n && std::getline(f, line);) {
         if (line.find_first_not_of(" \t\r") == std::string::npos) continue;
@@ -213,25 +216,12 @@ void sounding_to_grid(const InputSounding& s, const Constants& cst, const Column
   }
 }
 
-// isnd = 7: input_sounding with theta and vapour. The relative humidity is interpolated, not the vapour.
-// The pressure of the result is hydrostatic. Returns no cloud.
-void vapour_sounding_to_grid(const InputSounding& s, const Constants& cst, const Column& zh, int nk, const BaseColumns& b) {
-  using phys::p00;
-  const Real g = cst.g, cp = cst.cp, reps = cst.reps, eps = cst.eps;
+// isnd = 7: input_sounding with theta and vapour. Interpolates pressure, temperature and relative humidity
+// too, and takes the vapour from them. Returns pi_sfc and thv_sfc; pi0 comes from th0 and qv0, below.
+SoundingLevels vapour_sounding_to_grid(const InputSounding& s, const Constants& cst, const Column& zh, int nk, const BaseColumns& b) {
   if (s.z.back() < zh(nk))
-    throw std::runtime_error("cm1k: input_sounding ends at " + std::to_string(int(s.z.back())) + " m, below the highest level of the grid");
-  auto virt = [=](Real th, Real qv) { return th*(1.0_r+reps*qv)/(1.0_r+qv); };
-  const int n = s.levels();
-  const Real pi_sfc = std::pow(s.p_sfc/p00, cst.rovcp);
-  std::vector<Real> pi(n), prs(n), t(n), rh(n);
-  for (int k = 0; k < n; ++k) {
-    pi[k] = k == 0 ? pi_sfc : pi[k - 1]-g*(s.z[k]-s.z[k - 1])/(cp*0.5_r*(virt(s.thl[k], s.qt[k])+virt(s.thl[k - 1], s.qt[k - 1])));
-    prs[k] = p00*std::pow(pi[k], cst.cpdrd);
-    t[k] = s.thl[k]*pi[k];
-    const Real qv = s.qt[k] < 1.0e-12_r ? 0.001_r*rslf(prs[k], s.thl[k]*pi[k], eps) : s.qt[k];
-    rh[k] = qv/rslf(prs[k], t[k], eps);
-  }
-  Real thvlast = virt(s.thl[0], s.qt[0]);
+    throw std::runtime_error("cm1k: input_sounding ends below the highest level of the grid, " + std::to_string(int(zh(nk))) + " m");
+  const SoundingLevels l = SoundingLevels::of(s, cst);
   for (int k = 1; k <= nk; ++k) {
     std::size_t up = 1;
     while (s.z[up] < zh(k)) ++up;
@@ -240,12 +230,9 @@ void vapour_sounding_to_grid(const InputSounding& s, const Constants& cst, const
     b.u0(k) = at(s.u);
     b.v0(k) = at(s.v);
     b.th0(k) = at(s.thl);
-    b.qv0(k) = at(rh)*rslf(at(prs), at(t), eps);
-    b.qc0(k) = 0.0_r;
-    const Real thv = virt(b.th0(k), b.qv0(k));
-    b.pi0(k) = k == 1 ? pi_sfc-g*zh(1)/(cp*0.5_r*(thvlast+thv)) : b.pi0(k - 1)-g*(zh(k)-zh(k - 1))/(cp*0.5_r*(thv+thvlast));
-    thvlast = thv;
+    b.qv0(k) = at(l.rh)*rslf(at(l.p), at(l.t), cst.eps);
   }
+  return l;
 }
 
 } // namespace
@@ -267,25 +254,30 @@ void init_base_state(const InitConfig& ic, const Config& c, const Constants& cst
 
   // sounding
   for (int k = kb; k <= ke; ++k) { qc0(k) = 0.0_r; qi0(k) = 0.0_r; }
-  const bool from_file = ic.isnd == 7 || ic.isnd == 16;
-  if (ic.isnd == 16) sounding_to_grid(c.sounding, cst, zh, nk, {pi0, th0, qv0, qc0, u0, v0});
-  else if (ic.isnd == 7) vapour_sounding_to_grid(c.sounding, cst, zh, nk, {pi0, th0, qv0, qc0, u0, v0});
+  const bool from_file = !c.sounding.empty();
+  if (from_file && c.sounding.thetal_qt) sounding_to_grid(c.sounding, cst, zh, nk, {pi0, th0, qv0, qc0, u0, v0});
   else {
+  Real pi_sfc, thv_sfc;
+  if (from_file) {
+    const SoundingLevels l = vapour_sounding_to_grid(c.sounding, cst, zh, nk, {pi0, th0, qv0, qc0, u0, v0});
+    pi_sfc = l.pi_sfc; thv_sfc = l.thv_sfc;
+  } else {
   const Sounding s = sounding(ic.isnd);
   const int np = int(s.z.size());
   if (zh(nk) > s.z[np - 1])   // the Fortran would leave theta = 0 there
     throw std::runtime_error("cm1k: the sounding isnd = " + std::to_string(ic.isnd) + " ends at " + std::to_string(int(s.z[np - 1])) +
                              " m, below the highest level of the grid");
-  const Real pi_sfc = std::pow(s.prs_sfc*rp00, cst.rovcp);
-  const Real thv_sfc = s.th[0]*(1.0_r+reps*s.qv[0])/(1.0_r+s.qv[0]);
+  pi_sfc = std::pow(s.prs_sfc*rp00, cst.rovcp);
+  thv_sfc = s.th[0]*(1.0_r+reps*s.qv[0])/(1.0_r+s.qv[0]);
   for (int k = 1; k <= nk; ++k) {
     int n = 1;
     while (zh(k) > s.z[n]) ++n;
     th0(k) = s.th[n - 1]+(s.th[n]-s.th[n - 1])*(zh(k)-s.z[n - 1])/(s.z[n]-s.z[n - 1]);
     const Real sh = s.qv[n - 1]+(s.qv[n]-s.qv[n - 1])*(zh(k)-s.z[n - 1])/(s.z[n]-s.z[n - 1]);
     qv0(k) = sh/(1.0_r-sh);   // specific humidity to mixing ratio
-    thv0(k) = th0(k)*(1.0_r+reps*qv0(k))/(1.0_r+qv0(k));
   }
+  }
+  for (int k = 1; k <= nk; ++k) thv0(k) = th0(k)*(1.0_r+reps*qv0(k))/(1.0_r+qv0(k));
   pi0(1) = pi_sfc-g*zh(1)/(cp*0.5_r*(thv_sfc+thv0(1)));
   for (int k = 2; k <= nk; ++k) pi0(k) = pi0(k - 1)-g*(zh(k)-zh(k - 1))/(cp*0.5_r*(thv0(k)+thv0(k - 1)));
   }
@@ -370,11 +362,12 @@ void init_forcing(const Config& c, const Constants& cst, const Grid& g, Forcing&
       wprof(k) = std::min(1.84e-6_r*(c.sounding.p_sfc-p), 0.0180_r);    // Pa/s
       wprof(k) = wprof(k)/(-rf0(k)*cst.g);
     }
-  } else if (c.testcase != 0) {
+  } else if (c.testcase != 0 && c.testcase != 17) {   // these two: the initial wind and nothing else, or lsforce_tv.dat (driver/cm1k_time_varying.hpp)
     unported("forcing of testcase = " + std::to_string(c.testcase));
   }
   for (int k = kb; k <= ke; ++k) { ug(k) = ug(k)-c.umove; vg(k) = vg(k)-c.vmove; }
-  if (c.testcase == 16) for (int k = 1; k <= nk; ++k) { ug(k) = u0(k); vg(k) = v0(k); }   // the initial wind
+  if (c.testcase >= 16) for (int k = 1; k <= nk; ++k) { ug(k) = u0(k); vg(k) = v0(k); }   // the initial wind
+  if (c.testcase == 17) { ug(kb) = ug(1); vg(kb) = vg(1); ug(ke) = ug(nk); vg(ke) = vg(nk); }
   wprof(1) = 0.0_r;
   wprof(nk + 1) = 0.0_r;
   col.write_back();
@@ -428,9 +421,11 @@ void init_fields(const InitConfig& ic, const Config& c, const Constants& cst, co
   if (ic.irandp == 1) {
     // init3d.F draws `draws` numbers for every point (ii,jj) = 0:nx+1, 0:ny+1 (testcase 0: to nx+2, ny+2)
     // of the whole domain on each level up to `ztop`, i fastest
-    const bool bomex = c.testcase == 3, plain = c.testcase == 0;
-    const Real ztop = plain ? zh(nk) : bomex ? 1600.0_r : 1000.0_r;
-    const std::uint64_t draws = bomex || plain ? 2 : 1, edge = plain ? 3 : 2;
+    const bool plain = c.testcase == 0, pair = c.testcase == 3 || c.testcase == 17;      // BOMEX and MAGPIE: vapour too
+    const Real ztop = ic.pert_ztop >= 0 ? ic.pert_ztop : plain ? zh(nk) : c.testcase == 3 ? 1600.0_r : 1000.0_r;   // 17 has no default: from_namelist
+    const Real amplitude = ic.pert_th_amp >= 0 ? ic.pert_th_amp : plain ? 0.25_r : 0.10_r, qamplitude = ic.pert_qv_amp >= 0 ? ic.pert_qv_amp : pair ? 0.025_r : 0.0_r;
+    const bool two = pair || qamplitude > 0.0_r;
+    const std::uint64_t draws = two || plain ? 2 : 1, edge = plain ? 3 : 2;
     const std::uint64_t row = (std::uint64_t(d.nx) + edge) * draws;
     FortranRandom rng(ic.member);
     rng.skip(std::uint64_t(d.myj1) * row + std::uint64_t(d.myi1) * draws);
@@ -441,15 +436,12 @@ void init_fields(const InitConfig& ic, const Config& c, const Constants& cst, co
       for (int j = 1; j <= nj; ++j) {
         for (int i = 1; i <= ni; ++i) {
           const Real rand = rng.next();
-          if (bomex) {
+          tha(i, j, k) = tha(i, j, k)+amplitude*(2.0_r*rand-1.0_r);
+          if (two) {
             const Real rand2 = rng.next();
-            tha(i, j, k) = tha(i, j, k)+0.1_r*(2.0_r*rand-1.0_r);
-            qa(i, j, k) = qa(i, j, k)+0.001_r*0.025_r*(2.0_r*rand2-1.0_r);
+            qa(i, j, k) = qa(i, j, k)+0.001_r*qamplitude*(2.0_r*rand2-1.0_r);
           } else if (plain) {
             rng.next();   // the second number is not used
-            tha(i, j, k) = tha(i, j, k)+0.25_r*(2.0_r*rand-1.0_r);
-          } else {
-            tha(i, j, k) = tha(i, j, k)+0.10_r*(2.0_r*rand-1.0_r);
           }
         }
         rng.skip(next_row);
@@ -463,7 +455,7 @@ void init_fields(const InitConfig& ic, const Config& c, const Constants& cst, co
   Kokkos::deep_copy(s.prs.view(), qa.view());   // through prs (set below): qv is a slice of qa
   Kokkos::deep_copy(qv.view(), s.prs.view());
   // the cloud of the sounding (qc0 is zero for the others); cm1-ucla before f18f4d5 left it out
-  if (c.fix_cloud_start) {
+  if (c.fix_cloud_start && c.nqc > 0) {
     const auto qc = species(s.qa, c.nqc);
     const auto qc0 = g.qc0;
     Kokkos::parallel_for("initial cloud", box3(b.ib, b.ie, b.jb, b.je, b.kb, b.ke), KOKKOS_LAMBDA(int i, int j, int k) { qc(i, j, k) = qc0(k); });
@@ -488,13 +480,20 @@ void init_fields(const InitConfig& ic, const Config& c, const Constants& cst, co
   if (c.use_tke()) {
     const auto tkea = s.tkea;
     tkea.fill(0.0_r);
-    if (c.testcase == 3)
+    if (c.testcase == 3 || c.testcase == 17)
       Kokkos::parallel_for("init_tke", box3(b.ib, b.ie, b.jb, b.je, 1, nk + 1), KOKKOS_LAMBDA(int i, int j, int k) {
         // getset: zero at the top, and at the surface the value of the level above
         tkea(i, j, k) = k == nk + 1 ? 0.0_r : Kokkos::max(0.0_r, 1.0_r-zfd(Kokkos::max(k, 2))/3000.0_r);
       });
   }
   if (c.ptype >= 1) for (const auto& a : {s.qpten, s.qtten, s.qvten, s.qcten}) a.fill(0.0_r);
+}
+
+int saturated_levels(const Constants& k, const Grid& g) {
+  const auto prs0 = g.prs0.to_host(), th0 = g.th0.to_host(), pi0 = g.pi0.to_host(), qv0 = g.qv0.to_host();
+  int n = 0;
+  for (int l = 1; l <= g.b.nk; ++l) n += qv0(l)/rslf(prs0(l), th0(l)*pi0(l), k.eps) > 0.999_r;
+  return n;
 }
 
 void initialize_case(Model& m, const InitConfig& ic) {

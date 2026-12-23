@@ -10,7 +10,7 @@ namespace cm1k {
 
 namespace {
 const char* const kTerm[Budget::NTerm] = {"damp", "rad", "sgs", "frc", "other", "dyn", "mp"};
-const char* const kTermText[Budget::NTerm] = {"Rayleigh damping", "radiation", "sub-grid scheme with the surface fluxes", "large-scale forcing", "other processes",
+const char* const kTermText[Budget::NTerm] = {"Rayleigh damping", "radiation", "sub-grid scheme with the surface fluxes", "large-scale forcing and nudging", "other processes",
                                               "dynamics: advection, divergence, pressure, subsidence, mass correction", "microphysics"};
 } // namespace
 
@@ -141,7 +141,7 @@ void Budget::begin(Model& m) {
 }
 
 void Budget::tendencies(Model& m, const std::string& process) {
-  const Term t = process.empty() ? Damp : process == "rrtmg" ? Rad : process == "tke_turbulence" ? Sgs : process == "large_scale_forcing" ? Frc : Other;
+  const Term t = process.empty() ? Damp : process == "rrtmg" ? Rad : process == "tke_turbulence" ? Sgs : process == "large_scale_forcing" || process == "time_varying_forcing" || process == "large_scale_nudging" ? Frc : Other;
   sum_levels(m, true, m_tend_next);
   for (int k = 0; k < m_nk; ++k)
     for (int q = 0; q < NQuantity; ++q) {

@@ -58,6 +58,7 @@ last RK stage they are at n+1.
 
 | # | Call | Fortran | What physics may do |
 |---|---|---|---|
+| 0 | `Process::prepare` | before solve1 | what holds for the whole step, such as forcing at this time |
 | 1 | `Dyncore::begin_tendencies` | solve1 | |
 | 2 | `Process::add_tendencies` | solve1 | read "a" arrays; **add to** `ten().uten1 vten1 wten1 thten1 qten tketen` |
 | 3 | `Dyncore::end_tendencies` | solve1 | (`ppten` from the tendencies, plus last step's microphysics) |
@@ -152,10 +153,12 @@ behaviour (22 Dec 2026); set them to 0 for CM1's.
 | `fix_free_slip` | **on by default** (cm1-ucla `1915afa`): no stress at a free-slip boundary; 0 copies the stress of the next level (report 04) |
 | `fix_clip_water` | Morrison: negative condensate is refilled from the vapour of its point, with the latent heat, before CM1's clipping (`pdefq`) makes water ([issue 41](https://github.com/mahf708/cm1k/issues/41)) |
 | `fix_calm_znt` | **on by default** (cm1-ucla `1915afa`): with `set_ust = 1`, the roughness is at most the height of the lowest level (report 04) |
-| `fix_cloud_start` | **on by default** (cm1-ucla `f18f4d5`), `isnd = 16` only: the run starts with the cloud of the sounding; 0: with no cloud water ([report 14](reports/14_ss11.md)) |
+| `fix_cloud_start` | **on by default** (cm1-ucla `f18f4d5`), `isnd = 16` or `snd_thl_qt = 1` only: the run starts with the cloud of the sounding; 0: with no cloud water ([report 14](reports/14_ss11.md)) |
 | `lsnudge_zmin` | m: `do_lsnudge` acts only on levels centred above this height (CM1: everywhere). Vapour only (`do_lsnudge_qv`), one file |
 | `prcl_start`, `prcl_dxy`, `prcl_dz`, `prcl_z1`, `prcl_z2` | with `iprcl = 1`: parcels start at `prcl_start` (s), every `prcl_dxy` m from the domain's edge and every `prcl_dz` m from `prcl_z1` to `prcl_z2`. CM1 has this in `init3d.F`. Positions go to `parcels_<step>.bin` with every snapshot (layout in `driver/cm1k_parcels.cpp`); `prclfrq` must equal `tapfrq` |
 | `budgets` | budgets of theta, vapour, wind, water and energy in the output ([report 06](reports/06_io.md)). Changes no results |
+
+`input_dir` (or `cm1k_run --input-dir DIR`): the directory of the input files of the case, if not that of the namelist ([MAGPIE.md](MAGPIE.md)).
 
 `output_maps = 1` adds maps to the snapshots, for pictures and animations: cloud top and base (`ctop`, `cbase`: qc >= 1e-5 kg/kg, 0 without cloud), `th1` and `qv1`
 at the lowest level, and the vertical velocity `w_z1` to `w_z3` at the w levels nearest to `map_z1` to `map_z3` (m; 0: none). With the 3-d switches off, a
