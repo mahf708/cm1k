@@ -113,6 +113,7 @@ def main():
         for L in (o.dx, 100.0, 200.0):
             n = int(round(L / o.dx))
             if n < 1 or (n == 1 and L != o.dx): continue
+            L = n * o.dx                                     # the true length: 100 m asked for on a 40 m grid is 80 m
             aN, aD, per_track, ch, cf = [], [], [], {0.01: [], 0.05: []}, {0.01: [], 0.05: []}
             for k in lev:
                 c = cwc[k]; cl = c > 0.01
@@ -135,6 +136,7 @@ def main():
         for L in (o.dx, 100.0, 200.0):
             n = int(round(L / o.dx))
             if n < 1 or (n == 1 and L != o.dx): continue
+            L = n * o.dx                                     # the true length: 100 m asked for on a 40 m grid is 80 m
             m = block(cwp, n) > 10.0; s = label(m) * L * L; D = np.sqrt(4 * s / np.pi) if s.size else np.zeros(1)
             R["D"][f"{L:.0f} m"] = dict(cover=float(m.mean()), per_km2=float(s.size / (m.size * L * L / 1e6)), D_median=float(np.median(D)), D_area_weighted=float((D * s).sum() / s.sum()) if s.size else None,
                                         share_area_above_1km=float(s[D > 1000].sum() / s.sum()) if s.size else None)

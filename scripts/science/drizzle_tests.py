@@ -84,7 +84,7 @@ def main():
         R["F"] = {}
         for L in F:
             s = np.concatenate(F[L]) if F[L] else np.zeros(0)
-            if s.size > 20: R["F"][f"{L} m"] = dict(windows=int(s.size), spread_mean=float(s.mean()), spread_p10=float(np.percentile(s, 10)), spread_p90=float(np.percentile(s, 90)))
+            if s.size > 20: R["F"][f"{int(round(L / o.dx)) * o.dx:.0f} m"] = dict(windows=int(s.size), spread_mean=float(s.mean()), spread_p10=float(np.percentile(s, 10)), spread_p90=float(np.percentile(s, 90)))
         res.append(R); print(json.dumps(R, indent=1), flush=True)
     json.dump(res, open(o.out + ".json", "w"), indent=1)
 
