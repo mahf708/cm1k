@@ -28,6 +28,8 @@ The scheme runs once per step, after the Runge--Kutta stages, as the \fn{adjust}
 (\S\ref{sec:holdover}). For each column (\fn{Column::driver}):
 \begin{enumerate}
 \item $T = (\theta_0+\theta')(\pi_0+\pi')$ is formed and kept with $q_v$;
+\item negative condensate is filled from the vapour of its point, as far as there is vapour, and $T$ rises by the latent heat
+  (\fn{Column::refill}, \nl{fix_clip_water}, on by default as in cm1-ucla since \fn{c07c3ce});
 \item every species is clipped and rescaled to keep the column's mass (\fn{Column::pdefq}): values
   below a threshold (0 for $q_v$, \fn{qsmall} for the others) are set to zero and the column is
   multiplied by $\sum\rho q^\mathrm{before}/\sum\rho q^\mathrm{after}$, with double-precision sums;
@@ -65,7 +67,8 @@ Each column is independent, so the scheme runs one thread per column with work a
 memory. Two arrangements keep that affordable without changing any result:
 \begin{itemize}
 \item \emph{Clear columns.} A first small kernel (\fn{"morrison_clear"}) finds columns that the
-  scheme would leave unchanged: no negative vapour, all condensate below \fn{qsmall}, and relative
+  scheme would leave unchanged: no negative vapour, all condensate below \fn{qsmall} (and, with
+  \nl{fix_clip_water}, none negative), and relative
   humidity below 0.999 at every level. For those it does what the driver would do (clip, default
   radii, no rain) and skips the scheme; in trade-cumulus fields this is most columns
   (\fn{Column::clear}).

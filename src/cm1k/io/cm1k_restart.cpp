@@ -653,7 +653,9 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
   const auto now = options(m_c);
   for (std::size_t n = 0; n < now.size(); ++n) {
     const auto& [name, v] = now[n];
-    const auto old = r->numbers.find(name);
+    auto old = r->numbers.find(name);
+    // corrections that are on by default now: a file without the name is from before the option, so without the correction
+    if (old == r->numbers.end() && (name == "fix_free_slip" || name == "fix_calm_znt" || name == "fix_clip_water")) old = r->numbers.emplace(name, 0.0).first;
     if (old != r->numbers.end() && old->second == v) continue;
     if (n < kRequired) throw std::runtime_error("cm1k restart: " + path + " was written with another " + name);
     if (old == r->numbers.end()) continue;     // an option that the old version did not have
