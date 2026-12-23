@@ -136,8 +136,9 @@ Checks of the patched executable, in 10-minute runs, on the 602 variables of the
 
 ![BOMEX in the Fortran by the order of the horizontal and of the vertical advection](img/16_split_order.png)
 
-*Two members per case, hours 3 to 6; each point is one run, the bar is the mean of the two. (a) Liquid water path. (b) Cloud cover.
-(c) Variance of w along the wind over that across the wind, at wavelengths of 265 to 375 m.*
+*Two members per case, hours 3 to 6; each point is one run, the bar is the mean of the two. H and V are the order of the horizontal
+and of the vertical advection. (a) Liquid water path. (b) Cloud cover. (c) Variance of w along the wind over that across the wind, at
+wavelengths of 265 to 375 m.*
 
 - **The frame matters when the horizontal order is 5, whatever the vertical order.** The moving grid has 1.59 and 1.39 g/m² more
   liquid water than the fixed grid with the horizontal order at 5, and 0.57 and 0.00 g/m² more with it at 9. Over both vertical

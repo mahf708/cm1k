@@ -9,7 +9,7 @@ Example: advection_order.py order --order "5th order" fix_m1 fix_m2 mov_m1 mov_m
 Each run dir holds cm1out.nc and cm1out_diag.nc of the Fortran CM1 (see grid_speed.py, which this script imports and whose
 definitions it uses). Within one order, runs with umove = 0 are the fixed grid and the others the moving grid.
 With two orders the figure has the liquid water path and one panel of spectra per order; with more than two it has three
-panels of points (liquid water path, cloud cover, variance ratio); --xlabel names what the labels are.
+panels of points (liquid water path, cloud cover, variance ratio); --xlabel, written once under the panels, says what the labels are.
 Writes <prefix>.json (numbers per run) and <prefix>.png (figure), and prints the table. Needs numpy, netCDF4, matplotlib.
 """
 import argparse
@@ -89,11 +89,16 @@ def main():
                 ("Liquid water path", "Cloud cover", "Eddies of 265 to 377 m"), "abc"):
             points(ax, key)
             ax.set_ylabel(ylabel)
-            ax.set_xlabel(a.xlabel)
             ax.set_title(title)
             ax.text(-0.25, 1.08, letter, transform=ax.transAxes, fontsize=10, fontweight="bold", va="bottom")
         axes[2].set_ylim(0, None)
-        fig.legend(handles=handles, loc="lower center", ncol=2, bbox_to_anchor=(0.5, -0.27 if a.xlabel else -0.15), handlelength=2.8)
+        if a.xlabel:
+            fig.supxlabel(a.xlabel, y=-0.07, fontsize=9)
+        # here a point is one run and a bar a mean, so the legend says so (the spectra figure below uses lines instead)
+        handles = [plt.Line2D([0], [0], color=colour, marker=mark, ms=5, ls="none", label=frame + " grid, one run")
+                   for frame, colour, dash, mark in FRAMES]
+        handles.append(plt.Line2D([0], [0], color="#6B6B6B", lw=1.6, label="mean of the runs of a case"))
+        fig.legend(handles=handles, loc="lower center", ncol=3, bbox_to_anchor=(0.5, -0.3 if a.xlabel else -0.15), handlelength=1.4)
         fig.savefig(a.prefix + ".png")
         return
 
