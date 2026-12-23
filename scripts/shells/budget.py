@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Energy along the parcels of subsiding shells, as Fig. 11 of Mulhern et al. (2026).
 
-  budget.py OUT.npz SAMPLE.npz ...      samples of one run in time order (sample.py), 30 s apart
+  budget.py OUT.npz SAMPLE.npz ... [--mean full|theta] [--swap-yz] [--whole]
+
+The samples are those of one run (sample.py) in time order, 30 s apart. The mean of B over the level goes from B to
+the pressure: all of it (the paper's text) or the part due to potential temperature (the authors' notebook). Beff
+and DN do not depend on that choice.
 
 Selection as in the authors' ShellAnalysis.ipynb: the longest unbroken time in the shell with
 w <= -1.5 m/s somewhere and at least 500 m between its highest and lowest point; extended both ways while w < 0;
@@ -44,7 +48,7 @@ def clouds(x, y, t, width):
     return connected_components(coo_matrix((np.ones(len(near)), near.T), shape=(n, n)), directed=False)[1]
 
 
-def select(d, bit, zlo, zhi):
+def select(d, bit, zlo, zhi, whole=False):
     """columns and first and last times of the descents"""
     shell = (d["shell"] & bit) > 0
     w, z = d["w"], d["z"]
@@ -60,6 +64,8 @@ def select(d, bit, zlo, zhi):
         while b < len(w)-1 and w[b+1, p] < 0:
             b += 1
         if b-a < 2 or shell[a:b+1, p].mean() < 0.9 or not zlo <= z[a, p] < zhi:
+            continue
+        if whole and (a == 0 or b == len(w)-1):
             continue
         out.append((p, a, b))
     return np.array(out, int).reshape(-1, 3)
@@ -86,9 +92,18 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out"); ap.add_argument("samples", nargs="+")
     ap.add_argument("--width", type=float, default=200000.0, help="of the domain (m)")
+    ap.add_argument("--mean", choices=("full", "theta"), default="full", help="the mean buoyancy moved to the pressure")
+    ap.add_argument("--swap-yz", action="store_true", help="pressure terms with y and z exchanged in the cell (sample.py --swap-yz)")
+    ap.add_argument("--whole", action="store_true", help="leave out descents cut by the first or last sample")
     a = ap.parse_args()
+    read = {n: n for n in NAMES+("x", "y", "z", "shell")}
+    read["db"] = {"full": "dbm", "theta": "db"}[a.mean]
+    if a.swap_yz:
+        read.update({n: n+"_yz" for n in ("vb", "vl", "vn")})
     files = [np.load(f) for f in a.samples]
     t = np.array([float(f["time"]) for f in files])
+    if any(n not in f.files for f in files for n in read.values()):
+        raise SystemExit(f"these samples lack some of {sorted(read.values())}: run sample.py again")
     if len(t) < 3 or np.ptp(np.diff(t)) > 1.0:
         raise SystemExit(f"the samples are not evenly spaced in time: {t}")
     # only parcels that sink 500 m and reach -1.5 m/s: few, so that all times fit in memory
@@ -96,14 +111,14 @@ def main():
     for f in files:
         z = f["z"]
         lo = np.minimum(lo, z); hi = np.maximum(hi, z); wm = np.minimum(wm, f["w"])
-    keep = np.flatnonzero((hi-lo > 500) & (wm <= -1.5))
-    d = {n: np.stack([f[n][keep] for f in files]) for n in NAMES+("x", "y", "z", "shell")}
+    keep = np.flatnonzero((hi-lo >= 500) & (wm <= -1.5))
+    d = {n: np.stack([f[m][keep] for f in files]) for n, m in read.items()}
     print(f"{len(t)} times, {t[0]:.0f} to {t[-1]:.0f} s; {lo.size} parcels, {keep.size} sink 500 m and reach -1.5 m/s")
     save = {"time": t}
     rng = np.random.default_rng(1)
     for mask, bit in MASKS.items():
         for kind, zlo, zhi in (("deep", 5000.0, 1e9), ("congestus", 2000.0, 5000.0), ("all", 2000.0, 1e9)):
-            sel = select(d, bit, zlo, zhi)
+            sel = select(d, bit, zlo, zhi, a.whole)
             if len(sel) < 2:
                 print(f"{mask:8s} {kind:9s} {len(sel)} parcels")
                 continue

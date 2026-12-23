@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Vertical accelerations and shell masks of one snapshot, sampled at the parcels.
 
-  sample.py SNAPSHOT.nc PARCELS.bin FIRST.nc OUT.npz [--workers N]
+  sample.py SNAPSHOT.nc PARCELS.bin FIRST.nc OUT.npz [--workers N] [--swap-yz]
 
 After Mulhern et al. (2026, ACP 26, 13959) and their scripts (figshare 30179989 and
 30032422), with the periodic domain and flat ground of their runs. The pressure
@@ -18,6 +18,11 @@ eigenvalues of the second differences), tridiagonal in z, double precision.
 Differences from the authors' code: the factor 2 in DL is there (they leave it out; halve DL and
 add that half to DN to get their split), differences across the periodic edge use the right points,
 the top level has its forcing, and the horizontal mean is solved exactly instead of through a singular matrix.
+
+The mean of B over a level, which budget.py moves from B to the pressure: `dbm` is the mean of all of B, as the paper
+says; `db` has the potential temperature only, as in their ShellAnalysis.ipynb. Their TrajectoryInterpolation.ipynb
+exchanges y and z within the grid cell when it takes the pressure terms to the parcels (np.meshgrid without
+indexing="ij"); --swap-yz also writes the terms taken that way (vb_yz, vl_yz, vn_yz), to see what it does.
 
 Shell masks (levels of the scalars): w < 0, qc+qi < 1e-5, qr < 3e-5, and within a given distance of cloud
 (qc+qi >= 1e-5): `authors`: next to it (six neighbours), or beside such a point in the horizontal; `m200`,
@@ -155,8 +160,8 @@ class Sampler:
             self.groups[stag] = (np.clip(fz-k, 0, 1).astype(np.float32), order, edges)
         return self.groups[stag]
 
-    def add(self, out, a, k, stag):
-        """adds the contribution of level k (0-based) of a field to out"""
+    def add(self, out, a, k, stag, swap=False):
+        """adds the contribution of level k (0-based) of a field to out; swap: with y and z exchanged in the cell"""
         rz, order, edges = self.group(stag)
         for kk, upper in ((k, False), (k-1, True)):
             if kk < 0 or kk+1 >= edges.size:
@@ -164,10 +169,12 @@ class Sampler:
             p = order[edges[kk]:edges[kk+1]]
             if p.size == 0:
                 continue
-            i, j, rx, ry = self.i[p], self.j[p], self.rx[p], self.ry[p]
+            i, j, rx, ry, up = self.i[p], self.j[p], self.rx[p], self.ry[p], rz[p]
+            if swap:
+                ry, up = up, ry
             i1, j1 = (i+1) % self.nx, (j+1) % self.nx
             v = (a[j, i]*(1-rx)+a[j, i1]*rx)*(1-ry)+(a[j1, i]*(1-rx)+a[j1, i1]*rx)*ry
-            out[p] += v*(rz[p] if upper else 1-rz[p])
+            out[p] += v*(up if upper else 1-up)
 
     def nearest(self, out, a, k):
         if not hasattr(self, "nz_order"):
@@ -195,6 +202,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("snapshot"); ap.add_argument("parcels"); ap.add_argument("first"); ap.add_argument("out")
     ap.add_argument("--workers", type=int, default=-1)
+    ap.add_argument("--swap-yz", action="store_true", help="also the pressure terms with y and z exchanged in the cell")
     ap.add_argument("--closure", action="store_true", help="small domains: also solve for the dynamic pressure from the winds, and print how it compares with pi' - pi_B")
     a = ap.parse_args()
     clock = time.time()
@@ -227,9 +235,11 @@ def main():
     dudz, dvdz = (np.gradient(x, dz) for x in (u0, v0))
 
     B, thr = np.empty((nz, ny, nx), np.float32), np.empty((nz, ny, nx), np.float32)
-    dB = np.empty(nz)
+    dB, dBm = np.empty(nz), np.empty(nz)
     P = Sampler(pos[0].astype(float), pos[1].astype(float), pos[2].astype(float), xh[0]-0.5*dx, dx, nx, dz, nz)
-    res = {n: np.zeros(P.n, np.float32) for n in ("w", "b", "vb", "vl", "vt", "db")}
+    res = {n: np.zeros(P.n, np.float32) for n in ("w", "b", "vb", "vl", "vt", "db", "dbm")}
+    if a.swap_yz:
+        res.update({n+"_yz": np.zeros(P.n, np.float32) for n in ("vb", "vl", "vt")})
     res["shell"] = np.zeros(P.n, np.uint8)
     cl = [None, None, None]
     keep = {}
@@ -257,6 +267,7 @@ def main():
         thr[k] = th*(1+RV/RD*qv)/(1+qv+load)
         B[k] = G*(thr[k].astype(float)/thv0[k]-1)
         dB[k] = G*(th.astype(float).mean()-th0[k])/th0[k]
+        dBm[k] = B[k].astype(float).mean()
         wet = q["qc"]+q["qi"]
         keep[k] = (wet < 1e-5) & (q["qr"] < 3e-5)
         cl = [cl[1], cl[2], wet >= 1e-5]
@@ -264,6 +275,7 @@ def main():
             finish_masks(k-1)
         P.add(res["b"], B[k], k, False)
         P.add(res["db"], np.full((ny, nx), dB[k], np.float32), k, False)
+        P.add(res["dbm"], np.full((ny, nx), dBm[k], np.float32), k, False)
     cl = [cl[1], cl[2], None]
     finish_masks(nz-1)
     memo.clear()
@@ -294,11 +306,14 @@ def main():
                 g = -B[0 if k == 0 else nz-1]
             else:
                 g = np.zeros((ny, nx), np.float32)
-            P.add(res[name], np.asarray(g, dtype=np.float32), k, True)
+            g = np.asarray(g, dtype=np.float32)
+            P.add(res[name], g, k, True)
+            if a.swap_yz:
+                P.add(res[name+"_yz"], g, k, True, swap=True)
 
     pb, pbm = solver.solve(force_b)
     accelerate("vb", pb, pbm)
-    vbm = max(abs((pbm[k]-pbm[k-1])/dz*CP*thv0[k]-(B[k].astype(float).mean()+B[k-1].astype(float).mean())/2) for k in range(1, nz))
+    vbm = max(abs((pbm[k]-pbm[k-1])/dz*CP*0.5*(thv0[k]+thv0[k-1])-(dBm[k]+dBm[k-1])/2) for k in range(1, nz))
     log(f"buoyant pressure; |mean VPG_B + mean B| <= {vbm:.1e} m/s2")
     pl, plm = solver.solve(force_l)
     accelerate("vl", pl, plm)
@@ -312,7 +327,8 @@ def main():
         tm[k] = x.mean()
         total[k] = x-tm[k]
     accelerate("vt", total, tm)
-    res["vn"] = res.pop("vt")-res["vb"]-res["vl"]
+    for e in ("", "_yz") if a.swap_yz else ("",):
+        res["vn"+e] = res.pop("vt"+e)-res["vb"+e]-res["vl"+e]
     # B at the ground from the lowest level: the sum B + VPG is 0 there
     log("all accelerations at the parcels")
 
