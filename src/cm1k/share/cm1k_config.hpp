@@ -19,6 +19,8 @@ struct Config {
   Real dx = 0, dy = 0, dz = 0, dtl = 0;
   // driver/cm1k_time_control.hpp. Intervals in s; 0 or less: never (CM1: every step, for tapfrq, statfrq and diagfrq). diagfrq is 0 without dodomaindiag.
   int adapt_dt = 0;
+  int psolver = 3;          // acoustic steps: 2 explicit, 3 implicit in the vertical (dynamics/cm1k_sound.hpp)
+  int idiss = 0;            // 1: dissipated sub-grid TKE heats the air
   double tapfrq = 0, rstfrq = 0, statfrq = 0, diagfrq = 0;
   Real viscosity = 0, pr_num = 1;
   int cm1setup = 1, testcase = 0, sgsmodel = 1, ptype = 0, radopt = 0;
@@ -51,7 +53,7 @@ struct Config {
 
   bool use_tke() const { return cm1setup == 1 && sgsmodel == 1; }
   bool dolsw = false;       // large-scale subsidence (param.F, by testcase)
-  InputSounding sounding;   // isnd = 16 only; also the atmosphere above the model top for the radiation
+  InputSounding sounding;   // isnd = 7 and 16 only; also the atmosphere above the model top for the radiation
 
   // water species (param.F): q(:,:,:,n), n = 1..numq; liquid nql1..nql2, ice nqs1..nqs2
   int numq = 1, nqv = 1, nqc = 0, nql1 = 0, nql2 = -1, nqs1 = 0, nqs2 = -1;
@@ -64,6 +66,20 @@ struct Config {
     int ramp_sgs = 0;         // 1: model constants grow from ~0 over the first ramp_time seconds
     Real ramp_time = 0;
   } sgs;
+  // Nudging of the domain-mean vapour towards the profile in lsnudge_0001.dat (do_lsnudge with do_lsnudge_qv)
+  struct Nudging {
+    bool on = false;
+    Real tau = 0, start = 0, end = 0, ramp = 0, time1 = 0;
+    Real zmin = 0;            // lsnudge_zmin (&cm1k): only levels with their centre above this height; CM1: all
+    std::vector<Real> z, qv;  // of the file, qv in kg/kg
+  } nudging;
+  // Lagrangian parcels (driver/cm1k_parcels.hpp). Where and when they start is not in CM1's namelist: group &cm1k
+  struct Parcels {
+    bool on = false;
+    Real start = 0;                         // prcl_start: time in s
+    Real dxy = 0, dz = 0, z1 = 0, z2 = 0;   // prcl_dxy, prcl_dz, prcl_z1, prcl_z2: a regular lattice from z1 to z2
+    int iorigin = 2;
+  } parcels;
   // Surface layer over water (surface/cm1k_surface.hpp); read if bbc = 3
   struct Surface {
     int sfcmodel = 0;         // 1: CM1's neutral bulk scheme; 3: revised WRF MM5 (SFCLAYREV)

@@ -285,7 +285,7 @@ TEST_CASE("The corrections of CM1 act only where they should", "[fixes]") {
     Namelist nl = wet();
     nl.set("horizturb", "0");
     nl.set("bbc", bbc);
-    if (bbc[0] == '1') nl.set("radopt", "0");   // cm1k has radiation only with a surface model
+    if (bbc[0] == '1') for (const char* k : {"radopt", "sfcmodel", "isfcflx"}) nl.set(k, "0");   // a surface model would make it bbc = 3
     if (option) nl.set(option, value);
     auto m = start(nl, d);
     for (int n = 0; n < 4; ++n) m->step();

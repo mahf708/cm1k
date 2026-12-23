@@ -32,11 +32,13 @@
 //   DIR/profiles_NNNNNN.txt     every diagfrq s, without netCDF: means and variances
 //   DIR/restart_NNNNNNNN.nc     every rstfrq s and at the end if rstfrq > 0
 //                               (needs a build with CM1K_ENABLE_PNETCDF)
+//   DIR/parcels_NNNNNNNN.bin    every tapfrq s, with iprcl = 1 (driver/cm1k_parcels.hpp)
 //   DIR/dump/...                with --dump
 //   DIR/cm1k.lock               held while the run writes: a second run into DIR stops
 // The text files start with a header line that names the columns.
 
 #include "driver/cm1k_diag.hpp"
+#include "driver/cm1k_parcels.hpp"
 #include "init/cm1k_init.hpp"
 #include "io/cm1k_output.hpp"
 #include "radiation/cm1k_radiation.hpp"
@@ -192,6 +194,8 @@ int run(int argc, char** argv) {
   Model m(cfg, d);
   // the terms of the sub-grid scheme stay in memory only if the namelist wants them
   m.add_default_processes(netcdf && (nl.geti("output_nm", 0) > 0 || nl.geti("output_def", 0) > 0 || nl.geti("output_dissten", 0) > 0));
+  for (const auto& p : m.processes())
+    if (auto* q = dynamic_cast<Parcels*>(p.get())) q->directory = out;
   m.require_complete();   // before the work of building a state that cannot be run
   auto report = [&](const char* what, const std::string& path, const RestartStats& s) {
     if (root) std::printf("%s %s: %.3f GB in %.2f s (%.2f GB/s), %.2f s in copies and the I/O library (%.2f GB/s)\n", what, path.c_str(), s.bytes*1e-9, s.seconds,

@@ -52,7 +52,7 @@ private:
   void set_next(Alarm& a, double mtime) const;
 
   bool m_adapt, m_limit_k;
-  Real m_dtl, m_dx, m_dy, m_k0;
+  Real m_dtl, m_dx, m_dy, m_dz, m_k0;   // m_dz: 0 unless it limits the acoustic steps (psolver = 2)
   Real m_dt;
   double m_dbldt, m_last_dt = 0;
   int m_nsound = 0;

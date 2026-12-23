@@ -52,6 +52,8 @@ public:
   // Work arrays that a Process may use inside add_tendencies and diagnose
   // (not in adjust). Their contents do not survive the call.
   const DynScratch& scratch() const { return m_w; }
+  // After advance(): velocities averaged over the acoustic steps of the last RK stage, on owned points
+  const MassFlux& mean_velocity() const { return m_mean; }
 
   // The RK-stage pieces below are public only because nvcc requires it of
   // functions that contain device lambdas.

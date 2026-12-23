@@ -62,7 +62,7 @@ TEST_CASE("Stretched grid reaches its top and checks its options", "[init]") {
   REQUIRE(double(zf(57)) == Approx(2980.0));
   nl.set("str_top", "2400.0");
   REQUIRE_THROWS(init_vertical_grid(InitConfig::from_namelist(nl, c), g));
-  nl.set("isnd", "7");
+  nl.set("isnd", "17");
   REQUIRE_THROWS(InitConfig::from_namelist(nl, c));
 }
 

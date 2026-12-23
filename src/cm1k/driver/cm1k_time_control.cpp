@@ -10,9 +10,10 @@ namespace cm1k {
 
 TimeControl::TimeControl(const Config& c)
   : m_adapt(c.adapt_dt == 1), m_limit_k(c.cm1setup >= 1), m_dtl(c.dtl), m_dx(c.dx), m_dy(c.dy),
+    m_dz(c.psolver == 2 ? c.dz : 0.0_r),
     m_k0(std::max(c.viscosity, c.viscosity/c.pr_num)), m_dt(c.dtl), m_dbldt(double(c.dtl)), m_last_dt(m_dbldt)
 {
-  if (!m_adapt) m_nsound = acoustic_steps(m_dx, m_dy, m_dbldt);   // adaptive: start() or restart() finds it
+  if (!m_adapt) m_nsound = acoustic_steps(m_dx, m_dy, m_dbldt, nullptr, m_dz);   // adaptive: start() or restart() finds it
   const double every[4] = {c.tapfrq, c.rstfrq, c.statfrq, c.diagfrq};
   for (int n = 0; n < 4; ++n) m_alarm[n].every = std::max(0.0, every[n]);
 }
@@ -36,7 +37,7 @@ void TimeControl::start(double cfl) {
     const Real a = m_k0*(m_dt*rdx*rdx), b = m_k0*(m_dt*rdy*rdy);
     new_dt(0.0, Real(cfl), std::sqrt(a*a+b*b), true);
   } else {
-    m_nsound = acoustic_steps(m_dx, m_dy, m_dbldt);
+    m_nsound = acoustic_steps(m_dx, m_dy, m_dbldt, nullptr, m_dz);
   }
   m_last_dt = m_dbldt;
 }
@@ -62,7 +63,7 @@ void TimeControl::restart(double mtime, const std::vector<double>& v) {
     m_dbldt = v[0];
     m_dt = Real(m_dbldt);
     double same = m_dbldt;   // already shortened, so any further change is rounding
-    m_nsound = acoustic_steps(m_dx, m_dy, m_dbldt, &same);
+    m_nsound = acoustic_steps(m_dx, m_dy, m_dbldt, &same, m_dz);
   }
   m_last_dt = m_dbldt;
   if (v.size() == 15) { m_last_dt = v[13]; m_last_cfl = v[14]; }
@@ -112,7 +113,7 @@ void TimeControl::new_dt(double mtime, Real cflmax, Real ksmax, bool first) {
       else if (tout <= m_dbldt) m_dbldt = tout;
     }
   if (!(m_dbldt > 0.0)) throw std::runtime_error("cm1k: the adaptive time step is not positive");
-  m_nsound = acoustic_steps(m_dx, m_dy, m_dbldt, &m_dbldt);
+  m_nsound = acoustic_steps(m_dx, m_dy, m_dbldt, &m_dbldt, m_dz);
   m_dt = Real(m_dbldt);
   const Real tem = m_dt/dtlast;
   m_count += 1;

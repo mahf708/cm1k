@@ -18,6 +18,7 @@ Where the data sets are: [docs/LOCATIONS.md](../docs/LOCATIONS.md).
 | `cm1dump.patch` | All source changes against cm1-ucla `f18f4d5`: the dump code and its hooks. No change to the model's arithmetic. `cm1dump_78c10fc.patch`, `cm1dump_e640474.patch`, `cm1dump_1915afa.patch`: the same against older pins (`build.sh` takes `cm1dump_<pin>.patch` when it exists) |
 | `tke_shear.patch` | Optional: shear production of sub-grid TKE as in CM1 r21.1 and r22.0 (`solve1.F`), the reference for `tke_shear = 1` |
 | `exact_mass.patch` | Optional: an exact dry-mass sum, so that DP results do not depend on the rank count and match cm1k bit for bit |
+| `shells_test.patch` | Optional: the two source edits behind the references for nudging and parcels (vapour nudging from level 40 as Mulhern et al. (2026) have it, and 12 x 12 x 12 first parcel positions 1 km apart); cm1k has them as `lsnudge_zmin` and `prcl_*` |
 | `split_order.patch` | Optional, test only: the environment variables `CM1_HORDER` and `CM1_VORDER` set the order of the horizontal and of the vertical advection apart (`adv.F`, `param.F`); stock CM1 forces both to `weno_order` when WENO is on. With neither set the model is unchanged. Applies to `f18f4d5` and `c07c3ce`. [Report 16](../docs/reports/16_moving_grid.md) |
 | `set_makefile.py`, `env_cpu.sh`, `build.sh` | Perlmutter GNU flags for single (SP) and double (DP) precision, modules, full build |
 | `run/rrun.sh` | One run: namelist edits (more with `EXTRA="sfcmodel=3 set_flx=0"`), dump settings, launch |

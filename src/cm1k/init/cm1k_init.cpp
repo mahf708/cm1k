@@ -64,9 +64,10 @@ InitConfig InitConfig::from_namelist(const Namelist& nl, const Config& c) {
   ic.stretch_z = nl.geti("stretch_z");
   // base.F: testcase 11 changes the sounding of isnd = 19; the other
   // testcases have forcing that is not ported
-  if (c.testcase != 3 && c.testcase != 7 && c.testcase != 16) unported("initial state of testcase = " + std::to_string(c.testcase) + " (only 3, 7 and 16)");
-  if (ic.isnd != 16 && ic.isnd != 19 && ic.isnd != 20) unported("isnd = " + std::to_string(ic.isnd) + " (only 16, 19 and 20)");
-  if (ic.isnd != 16 && ic.iwnd != 9 && ic.iwnd != 11) unported("iwnd = " + std::to_string(ic.iwnd) + " (only 9 and 11)");
+  if (c.testcase != 0 && c.testcase != 3 && c.testcase != 7 && c.testcase != 16) unported("initial state of testcase = " + std::to_string(c.testcase) + " (only 0, 3, 7 and 16)");
+  if (ic.isnd != 7 && ic.isnd != 16 && ic.isnd != 19 && ic.isnd != 20) unported("isnd = " + std::to_string(ic.isnd) + " (only 7, 16, 19 and 20)");
+  if (c.testcase == 0 && c.lspgrad != 0) unported("testcase = 0 with lspgrad = " + std::to_string(c.lspgrad));
+  if (ic.isnd != 7 && ic.isnd != 16 && ic.iwnd != 9 && ic.iwnd != 11) unported("iwnd = " + std::to_string(ic.iwnd) + " (only 9 and 11)");
   if (ic.iinit < 0 || ic.iinit > 1) unported("iinit = " + std::to_string(ic.iinit) + " (only 0 and 1)");
   if (ic.irandp < 0 || ic.irandp > 1) unported("irandp = " + std::to_string(ic.irandp));
   if (ic.iorigin < 1 || ic.iorigin > 2) unported("iorigin = " + std::to_string(ic.iorigin));
@@ -212,6 +213,41 @@ void sounding_to_grid(const InputSounding& s, const Constants& cst, const Column
   }
 }
 
+// isnd = 7: input_sounding with theta and vapour. The relative humidity is interpolated, not the vapour.
+// The pressure of the result is hydrostatic. Returns no cloud.
+void vapour_sounding_to_grid(const InputSounding& s, const Constants& cst, const Column& zh, int nk, const BaseColumns& b) {
+  using phys::p00;
+  const Real g = cst.g, cp = cst.cp, reps = cst.reps, eps = cst.eps;
+  if (s.z.back() < zh(nk))
+    throw std::runtime_error("cm1k: input_sounding ends at " + std::to_string(int(s.z.back())) + " m, below the highest level of the grid");
+  auto virt = [=](Real th, Real qv) { return th*(1.0_r+reps*qv)/(1.0_r+qv); };
+  const int n = s.levels();
+  const Real pi_sfc = std::pow(s.p_sfc/p00, cst.rovcp);
+  std::vector<Real> pi(n), prs(n), t(n), rh(n);
+  for (int k = 0; k < n; ++k) {
+    pi[k] = k == 0 ? pi_sfc : pi[k - 1]-g*(s.z[k]-s.z[k - 1])/(cp*0.5_r*(virt(s.thl[k], s.qt[k])+virt(s.thl[k - 1], s.qt[k - 1])));
+    prs[k] = p00*std::pow(pi[k], cst.cpdrd);
+    t[k] = s.thl[k]*pi[k];
+    const Real qv = s.qt[k] < 1.0e-12_r ? 0.001_r*rslf(prs[k], s.thl[k]*pi[k], eps) : s.qt[k];
+    rh[k] = qv/rslf(prs[k], t[k], eps);
+  }
+  Real thvlast = virt(s.thl[0], s.qt[0]);
+  for (int k = 1; k <= nk; ++k) {
+    std::size_t up = 1;
+    while (s.z[up] < zh(k)) ++up;
+    const Real frac = (zh(k)-s.z[up - 1])/(s.z[up]-s.z[up - 1]);
+    auto at = [&](const std::vector<Real>& a) { return a[up - 1]+(a[up]-a[up - 1])*frac; };
+    b.u0(k) = at(s.u);
+    b.v0(k) = at(s.v);
+    b.th0(k) = at(s.thl);
+    b.qv0(k) = at(rh)*rslf(at(prs), at(t), eps);
+    b.qc0(k) = 0.0_r;
+    const Real thv = virt(b.th0(k), b.qv0(k));
+    b.pi0(k) = k == 1 ? pi_sfc-g*zh(1)/(cp*0.5_r*(thvlast+thv)) : b.pi0(k - 1)-g*(zh(k)-zh(k - 1))/(cp*0.5_r*(thv+thvlast));
+    thvlast = thv;
+  }
+}
+
 } // namespace
 
 void init_base_state(const InitConfig& ic, const Config& c, const Constants& cst, Grid& gr) {
@@ -231,7 +267,9 @@ void init_base_state(const InitConfig& ic, const Config& c, const Constants& cst
 
   // sounding
   for (int k = kb; k <= ke; ++k) { qc0(k) = 0.0_r; qi0(k) = 0.0_r; }
+  const bool from_file = ic.isnd == 7 || ic.isnd == 16;
   if (ic.isnd == 16) sounding_to_grid(c.sounding, cst, zh, nk, {pi0, th0, qv0, qc0, u0, v0});
+  else if (ic.isnd == 7) vapour_sounding_to_grid(c.sounding, cst, zh, nk, {pi0, th0, qv0, qc0, u0, v0});
   else {
   const Sounding s = sounding(ic.isnd);
   const int np = int(s.z.size());
@@ -268,7 +306,7 @@ void init_base_state(const InitConfig& ic, const Config& c, const Constants& cst
   for (int k = kb; k <= ke; ++k) { rrf0(k) = 1.0_r/rf0(k); rth0(k) = 1.0_r/th0(k); }
 
   // wind: linear shear of u between udep1 and udep2, constant v
-  if (ic.isnd != 16) {
+  if (!from_file) {
   Real udep1, udep2, uconst1, uconst2, vconst;
   if (ic.iwnd == 9) { udep1 = 700.0_r; udep2 = 3000.0_r; uconst1 = -8.75_r; uconst2 = -4.61_r; vconst = 0.0_r; }
   else if (ic.iwnd == 11) { udep1 = 0.0_r; udep2 = 4000.0_r; uconst1 = -9.9_r; uconst2 = -1.9_r; vconst = -3.8_r; }
@@ -332,7 +370,7 @@ void init_forcing(const Config& c, const Constants& cst, const Grid& g, Forcing&
       wprof(k) = std::min(1.84e-6_r*(c.sounding.p_sfc-p), 0.0180_r);    // Pa/s
       wprof(k) = wprof(k)/(-rf0(k)*cst.g);
     }
-  } else {
+  } else if (c.testcase != 0) {
     unported("forcing of testcase = " + std::to_string(c.testcase));
   }
   for (int k = kb; k <= ke; ++k) { ug(k) = ug(k)-c.umove; vg(k) = vg(k)-c.vmove; }
@@ -388,16 +426,16 @@ void init_fields(const InitConfig& ic, const Config& c, const Constants& cst, co
   }
 
   if (ic.irandp == 1) {
-    // init3d.F draws `draws` numbers for every point (ii,jj) = 0:nx+1, 0:ny+1 of
-    // the whole domain on each level up to `ztop`, i fastest
-    const bool bomex = c.testcase == 3;
-    const Real ztop = bomex ? 1600.0_r : 1000.0_r;
-    const std::uint64_t draws = bomex ? 2 : 1;
-    const std::uint64_t row = (std::uint64_t(d.nx) + 2) * draws;
+    // init3d.F draws `draws` numbers for every point (ii,jj) = 0:nx+1, 0:ny+1 (testcase 0: to nx+2, ny+2)
+    // of the whole domain on each level up to `ztop`, i fastest
+    const bool bomex = c.testcase == 3, plain = c.testcase == 0;
+    const Real ztop = plain ? zh(nk) : bomex ? 1600.0_r : 1000.0_r;
+    const std::uint64_t draws = bomex || plain ? 2 : 1, edge = plain ? 3 : 2;
+    const std::uint64_t row = (std::uint64_t(d.nx) + edge) * draws;
     FortranRandom rng(ic.member);
     rng.skip(std::uint64_t(d.myj1) * row + std::uint64_t(d.myi1) * draws);
     const FortranRandom::Jump next_row(row - std::uint64_t(ni) * draws);
-    const FortranRandom::Jump next_level((std::uint64_t(d.ny) + 2 - std::uint64_t(nj)) * row);
+    const FortranRandom::Jump next_level((std::uint64_t(d.ny) + edge - std::uint64_t(nj)) * row);
     for (int k = 1; k <= nk; ++k) {
       if (!(zh(k) <= ztop)) continue;
       for (int j = 1; j <= nj; ++j) {
@@ -407,6 +445,9 @@ void init_fields(const InitConfig& ic, const Config& c, const Constants& cst, co
             const Real rand2 = rng.next();
             tha(i, j, k) = tha(i, j, k)+0.1_r*(2.0_r*rand-1.0_r);
             qa(i, j, k) = qa(i, j, k)+0.001_r*0.025_r*(2.0_r*rand2-1.0_r);
+          } else if (plain) {
+            rng.next();   // the second number is not used
+            tha(i, j, k) = tha(i, j, k)+0.25_r*(2.0_r*rand-1.0_r);
           } else {
             tha(i, j, k) = tha(i, j, k)+0.10_r*(2.0_r*rand-1.0_r);
           }
