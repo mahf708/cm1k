@@ -10,7 +10,7 @@ With made-up inputs GPUs give the bits of the CPU. Not done: the case itself on 
 
 | | Commit |
 |---|---|
-| Fortran | `mchinita/cm1-ucla` main, `a80574e` (private), with `fix_clip_water = 1` in cm1k |
+| Fortran | `mchinita/cm1-ucla` main, `a80574e` (private), with `fix_clip_water = 1` in cm1k (the default since 23 December) |
 | the same before the negative-condensate fix | `mchinita/CM1_ASR_CPs` main, `495464c` (private) |
 | cm1k before the port | `58f4975` |
 

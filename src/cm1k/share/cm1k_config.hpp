@@ -47,7 +47,7 @@ struct Config {
   // corrections of CM1's formulas (docs/reports/04_turbulence_surface.md)
   bool fix_wdiff = false;             // vertical diffusion of w with the vertical viscosity (tconfig = 2)
   bool fix_free_slip = true;          // no stress at a free-slip boundary (cm1-ucla 1915afa); 0: that of the level next to it
-  bool fix_clip_water = false;        // Morrison: negative condensate is refilled from the vapour of its point, energy kept (issue 41)
+  bool fix_clip_water = false;        // Morrison: negative condensate is refilled from the vapour of its point, energy kept (issue 41); on by default with ptype = 5 (cm1-ucla c07c3ce)
   bool fix_calm_znt = true;           // set_ust = 1: roughness at most the height of the lowest level (cm1-ucla 1915afa)
   bool fix_cloud_start = false;       // isnd = 16 only, there on by default (cm1-ucla f18f4d5): the first state has the cloud of the sounding; 0: none
 

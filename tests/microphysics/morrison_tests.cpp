@@ -190,3 +190,39 @@ TEST_CASE("The process condenses, rains and conserves water and the equation of 
   }
   REQUIRE(qcmax > 1.0e-5);
 }
+
+TEST_CASE("Negative cloud water in a clear column is filled from the vapour", "[morrison]") {
+  // no cloud and no level near saturation: the scheme itself has nothing to do in such a column
+  for (const char* fix : {"1", "0"}) {
+    Namelist nl = moist_case();
+    nl.set("fix_clip_water", fix);
+    const Config cfg = Config::from_namelist(nl);
+    Model m(cfg, testing::decomp(cfg.nx, cfg.ny));
+    const auto& b = m.grid().b;
+    const auto pi0 = m.grid().pi0, th0 = m.grid().th0, rmh = m.grid().rmh;
+    const auto th3d = m.state().th3d, pp3d = m.state().pp3d, rho = m.state().rho, prs = m.state().prs;
+    const auto q3d = m.state().q3d;
+    Kokkos::parallel_for(Kokkos::RangePolicy<ExeSpace>(b.kb, b.ke + 1), KOKKOS_LAMBDA(int k) { rmh(k) = 1.0_r; th0(k) = 300.0_r; pi0(k) = 1.0_r; });
+    Kokkos::parallel_for(box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+      for (int n = 1; n <= numq; ++n) q3d(i, j, k, n) = 0.0_r;
+      q3d(i, j, k, nqv) = 5.0e-3_r;
+      if (k == 5) q3d(i, j, k, nqc) = -1.0e-4_r;
+      prs(i, j, k) = 1.0e5_r;
+      rho(i, j, k) = 1.0e5_r / ((287.04_r + 461.5_r * 5.0e-3_r) * 300.0_r);
+      th3d(i, j, k) = pp3d(i, j, k) = 0.0_r;
+    });
+    MorrisonProcess p;
+    p.initialize(m);
+    p.adjust(m);
+    const auto q = m.state().q3d.to_host();
+    const auto th = m.state().th3d.to_host();
+    const bool on = fix[0] == '1';
+    for (int k : {4, 5, 6}) {
+      INFO("fix_clip_water = " << fix << ", level " << k);
+      REQUIRE(q(1, 1, k, nqc) == 0);
+      REQUIRE(q(1, 1, k, nqv) == Approx(on && k == 5 ? 4.9e-3 : 5.0e-3).epsilon(1e-5));
+      if (on && k == 5) REQUIRE(th(1, 1, k) > 0.2);   // latent heat of 0.1 g/kg
+      else REQUIRE(th(1, 1, k) == 0);
+    }
+  }
+}

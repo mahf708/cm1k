@@ -126,11 +126,14 @@ TEST_CASE("Budgets add up to the change of the state and change nothing", "[budg
   nl.set("diagfrq", "60.0");
   double negative = 0;
   auto m = start(nl, d, true, &negative), one = start(nl, Decomp::serial(18, 16));
+  double stock_negative = 0;                   // CM1's clipping alone (cm1-ucla before c07c3ce)
+  nl.set("fix_clip_water", "0");
+  auto stock = start(nl, d, true, &stock_negative);
   const double w0 = water(*m);
   const int nk = m->config().nz, nsteps = 8;
   std::vector<double> th0, qv0, u0;
   for (int k = 1; k <= nk; ++k) { th0.push_back(level_mean(*m, m->state().tha, k)); qv0.push_back(level_mean(*m, species(m->state().qa, m->config().nqv), k)); u0.push_back(level_mean(*m, m->state().ua, k)); }
-  for (int n = 0; n < nsteps; ++n) { plain->step(); m->step(); one->step(); }
+  for (int n = 0; n < nsteps; ++n) { plain->step(); m->step(); one->step(); stock->step(); }
   REQUIRE(m->checksum() == plain->checksum());
 
   Budget* b = m->budget();
@@ -138,12 +141,16 @@ TEST_CASE("Budgets add up to the change of the state and change nothing", "[budg
   const double w1 = water(*m), eps = std::numeric_limits<Real>::epsilon();
   const auto totals = b->totals(*m), profiles = b->profiles(*m, true);
   REQUIRE(find(totals, "wat_tot").v[0] == Approx(w1 - w0).margin(1e-13 * w0));
-  // the microphysics takes the rain at the ground, and fills columns of negative water; its own
-  // conversions leave less than 1e-4 of the rain
+  // the microphysics takes the rain at the ground, its own conversions leave less than 1e-4 of the rain; negative
+  // condensate is filled from the vapour, or, with fix_clip_water = 0, columns of it are filled with new water
   REQUIRE(negative < 0);
+  REQUIRE(stock_negative < 0);
   REQUIRE(b->rain() > 1e-3);
-  CAPTURE(b->total(Budget::Mp, Budget::Water), b->rain(), negative);
-  REQUIRE(std::fabs(b->total(Budget::Mp, Budget::Water) + b->rain() + negative) < 40 * eps * w0 + 1e-4 * b->rain());
+  const auto made = [](Budget& x) { return x.total(Budget::Mp, Budget::Water) + x.rain(); };
+  CAPTURE(made(*b), negative, made(*stock->budget()), stock_negative);
+  REQUIRE(std::fabs(made(*b)) < 40 * eps * w0 + 1e-4 * b->rain());
+  REQUIRE(std::fabs(made(*b)) < 0.1 * made(*stock->budget()));
+  REQUIRE(std::fabs(made(*stock->budget()) + stock_negative) < 40 * eps * w0 + 1e-4 * b->rain());
   // evaporation from the sea, through the sub-grid scheme
   REQUIRE(b->total(Budget::Sgs, Budget::Water) > 0);
   REQUIRE(b->total(Budget::Rad, Budget::Water) == 0);
@@ -247,8 +254,13 @@ TEST_CASE("Twelve steps with all physics give the known bits", "[bits]") {
   // rad_full_sun = 1 since 21 Dec 2026 (cm1-ucla e640474); with 0 the sums were 0x7c4512e5cc3126ba, 0x5af7a80db5df128b (SP)
   // and 0x7702ec2b960a35b2, 0x5fe4a222b38f1c35 (DP). Zero stress at the free-slip top since 22 Dec 2026 (cm1-ucla 1915afa):
   // the same in SP, where the stress up there is 0 anyway; in DP the sums were 0x199a53b593159fa5, 0xd52f2df96ae3130f
-  CHECK(a == (sp ? 0x3764274f51378f47ull : 0x6b6f56006f194146ull));
-  CHECK(b == (sp ? 0x626aa28b3677bf5cull : 0x8542e81f1d859173ull));
+  // fix_clip_water = 1 since 23 Dec 2026 (cm1-ucla c07c3ce); with 0 the sums were 0x3764274f51378f47, 0x626aa28b3677bf5c (SP)
+  // and 0x6b6f56006f194146, 0x8542e81f1d859173 (DP)
+  CHECK(a == (sp ? 0xc5a0deaefb502c4bull : 0x9c415a59dd113cf3ull));
+  CHECK(b == (sp ? 0x65063c4cd3a0cf05ull : 0x33174c4e46518ef7ull));
+  Namelist stock = testing::rico_case(18, 16);
+  stock.set("fix_clip_water", "0");
+  CHECK(sum(stock, "0") == (sp ? 0x3764274f51378f47ull : 0x6b6f56006f194146ull));
 }
 
 #ifdef CM1K_HAVE_PNETCDF
@@ -299,7 +311,7 @@ TEST_CASE("The corrections of CM1 act only where they should", "[fixes]") {
   // cm1-ucla before 1915afa: a free-slip boundary has the stress of the next level (at the top it is 0 in SP)
   REQUIRE(sum("fix_free_slip", "0", "1") != sum(nullptr, "1", "1"));
   REQUIRE(sum("fix_calm_znt", "0") == stock);   // there is wind everywhere
-  REQUIRE(sum("fix_clip_water") != stock);      // advection leaves negative cloud water next to clouds
+  REQUIRE(sum("fix_clip_water", "0") != stock); // cm1-ucla before c07c3ce: advection leaves negative cloud water next to clouds
 }
 
 TEST_CASE("Index seeds do not depend on the decomposition", "[rad_index_seeds]") {

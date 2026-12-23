@@ -141,8 +141,9 @@ The hour angle counts `minute` and `second` of the start, as cm1-ucla does since
 ## Settings that CM1 does not have
 
 Give them with `cm1k_run --set name=1` or in the namelist group `&cm1k`, on which CM1 itself stops. All are off by default,
-except `fix_free_slip`, `fix_calm_znt` (cm1-ucla `1915afa`) and `fix_cloud_start` (`f18f4d5`), which cm1-ucla has made its own
-behaviour (22 Dec 2026); set them to 0 for CM1's.
+except `fix_free_slip`, `fix_calm_znt` (cm1-ucla `1915afa`), `fix_cloud_start` (`f18f4d5`) and `fix_clip_water` (`c07c3ce`), which cm1-ucla has
+made its own behaviour (22 Dec 2026); set them to 0 for CM1's. A restart takes the value of the new run, also where that is only the default,
+and prints a line if it differs from the file's: set the old value to continue an older run unchanged.
 
 | Name | What it does |
 |---|---|
@@ -151,7 +152,7 @@ behaviour (22 Dec 2026); set them to 0 for CM1's.
 | `tke_shear` | 1: shear production of sub-grid TKE as in CM1 r21.1 and r22.0 (viscosity at the w level times averaged squared strain); 0: as in r21.0 and cm1-ucla (stress times strain). `epst` in the output is the latter in both (report 04) |
 | `fix_wdiff` | vertical diffusion of w with the vertical viscosity, if `tconfig = 2` ([report 04](reports/04_turbulence_surface.md)) |
 | `fix_free_slip` | **on by default** (cm1-ucla `1915afa`): no stress at a free-slip boundary; 0 copies the stress of the next level (report 04) |
-| `fix_clip_water` | Morrison: negative condensate is refilled from the vapour of its point, with the latent heat, before CM1's clipping (`pdefq`) makes water ([issue 41](https://github.com/mahf708/cm1k/issues/41)) |
+| `fix_clip_water` | **on by default** since 23 Dec 2026 (cm1-ucla `c07c3ce`), Morrison only: negative condensate is refilled from the vapour of its point, with the latent heat, before CM1's clipping (`pdefq`) makes water; 0: CM1's clipping alone, as in all runs before that date ([issue 41](https://github.com/mahf708/cm1k/issues/41)) |
 | `fix_calm_znt` | **on by default** (cm1-ucla `1915afa`): with `set_ust = 1`, the roughness is at most the height of the lowest level (report 04) |
 | `fix_cloud_start` | **on by default** (cm1-ucla `f18f4d5`), `isnd = 16` or `snd_thl_qt = 1` only: the run starts with the cloud of the sounding; 0: with no cloud water ([report 14](reports/14_ss11.md)) |
 | `lsnudge_zmin` | m: `do_lsnudge` acts only on levels centred above this height (CM1: everywhere). Vapour only (`do_lsnudge_qv`), one file |
