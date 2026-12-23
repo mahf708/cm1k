@@ -163,7 +163,7 @@ Numbers options(const Config& c) {
           {"hour", r.hour}, {"minute", r.minute}, {"second", r.second}, {"rad_full_sun", r.full_sun},
           {"rad_index_seeds", r.index_seeds}, {"tke_shear", c.tke_shear}, {"fix_wdiff", c.fix_wdiff}, {"fix_free_slip", c.fix_free_slip}, {"fix_calm_znt", c.fix_calm_znt},
           {"input_sounding", c.sounding.checksum()}, {"sounding_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}, {"lsforce_tv", sum(c.lsforce_tv)}, {"lsnudge_tv", sum(c.lsnudge_tv)}, {"lsnudge_tv_rate", sum(c.lsnudge_rate)},
-          {"sst_tv", sum(c.sst_tv)}, {"fix_cloud_start", c.fix_cloud_start}, {"fix_clip_water", c.fix_clip_water},
+          {"sst_tv", sum(c.sst_tv)}, {"fix_cloud_start", c.fix_cloud_start}, {"fix_clip_water", c.fix_clip_water}, {"fix_top_subsidence", c.fix_top_subsidence},
           {"psolver", c.psolver}, {"idiss", c.idiss}, {"lsnudge_qv", c.nudging.on}, {"lsnudge_tau", c.nudging.tau}, {"lsnudge_zmin", c.nudging.zmin},
           {"lsnudge_start", c.nudging.start}, {"lsnudge_end", c.nudging.end}, {"prcl_start", c.parcels.start}};
 }

@@ -314,6 +314,55 @@ TEST_CASE("The corrections of CM1 act only where they should", "[fixes]") {
   REQUIRE(sum("fix_clip_water", "0") != stock); // cm1-ucla before c07c3ce: advection leaves negative cloud water next to clouds
 }
 
+TEST_CASE("fix_top_subsidence: vapour added to the top level is replaced from above", "[fixes]") {
+  const Decomp d = testing::decomp(18, 16);
+  // Vapour added to the whole top level: how much of it is there after a minute. CM1's subsidence makes it grow at
+  // |w|/(2 dz); with the start profile coming in it decays at |w|/dz.
+  // It is little, because its buoyancy moves the air: 1e-3 would leave 1.0006 of it at first, with no growth later.
+  auto kept = [&](const char* fix) {
+    double q[2];
+    for (int with = 0; with < 2; ++with) {
+      Namelist nl = testing::rico_case(18, 16);
+      nl.set("radopt", "0");
+      nl.set("fix_top_subsidence", fix);
+      auto m = start(nl, d, false);
+      const int nk = m->config().nz, nqv = m->config().nqv;
+      const auto qa = m->state().qa, q3d = m->state().q3d;
+      const Real extra = with ? 1.0e-4_r : 0.0_r;
+      Kokkos::parallel_for(box3(m->grid().b.ib, m->grid().b.ie, m->grid().b.jb, m->grid().b.je, nk, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+        q3d(i, j, k, nqv) = qa(i, j, k, nqv) = qa(i, j, k, nqv)+extra;
+      });
+      m->dyn().refresh_levels();
+      while (m->mtime() < 59.9) m->step();
+      q[with] = level_mean(*m, m->state().qa.slice(nqv), nk);
+    }
+    return (q[1] - q[0])/1.0e-4;
+  };
+  const double growth = 60.0*0.005/(2.0*60.0);   // w = -5 mm/s, dz = 60 m
+  const double stock = kept("0"), fixed = kept("1");
+  INFO(stock << " " << fixed);
+  REQUIRE(stock - 1.0 == Approx(growth).epsilon(0.1));
+  REQUIRE(1.0 - fixed == Approx(2.0*growth).epsilon(0.1));
+}
+
+TEST_CASE("fix_top_subsidence: the start profile stays in balance at the top", "[fixes]") {
+  // Above 3260 m RICO's subsidence of the linear vapour profile balances the large-scale moistening
+  const Decomp d = testing::decomp(18, 16);
+  Namelist nl = testing::rico_case(18, 16);
+  nl.set("radopt", "0");
+  nl.set("fix_top_subsidence", "1");
+  auto m = start(nl, d, false);
+  const int nk = m->config().nz;
+  const auto qv = [&](int k) { return level_mean(*m, m->state().qa.slice(m->config().nqv), k); };
+  const double top = qv(nk), next = qv(nk - 1);
+  while (m->mtime() < 59.9) m->step();
+  const double subsided = 60.0*0.005*(next - top)/60.0;   // w = -5 mm/s, dz = 60 m
+  INFO(top << " " << next << " " << subsided << " changes " << qv(nk) - top << " " << qv(nk - 1) - next);
+  REQUIRE(subsided > 0);
+  REQUIRE(std::abs(qv(nk) - top) < 0.1*subsided);
+  REQUIRE(std::abs(qv(nk - 1) - next) < 0.1*subsided);
+}
+
 TEST_CASE("Index seeds do not depend on the decomposition", "[rad_index_seeds]") {
   Namelist nl = wet();
   nl.set("rad_index_seeds", "1");

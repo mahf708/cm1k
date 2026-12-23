@@ -91,6 +91,7 @@ private:
   Config m_c;
   Grid m_g;
   FArray1 m_wprof, m_thoff;
+  struct { Real theta, qv, u, v; } m_above;   // the start profile one level above the top (theta less th0r)
   Kokkos::View<int, Device> m_count;       // points that the limiter must look at
   DynScratch m_w;
   HaloExchange m_pdhalo;      // x halo of w2, y halo of w3 (2 points)
