@@ -46,7 +46,7 @@ def main():
     ap.add_argument("--dx", type=int, default=100); ap.add_argument("--part", choices=("spinup", "hour"), default="spinup")
     ap.add_argument("--setup", type=pathlib.Path)
     ap.add_argument("sets", nargs="*", metavar="name=value")
-    a = ap.parse_args()
+    a = ap.parse_intermixed_args()
     setup = a.setup or a.dir.parent/"setup"
     fetch(setup)
     n = 200000//a.dx
