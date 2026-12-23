@@ -16,7 +16,7 @@
 | [11](11_a100_speed.md) Speed on A100 | How fast? | 1.3 to 1.7 times faster than the first version, same bits |
 | [12](12_audit.md) Audit | What was wrong or unexplained? | the double-precision drift is explained and gone; several silent errors fixed |
 | [13](13_tera.md) A trillion points | Does 1e12 points fit on Frontier, and at what cost? | yes: 20 steps ran on 1,024 and 4,096 nodes (0.615 s/step), same bits; about 260,000 node-hours per simulated day with clouds |
-| [14](14_ss11.md) SS11 | Does the transition case run, with the Fortran's bits? | yes; the Fortran drops the cloud of the sounding at the start |
+| [14](14_ss11.md) SS11 | Does the transition case run, with the Fortran's bits? | yes; 72 h on Maria's grid have the cloud cover of the six models of de Roode et al. (2016) |
 | [15](15_subcloud_cells.md) Subcloud pattern | The steady cells of Koren et al. (2026)? | rolls along the wind, where SAM is only slightly stretched; SAM's w is also less skewed; neither lasts for hours; a moving grid gives 16 to 28% more cloud water, in the Fortran too |
 | [16](16_moving_grid.md) Moving grid | Why does a moving grid give more cloud water? | on a fixed grid the 5th-order scheme diffuses the short eddies along the wind (Fortran budgets and spectra); at 9th order the fixed and the moving grid have the same liquid water, and it is the horizontal order that does it (two members) |
 
