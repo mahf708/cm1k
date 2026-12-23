@@ -43,5 +43,6 @@ endforeach()
 
 find_package(Python3 3.9 COMPONENTS Interpreter QUIET)
 if (Python3_FOUND)
-  add_test(NAME check_private_inputs COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/test_check_private_inputs.py)
+  # python3 is looked up when the test runs: GPU CI configures on one machine and tests on another, with Python elsewhere
+  add_test(NAME check_private_inputs COMMAND env python3 ${CMAKE_SOURCE_DIR}/scripts/test_check_private_inputs.py)
 endif()
