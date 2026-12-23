@@ -95,6 +95,8 @@ def main():
     ap.add_argument("--mean", choices=("full", "theta"), default="full", help="the mean buoyancy moved to the pressure")
     ap.add_argument("--swap-yz", action="store_true", help="pressure terms with y and z exchanged in the cell (sample.py --swap-yz)")
     ap.add_argument("--whole", action="store_true", help="leave out descents cut by the first or last sample")
+    ap.add_argument("--first", type=float, default=36030.0, help="the times that the samples must have, in order (s)")
+    ap.add_argument("--last", type=float, default=39600.0); ap.add_argument("--every", type=float, default=30.0)
     a = ap.parse_args()
     read = {n: n for n in NAMES+("x", "y", "z", "shell")}
     read["db"] = {"full": "dbm", "theta": "db"}[a.mean]
@@ -104,8 +106,11 @@ def main():
     t = np.array([float(f["time"]) for f in files])
     if any(n not in f.files for f in files for n in read.values()):
         raise SystemExit(f"these samples lack some of {sorted(read.values())}: run sample.py again")
-    if len(t) < 3 or np.ptp(np.diff(t)) > 1.0:
-        raise SystemExit(f"the samples are not evenly spaced in time: {t}")
+    want = a.first+a.every*np.arange(round((a.last-a.first)/a.every)+1)
+    if len(t) != len(want) or np.abs(t-want).max() > 0.51 or len(t) < 3:
+        raise SystemExit(f"the {len(t)} samples are not the {len(want)} times from {a.first} to {a.last} s every {a.every} s: {t}")
+    if len({f["z"].size for f in files}) != 1:
+        raise SystemExit("the samples have different numbers of parcels")
     # only parcels that sink 500 m and reach -1.5 m/s: few, so that all times fit in memory
     lo = np.full(files[0]["z"].shape, np.inf, np.float32); hi = -lo; wm = lo.copy()
     for f in files:
