@@ -11,6 +11,8 @@ Older references still match:
   pin listed in `has_1915afa`).
 - SS11 references from before `f18f4d5` (22 December 2026) start without the cloud of the sounding; `cm1k_validate` sets
   `fix_cloud_start = 0` for them (`has_f18f4d5`). The other cases have the same bits in `1915afa` and `f18f4d5`.
+- References from before `c07c3ce` (22 December 2026) do not fill negative condensate from the vapour; `cm1k_validate` sets `fix_clip_water = 0`
+  for them, the submodule's pin `f18f4d5` included.
 This directory holds what is needed to rebuild the instrumented Fortran and every reference data set.
 Where the data sets are: [docs/LOCATIONS.md](../docs/LOCATIONS.md).
 

@@ -1644,7 +1644,7 @@ KOKKOS_INLINE_FUNCTION void Column::driver(int i, int j, int ic, int& err) const
 }
 
 // Columns that the scheme leaves as they are: no negative vapour, all
-// condensate below qsmall, and no level near saturation, so that micro() skips
+// condensate below qsmall (and not negative with fix_clip_water), and no level near saturation, so that micro() skips
 // every level. Applies what driver() does to such a column (clips, default
 // radii, no rain) and returns true; otherwise changes nothing.
 KOKKOS_INLINE_FUNCTION bool Column::clear(int i, int j) const {
@@ -1658,6 +1658,8 @@ KOKKOS_INLINE_FUNCTION bool Column::clear(int i, int j) const {
     const int o = k * sk;
     const Real qv = v[o];
     if (!(qv >= Real(0.0) && c[o] < qsmall && r[o] < qsmall && ice[o] < qsmall && s[o] < qsmall && g[o] < qsmall)) return false;
+    // refill() warms the air here, as in the Fortran
+    if (fix_clip && qv > Real(0.0) && (c[o] < Real(0.0) || r[o] < Real(0.0) || ice[o] < Real(0.0) || s[o] < Real(0.0) || g[o] < Real(0.0))) return false;
     const Real T = (th0(k) + th(k)) * (pi0(k) + pp(k)), pres = pr(k);
     Real es = fmin2(pres * Real(0.5), Real(611.2) * libm::exp(Real(17.67) * (T - Real(273.15)) / (T - Real(29.65))));
     if (T < P.tmelt) {

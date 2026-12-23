@@ -640,8 +640,8 @@ int run(int argc, char** argv) {
   if (!new_ucla) { nl.set("fix_free_slip", "0"); nl.set("fix_calm_znt", "0"); }
   // ... and before f18f4d5 start isnd = 16 without cloud water
   if (!has_f18f4d5(version)) nl.set("fix_cloud_start", "0");
-  // ... and since c07c3ce fill negative condensate from the vapour, which is an option here
-  if (built_from(version, {"c07c3ce", "a80574e"})) nl.set("fix_clip_water", "1");
+  // ... and before c07c3ce do not fill negative condensate from the vapour
+  nl.set("fix_clip_water", built_from(version, {"c07c3ce", "a80574e"}) ? "1" : "0");
   Config cfg = Config::from_namelist(nl);
   cfg.nx *= tx;
   cfg.ny *= ty;

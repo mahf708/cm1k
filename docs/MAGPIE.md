@@ -22,7 +22,7 @@ umask 077; mkdir -m 700 -p $P                   # readable by you alone
 cp <clone of CM1_ASR_CPs>/cm1r21.0/run/config_files/les_MAGPIE_composite/* $P/
 export CM1K_RRTMG_DATA_DIR=<dir with RRTMG_LW_DATA and RRTMG_SW_DATA>
 mkdir -m 700 /path/to/private/run
-cm1k_run $P/namelist.input --input-dir $P --out /path/to/private/run --set pert_ztop=<height> --set fix_clip_water=1
+cm1k_run $P/namelist.input --input-dir $P --out /path/to/private/run --set pert_ztop=<height>
 ```
 
 `pert_ztop` (m) is the height up to which the start is perturbed. The Fortran has a default for this case; cm1k has none and stops without
@@ -99,8 +99,8 @@ cm1k_validate . init --tol 0;  cm1k_validate . stages 1 2 12 --tol 0;  cm1k_vali
 
 ## What differs from the Fortran
 
-- Since `cm1-ucla` `c07c3ce` the Fortran always fills negative condensate from the vapour. In cm1k that is `fix_clip_water = 1` (`&cm1k`), off by default. Set it for this case;
-  `cm1k_validate` does so by itself for these references.
+- Since `cm1-ucla` `c07c3ce` the Fortran always fills negative condensate from the vapour. In cm1k that is `fix_clip_water = 1` (`&cm1k`), on by default;
+  `cm1k_validate` sets 0 for older references.
 - The domain means behind the nudging and the damping are exact sums, so that they do not depend on the ranks. In single precision the Fortran gets the same
   means in every comparison made; in double precision the last bits differ unless the Fortran is built with exact sums (`build_asr.sh dp`).
 - The high-frequency output (`hifrqfrq`, `hf_*`) is not ported. With `adapt_dt = 1` the time step also ends on output times, so set
