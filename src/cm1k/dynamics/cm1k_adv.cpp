@@ -88,7 +88,7 @@ KOKKOS_FORCEINLINE_FUNCTION bool pdef_gather(const Masses& d, Real& mass) {
 
 // Tendency by the large-scale subsidence profile wprof (wsub).
 struct Subsidence {
-  bool on;
+  bool on, fix_top;
   int nk;
   Real rdz;
   FArray1 wprof, c1, c2, mh, rr0, rf0;
@@ -99,6 +99,8 @@ struct Subsidence {
     if (k <= 1 || k > nk) return 0.0_r;
     if (k < nk && wprof(k) <= 0.0_r)
       return rf0(k)*wprof(k)*upstrpd(a[n + 1], a[n], a[n - 1], weps);
+    // fix_top_subsidence: from upstream, the top level itself. CM1's mean makes the difference of the top two levels grow
+    if (fix_top && k == nk && wprof(k) <= 0.0_r) return rf0(k)*wprof(k)*a[n];
     if (k == 2 || k == nk)
       return rf0(k)*wprof(k)*(c1(k)*a[n - 1]+c2(k)*a[n]);
     return rf0(k)*wprof(k)*upstrpd(a[n - 2], a[n - 1], a[n], weps);
@@ -111,7 +113,7 @@ struct Subsidence {
 };
 
 Subsidence subsidence(const Config& c, const Grid& g, const FArray1& wprof) {
-  return {c.dolsw, g.b.nk, g.rdz, wprof, g.c1, g.c2, g.mh, g.rr0, g.rf0};
+  return {c.dolsw, c.fix_top_subsidence, g.b.nk, g.rdz, wprof, g.c1, g.c2, g.mh, g.rr0, g.rf0};
 }
 
 //------------------------------------------------------------------------------

@@ -262,6 +262,7 @@ Config Config::from_namelist(const Namelist& nl) {
   c.fix_calm_znt = nl.geti("fix_calm_znt", 1) != 0;
   c.fix_cloud_start = c.testcase == 16 && nl.geti("fix_cloud_start", 1) != 0;   // on since cm1-ucla f18f4d5 (22 Dec 2026)
   c.fix_clip_water = nl.geti("fix_clip_water", 0) != 0;
+  c.fix_top_subsidence = nl.geti("fix_top_subsidence", 0) != 0;
   // param.F checks rad_full_sun whatever radopt is
   if (const int fs = nl.geti("rad_full_sun", 1); fs != 0 && fs != 1)
     throw std::runtime_error("cm1k: rad_full_sun must be 0 (stock RRTMG) or 1 (corrected), not " + std::to_string(fs));
