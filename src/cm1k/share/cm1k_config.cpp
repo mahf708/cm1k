@@ -136,7 +136,6 @@ Config::Parcels read_parcels(const Config& c, const Namelist& nl) {
 
 // &param23: files with forcing profiles, nudging and SST that depend on time. The conditions are those of param.F.
 void read_time_varying(Config& c, const Namelist& nl) {
-  if (c.nudging.on && (nl.getb("do_lsforce_tv", false) || nl.getb("do_lsnudge_tv", false))) unported("do_lsnudge with do_lsforce_tv or do_lsnudge_tv");
   if (nl.getb("do_lsforce_tv", false)) {
     if (c.lspgrad != 2 || c.icor != 1) throw std::runtime_error("cm1k: do_lsforce_tv needs lspgrad = 2 (geostrophic wind of the file) and icor = 1");
     // the profiles of the file replace those of the testcase
@@ -221,6 +220,7 @@ Config Config::from_namelist(const Namelist& nl) {
     if (nl.getb(k, false)) unported(std::string(k) + " = .true.");
   if (nl.geti("ipbl", 0) != 0) unported("ipbl /= 0");
   if (nl.geti("iconly", 0) != 0) unported("iconly = " + nl.gets("iconly", ""));
+  if (nl.getb("do_lsnudge", false) && (nl.getb("do_lsforce_tv", false) || nl.getb("do_lsnudge_tv", false))) unported("do_lsnudge with do_lsforce_tv or do_lsnudge_tv");
   if (nl.getb("do_lsnudge", false)) c.nudging = read_nudging(nl);
   if (nl.geti("iprcl", 0) != 0) c.parcels = read_parcels(c, nl);
   if (c.cm1setup != 0 && c.cm1setup != 1) unported("cm1setup = " + std::to_string(c.cm1setup));

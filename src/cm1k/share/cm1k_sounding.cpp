@@ -68,7 +68,6 @@ double InputSounding::checksum() const {
   };
   mix(p_sfc);
   for (const auto* a : {&z, &thl, &qt, &u, &v}) for (Real x : *a) mix(x);
-  if (!thetal_qt) mix(7.0_r);
   return double(h >> 12);
 }
 

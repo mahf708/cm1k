@@ -220,8 +220,7 @@ int run(int argc, char** argv) {
   if (const auto* r = radiation(m); r && root) for (const auto& w : r->warnings(m)) std::printf("cm1k_run: WARNING: %s\n", w.c_str());
   if (root) std::printf("initial state in %.2f s; dry mass %.17g kg/m2 x points; %d acoustic steps\n", clock.seconds(), m.dyn().mass1(), m.nsound());
 
-  const double dt = m.dt(), run_time = nl.getr("run_time", -999.0_r);
-  const double timax = run_time > 0 ? m.mtime() + run_time : double(nl.getr("timax"));
+  const double dt = m.dt(), timax = cfg.end_time(m.mtime());
   double rstfrq = cfg.rstfrq;
   if (rstfrq > 0 && !restart_files_available()) {
     if (root) std::printf("cm1k_run: WARNING: rstfrq = %g, but this build cannot write restart files (CM1K_ENABLE_PNETCDF)\n", rstfrq);

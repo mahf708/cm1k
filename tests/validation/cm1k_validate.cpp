@@ -608,9 +608,9 @@ bool built_from(const std::string& version, std::initializer_list<const char*> c
     if (version.rfind(c, 0) == 0) return true;
   return false;
 }
-bool has_1915afa(const std::string& version) { return built_from(version, {"1915afa", "f18f4d5", "495464c"}); }
+bool has_1915afa(const std::string& version) { return built_from(version, {"1915afa", "f18f4d5", "495464c", "c07c3ce", "a80574e"}); }
 // ... and with the cloud of the sounding at the start of isnd = 16 (since f18f4d5, 22 Dec 2026)
-bool has_f18f4d5(const std::string& version) { return built_from(version, {"f18f4d5", "495464c"}); }   // 495464c: CM1_ASR_CPs, with testcase 17
+bool has_f18f4d5(const std::string& version) { return built_from(version, {"f18f4d5", "495464c", "c07c3ce", "a80574e"}); }   // 495464c: CM1_ASR_CPs, with testcase 17
 
 int run(int argc, char** argv) {
   if (argc < 3) { std::fprintf(stderr, "usage: cm1k_validate <case dir> stages|turb|rad|run|time|init|halos N... [--tol X] [--tile X Y] [--write D] [--out D] [--init] [--from N]\n"); return 2; }
@@ -634,12 +634,14 @@ int run(int argc, char** argv) {
   Namelist nl = Namelist::from_file(dir + "/namelist.input");
   const std::string version = code_version(dir);
   // References from cm1-ucla before e640474 have no rad_full_sun and lose the light of five bands; since then it is on by default
-  if (!nl.has("rad_full_sun") && !built_from(version, {"e640474", "1915afa", "f18f4d5", "495464c"})) nl.set("rad_full_sun", "0");
+  if (!nl.has("rad_full_sun") && !built_from(version, {"e640474", "1915afa", "f18f4d5", "495464c", "c07c3ce", "a80574e"})) nl.set("rad_full_sun", "0");
   // ... and before 1915afa copy the stress of the next level to a free-slip boundary, with no limit on the roughness
   const bool new_ucla = has_1915afa(version);
   if (!new_ucla) { nl.set("fix_free_slip", "0"); nl.set("fix_calm_znt", "0"); }
   // ... and before f18f4d5 start isnd = 16 without cloud water
   if (!has_f18f4d5(version)) nl.set("fix_cloud_start", "0");
+  // ... and since c07c3ce fill negative condensate from the vapour, which is an option here
+  if (built_from(version, {"c07c3ce", "a80574e"})) nl.set("fix_clip_water", "1");
   Config cfg = Config::from_namelist(nl);
   cfg.nx *= tx;
   cfg.ny *= ty;

@@ -67,7 +67,7 @@ InitConfig InitConfig::from_namelist(const Namelist& nl, const Config& c) {
   // testcases have forcing that is not ported
   if (c.testcase != 0 && c.testcase != 3 && c.testcase != 7 && c.testcase != 16 && c.testcase != 17) unported("initial state of testcase = " + std::to_string(c.testcase) + " (only 0, 3, 7, 16 and 17)");
   if (ic.isnd != 7 && ic.isnd != 16 && ic.isnd != 19 && ic.isnd != 20) unported("isnd = " + std::to_string(ic.isnd) + " (only 7, 16, 19 and 20)");
-  if (c.testcase == 0 && c.lspgrad != 0) unported("testcase = 0 with lspgrad = " + std::to_string(c.lspgrad));
+  if (c.testcase == 0 && c.lspgrad != 0 && !c.lsforce_tv) unported("testcase = 0 with lspgrad = " + std::to_string(c.lspgrad) + " and without do_lsforce_tv");
   if (c.sounding.empty() && ic.iwnd != 9 && ic.iwnd != 11) unported("iwnd = " + std::to_string(ic.iwnd) + " (only 9 and 11)");
   if (ic.iinit < 0 || ic.iinit > 1) unported("iinit = " + std::to_string(ic.iinit) + " (only 0 and 1)");
   if (ic.irandp < 0 || ic.irandp > 1) unported("irandp = " + std::to_string(ic.irandp));

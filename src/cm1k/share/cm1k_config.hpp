@@ -25,7 +25,7 @@ struct Config {
   int idiss = 0;            // 1: dissipated sub-grid TKE heats the air
   double tapfrq = 0, rstfrq = 0, statfrq = 0, diagfrq = 0;
   Real timax = 0, run_time = -999;   // end of the run (s): timax, or run_time after the start of this leg if > 0
-  double end_time(double start) const { return run_time > 0 ? double(Real(start+double(run_time))) : double(timax); }
+  double end_time(double start) const { return run_time > 0 ? start+double(run_time) : double(timax); }
   Real viscosity = 0, pr_num = 1;
   int cm1setup = 1, testcase = 0, sgsmodel = 1, ptype = 0, radopt = 0;
   int imove = 0;            // 1: the grid moves with (umove, vmove)

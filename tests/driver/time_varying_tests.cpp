@@ -229,12 +229,14 @@ TEST_CASE("Domain means are exact sums", "[nudging]") {
   REQUIRE(a.th_host == b.th_host);
   REQUIRE(a.qv_host == b.qv_host);
   REQUIRE(a.u_host == b.u_host);
+  REQUIRE(a.v_host == b.v_host);
   const auto th0 = one.m.grid().th0.to_host();
   const auto tha = one.m.state().tha.to_host();
   double sum = 0;
   for (int j = 1; j <= 16; ++j) for (int i = 1; i <= 18; ++i) sum += double(th0(3)+tha(i, j, 3));
   REQUIRE(double(b.th_host[2]) == Approx(sum/288).epsilon(tight/4));
   const auto x = r.m.state().tha;
+  if (r.m.decomp().myid == 0)      // on one rank; all must stop
   Kokkos::parallel_for("nan", Kokkos::RangePolicy<ExeSpace>(0, 1), KOKKOS_LAMBDA(int) { x(1, 1, 5) = Kokkos::Experimental::quiet_NaN_v<Real>; });
   REQUIRE_THROWS(a.compute(r.c, r.m.decomp(), r.m.grid(), r.m.state()));
 }
@@ -254,7 +256,12 @@ TEST_CASE("Files that do not cover the grid or the run, and options that do not 
   fails("testcase", "7"); fails("testcase", "3");    // forcing of their own
   fails("lspgrad", "0"); fails("icor", "0");
   fails("do_qrfrc", ".true."); fails("do_lsforce", ".true."); fails("rad_fixed_sza", ".true."); fails("rad_clearsky", ".true.");
-  fails("snd_thl_qt", "2"); fails("pert_ztop", "-1.0"); fails("do_lsnudge", ".true.");
+  fails("snd_thl_qt", "2"); fails("pert_ztop", "-1.0");
+  {
+    Namelist x = nl;
+    x.set("do_lsnudge", ".true.");
+    REQUIRE(contains(message([&] { Config::from_namelist(x); }), "do_lsnudge with do_lsforce_tv"));
+  }
   auto fails_with = [&](const char* name, const std::string& text) {
     const Files f;
     f.put(name, text);
@@ -269,6 +276,59 @@ TEST_CASE("Files that do not cover the grid or the run, and options that do not 
   fails_with("lsnudge_tv_rate.dat", "a\n2 2\n"+rate+"5000 0 0 0 0\n1.0\n0 0 0 0 0\n5000 0 0 0 0\n");   // more than one block
   fails_with("sst_tv.dat", "a\n2\nt tsk\n0 26.0\n600 27.0\n");                         // Celsius
   fails_with("sst_tv.dat", "a\n2\nt tsk\n0 299.0\n500 299.0\n");                       // too short
+}
+
+TEST_CASE("The end of the run and of the SST file", "[config]") {
+  SeriesFile s;
+  s.t = {0, 10}; s.x = {300, 301};
+  REQUIRE(sst_at(s, 10, 10, 3) == 301.0_r);
+  REQUIRE(sst_at(s, 12, 10, 3) == 301.0_r);          // the last step passes the end
+  REQUIRE_THROWS(sst_at(s, 15, 10, 3));              // a step after it
+  REQUIRE_THROWS(sst_at(s, 12, 20, 3));              // the run goes on
+  Namelist nl = testing::tv_case(16, 16);
+  nl.set("run_time", "12.0");
+  const Config c = Config::from_namelist(nl);
+  REQUIRE(c.end_time(86400.1) == 86400.1+12.0);      // not rounded to working precision
+  REQUIRE(c.end_time(0) == 12.0);
+}
+
+TEST_CASE("Damping to the domain mean leaves a mean profile alone", "[nudging]") {
+  Namelist nl = testing::tv_case(18, 16);
+  nl.set("zd", "2000.0"); nl.set("do_lsforce_tv", ".false."); nl.set("icor", "0"); nl.set("lspgrad", "0");
+  Run r(nl, testing::decomp(18, 16));
+  REQUIRE(r.c.irdamp == 2);
+  const int nk = r.c.nz;
+  const auto u = r.m.state().ua, th = r.m.state().tha;
+  const auto shift = [&](Real du) {      // u: +du and -du in turn (even number of columns), so the mean stays; theta: +1 K everywhere
+    const int i0 = r.m.decomp().myi1;
+    Kokkos::parallel_for("u", box3(1, r.m.grid().b.ni, 1, r.m.grid().b.nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) { u(i, j, k) = u(i, j, k)+((i+i0)%2 == 0 ? du : -du); th(i, j, k) = th(i, j, k)+1.0_r; });
+  };
+  shift(0.5_r);
+  r.m.dyn().begin_tendencies();
+  const auto uten = r.m.ten().uten1.to_host(), thten = r.m.ten().thten1.to_host();
+  const auto zh = r.m.grid().zh.to_host();
+  const auto uh = r.m.state().ua.to_host();
+  const auto& mean = r.m.dyn().means().u_host;
+  for (int k = 1; k <= nk; ++k) {
+    INFO(k);
+    if (zh(k) < 2000.0_r) { REQUIRE(uten(2, 2, k) == 0.0_r); continue; }
+    REQUIRE(double(thten(2, 2, k)) == Approx(0).margin(1e-6));            // a change of the mean is not damped; above the perturbations
+    const double x = double(uten(2, 2, k)), y = double(uh(2, 2, k)-mean[std::size_t(k - 1)]);
+    REQUIRE(std::fabs(y) == Approx(0.5).epsilon(1e-3));
+    REQUIRE(x*y <= 0.0);
+  }
+  REQUIRE(std::fabs(double(uten(2, 2, nk))) == Approx(0.5*0.0033).epsilon(0.05));
+}
+
+TEST_CASE("testcase = 0 takes its forcing from the files", "[config]") {
+  Namelist nl = testing::tv_case(16, 16);
+  nl.set("testcase", "0"); nl.set("radopt", "0");
+  Run r(nl, testing::decomp(16, 16));
+  r.m.step();
+  REQUIRE(double(r.m.forcing().wprof.to_host()(10)) < 0.0);
+  REQUIRE(r.m.nonfinite().empty());
+  nl.set("do_lsforce_tv", ".false.");
+  REQUIRE_THROWS(Run(nl, testing::decomp(16, 16)));
 }
 
 TEST_CASE("The start of testcase 17 from theta and vapour", "[init]") {
@@ -349,6 +409,11 @@ TEST_CASE("Any decomposition, and exact restart across the times of the files", 
   bool named = false;
   for (const auto& c : stats.changed) named = named || contains(c, "sst_tv");
   REQUIRE(named);
+  Namelist off = nl;
+  off.set("do_lsforce_tv", ".false.");
+  Model without(Config::from_namelist(off), d);
+  without.add_default_processes();
+  REQUIRE(contains(message([&] { without.load_restart(path); }), "cannot be switched off"));
   MPI_Barrier(MPI_COMM_WORLD);
   if (d.myid == 0) std::remove(path.c_str());
 }

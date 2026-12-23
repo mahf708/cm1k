@@ -22,7 +22,7 @@ umask 077; mkdir -m 700 -p $P                   # readable by you alone
 cp <clone of CM1_ASR_CPs>/cm1r21.0/run/config_files/les_MAGPIE_composite/* $P/
 export CM1K_RRTMG_DATA_DIR=<dir with RRTMG_LW_DATA and RRTMG_SW_DATA>
 mkdir -m 700 /path/to/private/run
-cm1k_run $P/namelist.input --input-dir $P --out /path/to/private/run --set pert_ztop=<height>
+cm1k_run $P/namelist.input --input-dir $P --out /path/to/private/run --set pert_ztop=<height> --set fix_clip_water=1
 ```
 
 `pert_ztop` (m) is the height up to which the start is perturbed. The Fortran has a default for this case; cm1k has none and stops without
@@ -77,14 +77,15 @@ Made-up examples, linear in height, are in `tests/share/tv/`.
   its profile. The file must cover the run up to `timax`, or the run stops at the start.
 - **Nudging:** `-rate (<X> - target)`, the same at all points of a level, with the domain mean `<X>` at the start of the step. A run stops if the
   largest rate times the time step exceeds 1. With nudging, `irdamp = 1` becomes 2: the damping layer pulls to the domain mean, not to the initial state.
-- **Restart:** nothing of the files is stored but a checksum, and a changed file gives a warning.
+- **Restart:** nothing of the files is stored but a checksum, and a changed file gives a warning. `do_lsforce_tv` cannot be
+  switched off at a restart. With `--write-now`, the nudging profiles written before the first step are zero and the forcing and targets are those of the coming step.
 
 ## Compare with the Fortran
 
-Needs access to `CM1_ASR_CPs`. Reference commit: `495464cbf7d373a5060b6b2495d9709f7ab4c7a1` (main, December 2026).
+Needs access to `cm1-ucla` and to the input files. Reference commit: `cm1-ucla` `a80574e` (main, 23 December 2026).
 
 ```bash
-export CM1_ASR_SRC=<clone of CM1_ASR_CPs> MAGPIE_DIR=$P
+export CM1_ASR_SRC=<clone of cm1-ucla> MAGPIE_DIR=$P
 export FC=mpif90 NETCDF_DIR=/usr                                     # defaults: ftn, /usr
 oracle/build_asr.sh sp /path/to/private/f_sp                         # adds the dump hooks in a copy; dp: exact sums as well
 mkdir R; cp $CM1_ASR_SRC/cm1r21.0/run/{LANDUSE.TBL,RRTMG_LW_DATA,RRTMG_SW_DATA} R/     # for dp: oracle/rrtmg_tables_dp.py <run dir> R
@@ -98,6 +99,8 @@ cm1k_validate . init --tol 0;  cm1k_validate . stages 1 2 12 --tol 0;  cm1k_vali
 
 ## What differs from the Fortran
 
+- Since `cm1-ucla` `c07c3ce` the Fortran always fills negative condensate from the vapour. In cm1k that is `fix_clip_water = 1` (`&cm1k`), off by default. Set it for this case;
+  `cm1k_validate` does so by itself for these references.
 - The domain means behind the nudging and the damping are exact sums, so that they do not depend on the ranks. In single precision the Fortran gets the same
   means in every comparison made; in double precision the last bits differ unless the Fortran is built with exact sums (`build_asr.sh dp`).
 - The high-frequency output (`hifrqfrq`, `hf_*`) is not ported. With `adapt_dt = 1` the time step also ends on output times, so set

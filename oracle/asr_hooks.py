@@ -1,13 +1,14 @@
-"""asr_hooks.py <src directory of CM1_ASR_CPs> [exact]: puts the dump hooks of cm1dump.patch into a copy of the Fortran that has
-testcase 17 (CM1_ASR_CPs 495464c, a private repository). The patch is against cm1-ucla 1915afa and three of its hunks do not fit there;
-they are made here instead, so that no line of the private code is in this repository. `exact` also makes the domain means of
+"""asr_hooks.py <src directory> [exact]: puts the dump hooks of cm1dump.patch into a copy of the Fortran that has testcase 17
+(cm1-ucla a80574e or CM1_ASR_CPs 495464c, private repositories). The patch is against cm1-ucla 1915afa and some of its hunks do not fit
+there; they are made here instead, so that no line of the private code is in this repository. `exact` also makes the domain means of
 get_avg_uvtq (damping with irdamp = 2, nudging) exact sums, as in cm1k: for double precision, with exact_mass.patch."""
 import pathlib, subprocess, sys
 src = pathlib.Path(sys.argv[1]).resolve()
 here = pathlib.Path(__file__).resolve().parent
 r = subprocess.run(["patch", "-p3", "-f", "-i", str(here/"cm1dump.patch")], cwd=src, capture_output=True, text=True)
 failed = sorted(p.name for p in src.glob("*.rej"))
-assert failed == ["Makefile.rej", "cm1.F.rej"], (failed, r.stdout[-2000:])
+refill = failed[2:] == ["morrison.F.rej", "mp_driver.F.rej"]          # since cm1-ucla c07c3ce
+assert failed[:2] == ["Makefile.rej", "cm1.F.rej"] and (refill or not failed[2:]), (failed, r.stdout[-2000:])
 for p in src.glob("*.rej"): p.unlink()
 for p in src.glob("*.orig"): p.unlink()
 
@@ -16,6 +17,9 @@ def edit(name, old, new):
     assert s.count(old) == 1, (name, old, s.count(old))
     (src/name).write_text(s.replace(old, new))
 edit("cm1.F", "      use lsnudge_module\n", "      use lsnudge_module\n      use cm1dump\n")
+if refill:
+    edit("morrison.F", "   public :: graupel_init,mp_graupel,refill_condensate\n", "   public :: graupel_init,mp_graupel,refill_condensate\n   public :: graupel_dump_consts\n")
+    edit("mp_driver.F", "    use module_mp_graupel , only : mp_graupel,refill_condensate\n", "    use module_mp_graupel , only : mp_graupel,refill_condensate\n    use cm1dump , only : rdump_due\n    use cm1dump_morrison , only : dump_morrison\n")
 with open(src/"Makefile", "a") as f:
     f.write("""
 cm1dump.o: input.o

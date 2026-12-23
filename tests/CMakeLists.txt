@@ -40,3 +40,8 @@ foreach(child ${children})
     add_subdirectory(${child})
   endif()
 endforeach()
+
+find_package(Python3 3.9 COMPONENTS Interpreter QUIET)
+if (Python3_FOUND)
+  add_test(NAME check_private_inputs COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/test_check_private_inputs.py)
+endif()

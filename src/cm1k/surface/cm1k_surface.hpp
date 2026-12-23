@@ -37,8 +37,8 @@ struct SurfaceFields {
 // time in s, from values every 6 h; constant after 78 h (ss11_sst of sfcphys.F)
 Real ss11_sst(Real time);
 
-// do_sst_tv: the temperature of sst_tv.dat at `mtime`, linear in time (lsforce_tv.F, sst_tv_update), in a run that ends at `end`
-Real sst_at(const SeriesFile& s, double mtime, double end);
+// do_sst_tv: the temperature of sst_tv.dat at `mtime`, linear in time (lsforce_tv.F, sst_tv_update), after a step of `dt`, in a run that ends at `end`
+Real sst_at(const SeriesFile& s, double mtime, double end, double dt);
 
 // The surface layer over water: the part of turb.F (sfc_and_turb) before the
 // turbulence scheme, with

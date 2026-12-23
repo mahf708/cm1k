@@ -4,16 +4,19 @@
 tests and agreement, and no profile, setting or result of the case. How to run it, for those with access: [MAGPIE.md](../MAGPIE.md).
 
 **Verdict:** cm1k runs the case from its own files and has the same bits as the Fortran in every model field compared, on a CPU, in both precisions.
-Not done: GPUs, the full domain, and anything longer than one model hour.
+With made-up inputs GPUs give the bits of the CPU. Not done: the case itself on a GPU, the full domain, and anything longer than one model hour.
 
 ## Reference
 
 | | Commit |
 |---|---|
-| Fortran | `mchinita/CM1_ASR_CPs` main, `495464cbf7d373a5060b6b2495d9709f7ab4c7a1` (private) |
+| Fortran | `mchinita/cm1-ucla` main, `a80574e` (private), with `fix_clip_water = 1` in cm1k |
+| the same before the negative-condensate fix | `mchinita/CM1_ASR_CPs` main, `495464c` (private) |
 | cm1k before the port | `58f4975` |
 
-All comparisons are with new, small runs of `495464c`.
+Between the two, the model code differs only by the fix for negative condensate (`cm1-ucla` `c07c3ce`), which cm1k has as `fix_clip_water`.
+The table below is for `495464c`. The first three rows and the rain run were repeated with `a80574e` on 23 December, with the same counts,
+except that the rain run now has 32 x 32 columns and five times to step 1000 (100 of 100, single and double).
 
 ## What was ported
 
@@ -83,12 +86,14 @@ references; `495464c` has it on. Only the validator changed.
 | Restart | written before and continued past a time of every file, on the same ranks and on one |
 | Settings that do not go together | 20 combinations are refused |
 
-All 44 ctest entries pass in single and in double precision. The test that compares twelve steps with fixed sums passes unchanged, so the other cases keep their bits. SS11,
+All 45 ctest entries pass on a CPU in single and in double precision, and all 44 of `c2e259f` on Frontier's MI250X (1 to 4 GPUs, job 6223313).
+The made-up case, 20 steps on 18 x 16 x 60 and 48 x 48 x 60 across changes of forcing, targets and SST, has the same checksums at every step and of the restart state on 1 and 4 GPUs and on 1 and 4
+CPU cores, in both precisions. Changes since then are in input checks, restart checks, a test and scripts; the kernels are the same. The test that compares twelve steps with fixed sums passes unchanged, so the other cases keep their bits. SS11,
 which shares the changed sounding code, was compared with `f18f4d5` again (16 x 16 x 160, single): start 50, stages 379, radiation 95, free run to step 21 80, all identical.
 
 ## Differences and open points
 
-1. **No GPU run yet.** The new kernels are the means, the damping and the nudging. The exact sums do not depend on the device by design; that has to be shown.
+1. The case itself has not run on a GPU, only the made-up one (above).
 2. `hf_*` output is not ported. With an adaptive step it also changes the step, so a comparison bit for bit needs it off in the Fortran.
 3. `dbz` in the diagnostics file at t = 0: the Fortran writes 0, cm1k the reflectivity of clear air. No effect on the run.
 4. Variables of the profiles file that only the Fortran writes: budgets of w, conditional budgets, column precipitation by species and some surface-layer scales, as before. cm1k also has no `output_coldpool` and `dissten`.
@@ -101,7 +106,7 @@ which shares the changed sounding code, was compared with `f18f4d5` again (16 x 
 Issue 20 asks for 20 m up to 8 km on 16 to 32 nodes, with clouds, to see time step, memory and load balance. The estimates scale the RICO-like runs of
 [report 10](10_scaling.md) by points; only the pilot can replace them. This is separate from the trillion-point runs ([report 13](13_tera.md)).
 
-**Step 0, half a node-hour.** Unit tests and the 32 x 32 comparison on one Frontier GPU; then one node with the subdomain of a production run,
+**Step 0, half a node-hour.** The 32 x 32 comparison on one Frontier GPU; then one node with the subdomain of a production run,
 400 x 400 x 400 per GPU (64 million points), ten model minutes, one snapshot and one restart file.
 
 **Step 1.** 51.2 km x 51.2 km x 8 km, 2560 x 2560 x 400 = 2.6e9 points at 20 m in all directions, 32 nodes (256 GPUs, 160 x 160 columns each), twelve model hours, adaptive step.
@@ -120,7 +125,6 @@ Issue 20 asks for 20 m up to 8 km on 16 to 32 nodes, with clouds, to see time st
 Budget: **150 node-hours**, 250 with one repeat. Stop if the step stays below 0.5 s, if a field is not finite, or if the wall time is twice the estimate.
 
 To decide before it starts:
-- **The vertical grid.** A uniform 20 m grid to 8 km needs its own level file and a base of the damping layer. For the science the levels of the case are the safer choice; for the
-  cost and the time step the uniform grid is the harder test. The proposal follows the issue; Maria should agree to the damping layer.
-- **Whether 8 km is high enough** for the deepest clouds of the case. The pilot should record cloud top.
+- **The vertical grid.** The estimates are for the uniform 20 m grid to 8 km of the issue. The case's own levels, with only `nx` and `ny` changed, need fewer points and no new
+  damping layer, and are now the better choice.
 - Whether the private files may be on Frontier. They would go to a directory that only its owner can read, not to the shared project folder, and so would all output.

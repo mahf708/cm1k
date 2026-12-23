@@ -128,7 +128,7 @@ the log, all output and the restart files.
 
 ## Other places
 
-- MAGPIE (`testcase = 17`) Fortran and input files: main of the private `mchinita/CM1_ASR_CPs` (`495464c`), case folder `les_MAGPIE_composite`. The files are
+- MAGPIE (`testcase = 17`) Fortran: main of the private `mchinita/cm1-ucla` (`a80574e`). Input files: main of the private `mchinita/CM1_ASR_CPs`, folder `les_MAGPIE_composite`. The files are
   unpublished; no copy may be here or in a shared folder ([MAGPIE.md](MAGPIE.md)).
 - Plan (living doc): https://claude.ai/artifact/QnjrBvXM9nunYYHFhZSBQm
 - Earlier exploratory port: [mahf708/CM1](https://github.com/mahf708/CM1), `claude/*` branches

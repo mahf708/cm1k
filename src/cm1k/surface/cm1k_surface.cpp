@@ -106,15 +106,15 @@ void Surface::diagnose(Model& m) {
   lowest_level(m);
   boundary_layer_height(m);
   if (m.config().testcase == 16) prescribed_sst(m);
-  if (const auto& s = m.config().sst_tv) m_f.tsk.fill(sst_at(*s, m.mtime(), m.config().end_time(m_start)));
+  if (const auto& s = m.config().sst_tv) m_f.tsk.fill(sst_at(*s, m.mtime(), m.config().end_time(m_start), m.time().dbldt()));
   if (m.config().surface.sfcmodel == 1) bulk(m);
   else mm5_revised(m);
   m_halo.exchange();
 }
 
-Real sst_at(const SeriesFile& s, double mtime, double end) {
-  // the last step may end up to one dt after the end of the run, and the file only needs to reach that
-  if (mtime > s.t.back() && mtime >= end) return Real(s.x.back());
+Real sst_at(const SeriesFile& s, double mtime, double end, double dt) {
+  // the last step may end up to one dt after the end of the run, and the file only needs to reach that. Not the steps after it (--steps)
+  if (mtime > s.t.back() && mtime >= end && mtime-dt < end) return Real(s.x.back());
   const auto [n, a] = time_interval(s.t, mtime, "sst_tv.dat");
   return Real(s.x[std::size_t(n)] + a*(s.x[std::size_t(n) + 1]-s.x[std::size_t(n)]));
 }
