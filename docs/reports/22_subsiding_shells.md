@@ -104,7 +104,9 @@ no error found in the pressure solver, the signs or the integral.
   - *Dry pressure forces taken 50 m too low.* The archived `ShellAnalysis.ipynb` computes the dry pressure forces twice under the same file names. The second version is on the middle of the layers, and `TrajectoryInterpolation.ipynb` reads it as if on
     their boundaries. There is no second version for the wet season. This would change the dry work alone, as seen. But in the saved notebook the second version has no
     execution number and the first one has, so it was not run in that session; it may never have been used.
-  - *Mean pressure of a level.* Their matrix is singular for it. An error there moves work between effective buoyancy and the dynamic term.
+  - *Mean pressure of a level.* Tested on one time of the first pair. The matrix of the archived solver is singular for the mean of a level, and its rounding error alone moves up to about 2 m²/s² between effective buoyancy and
+    the dynamic term by the end of the descent, with either sign (400 draws per season with the base state changed by single-precision rounding). This could account for the different split in deep shells. It cannot change the sum of the two, so about
+    1.5 of the 2.3 at the peak stays open, and it fits congestus poorly. The archived script stops at a typing error (`cfca`, read here as `cfa`), so it is not exactly what they ran.
   - *Other parcels*: released at the start of the run, in a quarter of the domain. They have 1.8 times as many deep parcels in the dry as in the wet season, we have as many in both.
 - **50 m.** Both spin-ups are at 8 of 10 h on Frontier. Same physics, same analysis, shells of a fixed width in metres.
 - Two soundings with slightly different winds and one microphysics scheme: this shows how these two soundings differ, not how the seasons do.
