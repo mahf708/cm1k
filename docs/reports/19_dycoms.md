@@ -135,7 +135,7 @@ evaporation, and also named this speed.
 
 ## Why RF01 entrains too fast
 
-The mixing of heat and water at the inversion, by the scalar advection (WENO) and the sub-grid scheme together, not the radiation or the grid. 27 runs of 6 h plus combinations, 3 seeds each, hours 2 to 6 (job 6225954):
+The mixing of heat and water at the inversion, by the scalar advection (WENO) and the sub-grid scheme together, not the radiation or the grid. Runs of 6 h, 3 seeds each, hours 2 to 6 (job 6225954):
 
 | RF01 | Water path (g/m2) | Entrainment (mm/s) | Largest variance of w (m2/s2) |
 |---|---|---|---|
