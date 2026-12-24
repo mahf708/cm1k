@@ -188,6 +188,7 @@ C = \max_{ijk}\sqrt{C_x^2+C_y^2+C_z^2},\quad
 C_x = \frac{\Delta t}{2\Delta x}(u_i+u_{i+1}),\; C_y=\frac{\Delta t}{2\Delta y}(v_j+v_{j+1}),\;
 C_z = \frac{\Delta t\,m_h}{2\Delta z}(w_k+w_{k+1})
 \end{equation}
+(with \nl{cfl_sum}$\,=S>0$, an option of cm1k: the larger of this and $\max_{ijk}(|C_x|+|C_y|+|C_z|)/S$; see below)
 and the diffusion number $K_s = \max\sqrt{a^2+b^2}$, $a = K_{\max}\Delta t/\Delta x^2$,
 $b=K_{\max}\Delta t/\Delta y^2$ with $K_{\max}=\max(K_{mh},K_{hh},K_{mv})$, give the next step
 (\fn{misclibs.F}, \fn{getnewdt}):
@@ -196,12 +197,16 @@ $b=K_{\max}\Delta t/\Delta y^2$ with $K_{\max}=\max(K_{mh},K_{hh},K_{mv})$, give
 \item if \nl{cm1setup}$\,\ge1$ and $K_s$ would exceed 0.09 with this new step, the new step is at most $0.09/K_s$ times the step just taken;
 \item $\Delta t \le 2\,$\nl{dtl};
 \item shortened so that the run lands on the next output, restart, statistics and diagnostics
-  time: if that time is 2--3 steps away the steps become a third of the interval, 1--2 steps away
+  time (and that of the slices, \nl{hifrqfrq}): if that time is 2--3 steps away the steps become a third of the interval, 1--2 steps away
   a half, less than a step away the remainder;
 \item then $n_s$ is recomputed (\fn{acoustic_steps}).
 \end{itemize}
 The first step follows the same rules, from \nl{dtl}, the starting wind and the constant values \nl{viscosity} and \nl{viscosity}/\nl{pr_num} for the diffusivities, but not the rule for
 output times; a calm start begins with $1.1\,$\nl{dtl}. A NaN in a velocity makes $C$ infinite, one in a diffusivity $K_s$; the next step is then zero and the run stops with a message.
+
+\paragraph{Wind along the diagonal.} In linear theory the three Runge--Kutta stages limit the sum $\sigma=|C_x|+|C_y|+|C_z|$, not the root of the squares: with
+5th-order upwind fluxes a wave grows if $\sigma>1.43$. At $C=1$ the sum reaches $\sqrt3=1.73$ where the three numbers are equal; at $\sigma=1.71$ a wave 3.4 cells long doubles in one step.
+With \nl{cfl_sum}$\,=S$ the rule above keeps $\sigma\le S$ in the wind of the last step. $S=1.25$ leaves 13\% for the growth of the wind within the next one. For $S\ge1$ the step is shorter only where one point carries wind in more than one direction, at most by the factor $S/\sqrt3$.
 
 \impl{driver/cm1k_time_control.cpp}{TimeControl::new_dt}
 \impl{dynamics/cm1k_dyncore.cpp}{Dyncore::courant}

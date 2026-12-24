@@ -8,6 +8,8 @@
 //                      number 1 is t = 0 (writeout.F, writeout_nc.F)
 //   cm1maps_NNNNNN.nc  the 2-d fields of a snapshot alone, at the first step at or
 //                      after each multiple of maps_frq (&cm1k, not in CM1)
+//   cm1out_hf_NNNNNN.nc  2-d fields, horizontal slabs and vertical planes, every hifrqfrq
+//                      seconds; number 1 is t = 0 (hifrq.F). Coordinates in m
 //   cm1out_stats.nc    domain extremes and integrals, every statfrq (statpack.F)
 //   cm1out_diag.nc     horizontal means and moments, every diagfrq (domaindiag.F)
 //
@@ -68,6 +70,7 @@ public:
   // last maps, or since this object was made? The time step takes no notice of it.
   std::string write_maps();
   bool maps_due() const;
+  std::string write_hifrq();   // the 2-d fields, slabs (hf_slab_z_*) and planes (hf_vslab_*)
   void write_statistics();
   void write_profiles();
   void append(const std::string& file, const SeriesList& s);   // one more time in DIR/file
@@ -86,12 +89,14 @@ public:
   double seconds() const { return m_seconds; }
   double bytes() const { return m_bytes; }
 
+  double cold_pool_height();   // zref_cp
+  void choose_slabs();
   void choose_variables();   // for the constructor only; public because nvcc wants that around device lambdas
 
 private:
   struct Var;
   void put_config(NcFile& f) const;
-  std::string write_fields(std::string file, const std::vector<const Var*>& vars);
+  std::string write_fields(std::string file, const std::vector<const Var*>& vars, bool hf = false);
   int maps_interval() const;   // whole multiples of maps_frq so far
 #ifdef CM1K_HAVE_MPI
   void append_record(const std::string& file, const SeriesList& s, bool first, double now, int nstep, double dt, const Real* zh, const Real* zf) const;
@@ -105,6 +110,11 @@ private:
   NcBand m_band;
   FieldWriter m_w;
   std::vector<Var> m_vars;
+  std::vector<Var> m_slabs;             // slabs and planes of the hf file
+  std::vector<int> m_rows, m_columns;   // of its x-z planes in this file (m_band) and its y-z planes, in the whole domain
+  int m_nxz = 0;                        // x-z planes in all files
+  int m_nkv = 0;                        // its planes hold levels 1 to m_nkv
+  double m_zref = -1;                   // zref_cp of the last write
   std::vector<std::string> m_missing;
   std::vector<std::string> m_started;   // statistics files this run has opened
   double m_start = 0;                   // model time when this object was made: a restart continues from here

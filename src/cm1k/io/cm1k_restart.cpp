@@ -159,7 +159,7 @@ Numbers options(const Config& c) {
           {"cnstcd", f.cnstcd}, {"cnstce", f.cnstce}, {"cnst_shflx", f.cnst_shflx}, {"cnst_lhflx", f.cnst_lhflx},
           {"cnst_znt", f.cnst_znt}, {"sfc_z0h", f.z0h}, {"cnst_ust", f.cnst_ust}, {"tsk0", f.tsk0},
           {"viscosity", c.viscosity}, {"pr_num", c.pr_num}, {"output_rain", c.output_rain},
-          {"adapt_dt", c.adapt_dt}, {"tapfrq", c.tapfrq}, {"rstfrq", c.rstfrq}, {"statfrq", c.statfrq}, {"diagfrq", c.diagfrq},
+          {"adapt_dt", c.adapt_dt}, {"cfl_sum", c.cfl_sum}, {"tapfrq", c.tapfrq}, {"rstfrq", c.rstfrq}, {"statfrq", c.statfrq}, {"diagfrq", c.diagfrq}, {"hifrqfrq", c.hifrqfrq},
           {"dtrad", r.dtrad}, {"ctrlat", r.ctrlat}, {"ctrlon", r.ctrlon}, {"year", r.year}, {"month", r.month}, {"day", r.day},
           {"hour", r.hour}, {"minute", r.minute}, {"second", r.second}, {"rad_full_sun", r.full_sun},
           {"rad_index_seeds", r.index_seeds}, {"tke_shear", c.tke_shear}, {"rain_fall", c.rain_fall}, {"fix_wdiff", c.fix_wdiff}, {"fix_free_slip", c.fix_free_slip}, {"fix_calm_znt", c.fix_calm_znt},
@@ -660,7 +660,7 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
   r->numbers.insert(numbers.begin(), numbers.end());
   const auto now = options(m_c);
   // what a file without the name was run with: it is from before the option
-  const std::map<std::string, double> before_option = {{"fix_free_slip", 0}, {"fix_calm_znt", 0}, {"fix_clip_water", 0}, {"fix_top_subsidence", 0}, {"sfc_z0h", 0},
+  const std::map<std::string, double> before_option = {{"cfl_sum", 0}, {"hifrqfrq", 0}, {"fix_free_slip", 0}, {"fix_calm_znt", 0}, {"fix_clip_water", 0}, {"fix_top_subsidence", 0}, {"sfc_z0h", 0},
                                                        {"advords", 5}, {"advordv", 5}, {"ps_tv", 0}, {"rad_tv", 0}, {"sun_lat_tv", 0}, {"sun_lon_tv", 0},
                                                        {"sfc_albedo", double(8.0_r/100.0_r)}, {"sfc_emiss", double(0.98_r)}, {"co2_ppm", -1}, {"ch4_ppm", -1}, {"n2o_ppm", -1}, {"sfc_qsat_factor", 1}, {"rain_fall", 0},
                                                        {"do_subcloud_homog", 0}, {"homog_vapour", 1}, {"fix_homog_means", 0}};

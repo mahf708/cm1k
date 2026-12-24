@@ -142,7 +142,7 @@ TEST_CASE("BOMEX cooling: to zero at 2100 m as in CM1, or at 3000 m as published
 TEST_CASE("Adaptive time step: grows by 10%, lands on output times, restart is exact", "[init]") {
   Namelist nl = bomex(18, 16, 60);
   for (const auto& [k, v] : std::vector<std::pair<const char*, const char*>>{{"adapt_dt", "1"}, {"statfrq", "10.0"}, {"tapfrq", "25.0"}, {"rstfrq", "0.0"},
-                             {"viscosity", "25.0"}, {"pr_num", "0.72"}})
+                             {"hifrqfrq", "7.0"}, {"timax", "50.0"}, {"viscosity", "25.0"}, {"pr_num", "0.72"}})
     nl.set(k, v);
   const Config c = Config::from_namelist(nl);
   {
@@ -152,7 +152,7 @@ TEST_CASE("Adaptive time step: grows by 10%, lands on output times, restart is e
     REQUIRE(t.due(TimeControl::Stat));
     REQUIRE(!t.due(TimeControl::Restart));
     double time = 0;
-    int stats = 0, tapes = 0;
+    int stats = 0, tapes = 0, slices = 0;
     while (time < 50.0 - 1.0e-6) {
       const double dt = t.dbldt();
       t.begin_step(time);
@@ -162,9 +162,11 @@ TEST_CASE("Adaptive time step: grows by 10%, lands on output times, restart is e
       REQUIRE(t.dbldt() <= 1.1001 * dt);
       if (t.due(TimeControl::Stat)) REQUIRE(time == Approx(10.0 * ++stats));
       if (t.due(TimeControl::Tape)) REQUIRE(time == Approx(25.0 * ++tapes));
+      if (t.due(TimeControl::Hifrq)) REQUIRE(time == Approx(7.0 * ++slices));
     }
     REQUIRE(stats == 5);
     REQUIRE(tapes == 2);
+    REQUIRE(slices == 7);
     const double dt = t.dbldt();
     t.begin_step(time);
     t.end_step(time + dt, 2.0, 0.0);              // twice the Courant limit

@@ -152,6 +152,7 @@ and prints a line if it differs from the file's: set the old value to continue a
 
 | Name | What it does |
 |---|---|
+| `cfl_sum` (`&param2`) | S, with `adapt_dt = 1`: the time step keeps the larger of sqrt(Cx²+Cy²+Cz²) and (\|Cx\|+\|Cy\|+\|Cz\|)/S at 1. 0 (default): CM1's rule, the first alone, under which the sum can reach 1.73 where the wind runs along the diagonal of the cells; linear theory puts the limit of the scheme at a sum of 1.43 with 5th-order advection ([cm1-ucla 10](https://github.com/mchinita/cm1-ucla/issues/10)). Suggested: 1.25; at most 1.43, or 1.26 and 1.09 with 4th- and 6th-order advection. A restart that switches it on has the step of the old rule for one step more; with S below about 1.15 that step can trip the stop at a Courant number of 1.5. The Courant number in the output is then the larger of the two |
 | `rad_index_seeds` | random cloud samples from the column's number, not from its pressure (report 07) |
 | `fix_swddni` | retired 22 Dec 2026: no effect but a warning, since `swddni` is bounded ([cm1-ucla 6](https://github.com/mchinita/cm1-ucla/issues/6)) |
 | `tke_shear` | 1: shear production of sub-grid TKE as in CM1 r21.1 and r22.0 (viscosity at the w level times averaged squared strain); 0: as in r21.0 and cm1-ucla (stress times strain). `epst` in the output is the latter in both (report 04) |
@@ -189,6 +190,13 @@ snapshot of 2048 x 2048 columns is about 0.3 GB.
 `maps_frq` (s; 0: none) writes the 2-d fields of the snapshots alone, whether maps or CM1's own, to `cm1maps_NNNNNN.nc`, at the start and at the first step at
 or after each multiple of `maps_frq`. So a run can keep maps every 5 minutes and 3-d fields every hour. Unlike `tapfrq` it does not shorten the adaptive time
 step, so it changes no result; the file's `time` is the true time, up to a step late.
+
+`hifrqfrq` (s; 0 or less, or longer than the run: none) writes `cm1out_hf_NNNNNN.nc` as CM1 does (`hifrq.F`, `io/cm1k_output_hf.cpp`), at the start and at each multiple: the
+2-d fields that the `output_*` switches choose; horizontal slices at the levels nearest to the heights `hf_slab_z_<field>`; and vertical planes for the fields with
+`hf_vslab_<field> = 1`, through the rows nearest to `hf_vslab_xz_y` and the columns nearest to `hf_vslab_yz_x`, up to `hf_vslab_ztop`. Fields: th, prs, u, v, w, qv, rh, qc, thv, thl, qt, qr, tke; not dbz.
+**With `adapt_dt = 1` it shortens the step like `tapfrq`, so it changes the solution**, in CM1 too. Up to 24 Dec 2026 cm1k ignored it: to repeat an older run bit for bit, set it to 0.
+Heights and coordinates are in m. Differences from CM1: the 2-d fields stay in the snapshots as well, the files are not compressed, and `output_hf_quantize` does nothing.
+`output_coldpool = 1` adds `thv1` and `thv_int_cp` (integral of theta_v up to 0.8 times the height of the domain's cloud base, attribute `zref_cp`), `output_parcel` CIN and LCL (2: also CAPE and LFC).
 
 ## Adding a component
 
@@ -251,10 +259,10 @@ fills the grid, base state, forcing and all "a" arrays, including the initial
 acoustic steps and the clocks for output. It is a port of `getnewdt` and `dtsmall`.
 
 - `adapt_dt = 0`: `dt = dtl` always.
-- `adapt_dt = 1`: the step follows the Courant number (target 1) and the diffusion
+- `adapt_dt = 1`: the step follows the Courant number (target 1, with `cfl_sum` also the sum over the directions) and the diffusion
   number, grows by at most 10 % per step, never passes `2 dtl`, and is cut so that a
   step ends on each output time.
-- `time().due(TimeControl::Stat)` (also `Tape`, `Restart`, `Diag`) says whether that
+- `time().due(TimeControl::Stat)` (also `Tape`, `Restart`, `Diag`, `Hifrq`) says whether that
   output is due after the step that has just ended. A new output must use it.
 - A process must not keep `dt`: read `model.dt()` in every call.
 - An interval of 0 or less means never. CM1 takes it as "every step" for `tapfrq`,

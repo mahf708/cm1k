@@ -12,6 +12,7 @@ File & Interval & Contents\\
 \midrule
 \fn{cm1out_NNNNNN.nc} & \nl{tapfrq} & 2-D and 3-D fields at one time; number 1 is $t=0$. The \nl{output_*} switches choose the variables (\fn{writeout.F}, \fn{writeout_nc.F})\\
 \fn{cm1maps_NNNNNN.nc} & \nl{maps_frq} & (cm1k only) the 2-D fields of a snapshot alone, at the first step at or after each multiple of the interval; the time step is not shortened for it. Number 1 is $t=0$\\
+\fn{cm1out_hf_NNNNNN.nc} & \nl{hifrqfrq} & the 2-D fields, horizontal slices (\nl{hf_slab_z_*}) and vertical planes (\nl{hf_vslab_*}) at one time (\fn{hifrq.F}); with \nl{adapt_dt=1} the interval shortens the time step\\
 \fn{cm1out_stats.nc} & \nl{statfrq} & domain extremes and integrals (\fn{statpack.F}), chosen by the \nl{stat_*} switches\\
 \fn{cm1out_diag.nc} & \nl{diagfrq} & horizontal means, variances and fluxes, cloud statistics (\fn{domaindiag.F})\\
 \fn{stats.txt} & \nl{statfrq} & a text summary: step, time, extremes, Courant number, relative error of the dry mass\\

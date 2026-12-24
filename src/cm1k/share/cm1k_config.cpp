@@ -259,10 +259,12 @@ Config Config::from_namelist(const Namelist& nl) {
     c.viscosity = nl.getr("viscosity"); c.pr_num = nl.getr("pr_num");
     if (!(c.pr_num > 0.0_r)) throw std::runtime_error("cm1k: pr_num must be positive");
     if (c.nx <= 3 || c.ny <= 3) unported("adapt_dt = 1 with nx or ny <= 3");
-    // getnewdt shortens the step for this output too (and for hifrqfrq: cm1k_run warns)
+    // getnewdt shortens the step for this output too
     if (nl.getb("doazimavg", false)) unported("doazimavg = .true. with adapt_dt = 1");
   }
   c.timax = nl.getr("timax", 0.0_r); c.run_time = nl.getr("run_time", -999.0_r);
+  c.hifrqfrq = nl.getd("hifrqfrq", 0);
+  if (!(c.hifrqfrq >= 1.0e-6 && c.hifrqfrq <= double(c.run_time > 0 ? c.run_time : c.timax))) c.hifrqfrq = 0;   // param.F, hf2d
   c.testcase = nl.geti("testcase");
   c.sgsmodel = nl.geti("sgsmodel");
   c.ptype = nl.geti("ptype");
@@ -325,6 +327,13 @@ Config Config::from_namelist(const Namelist& nl) {
   };
   c.advords = order("s", c.advwenos);
   c.advordv = order("v", c.advwenov);
+  if ((c.cfl_sum = nl.getr("cfl_sum", 0.0_r)) != 0.0_r) {
+    if (c.adapt_dt != 1) throw std::runtime_error("cm1k: cfl_sum needs adapt_dt = 1");
+    // where the third-order Runge-Kutta scheme becomes unstable, linear theory
+    const auto limit = [](int order) { return order == 4 ? 1.26_r : order == 6 ? 1.09_r : 1.43_r; };
+    const Real most = std::min(limit(c.advords), limit(c.advordv));
+    if (!(c.cfl_sum > 0.0_r && c.cfl_sum <= most)) throw std::runtime_error("cm1k: cfl_sum must be 0 (off) or up to " + std::to_string(most) + ", the stability limit of this advection order");
+  }
   // testcase_simple_phys.F: 10 nudges theta and qv with domain means, 14 has time-dependent forcing
   if (c.testcase == 10 || c.testcase == 14) unported("testcase = " + std::to_string(c.testcase));
   if (c.irdamp == 0) c.rdalpha = 0.0_r;   // param.F
