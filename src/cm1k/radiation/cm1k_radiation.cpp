@@ -364,7 +364,10 @@ void Radiation::update_above(const Model& m) {
   const int later = std::min(n + 1, f.nt() - 1);
   std::vector<Real> x[4];
   for (int q = 0; q < 4; ++q)
-    for (std::size_t k = 0; k < f.z.size(); ++k) x[q].push_back(Real((q == 0 ? 0.01 : 1.0)*((1.0-a)*f.profile(q, n)[k]+a*f.profile(q, later)[k])));
+    for (std::size_t k = 0; k < f.z.size(); ++k) {
+      const double x0 = f.profile(q, n)[k], x1 = f.profile(q, later)[k];
+      x[q].push_back(Real((q == 0 ? 0.01 : 1.0)*(x0+a*(x1-x0))));      // exactly x0 if they are equal
+    }
   m_scheme->set_background(x[0], x[1], x[2], x[0], x[3]);     // looked up by pressure, above the model top only
 }
 
