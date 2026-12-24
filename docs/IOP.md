@@ -20,6 +20,8 @@ A value that comes later in a namelist replaces an earlier one.
 | Coriolis force | `--geostrophic none` (default: `fcor = 0`), `file` (`u_ls`, `v_ls`), `wind` (`u`, `v`) |
 | Nudging of the domain mean | `--nudge-uv H`, `--nudge-tq H` (hours), `--nudge-tq-above Z1 Z2` |
 | Surface | `Tg`, `--sst-file` or `--sst`; `--fluxes` writes `sfcflux_tv.dat` from `shflx` and `lhflx`; the base namelist must then have `isfcflx = 1` and `sfcmodel = 5`, or `sfcmodel = 1` with `set_flx = 1` ([MAGPIE.md](MAGPIE.md)) |
+| Surface pressure | `--surface-pressure`: the domain mean follows `Ps` (`do_ps_tv`, [STATE.md](STATE.md)) |
+| Moving column | `--track FILE`, lines `2013-07-21T05:30 lat lon`: the sun is seen from there (`do_sun_tv`). The file's own position still gives `fcor` and the SST |
 | Cloud at the start | `CLDLIQ` in the file, or `--liquid` if its T and q are theta_l and total water (DYCOMSrf01): sets `snd_thl_qt = 1` |
 | Steady forcing | `--steady`, or a file with one time |
 | Added tendencies | `--extra FILE`: height, K/day and, if wanted, g/kg/day |
@@ -40,6 +42,8 @@ The case scripts of the library (`DPxx_SCREAM_SCRIPTS`) say which of these a cas
 - **Not settled:** whether `q` is specific humidity (EAMxx uses it unchanged) or mixing ratio (some file headers). It matters by 1% of the vapour.
 - **Against EAMxx:** it holds each record until the next one, cm1k interpolates in time. For MAGIC this adds up to at most 0.10 K and 0.11 g/kg in 78 h.
 - **Model top:** a run with subsidence needs `fix_top_subsidence = 1` (`&cm1k`), or CM1 has no inflow there.
+- **Surface pressure:** the closed top keeps the air mass, so the pressure drifts when the column warms or cools. MAGIC was 9 hPa too low after 12 h, which
+  makes the same theta colder and the cloud thicker. `--surface-pressure` holds it to the file. Compare the two in any run longer than a few hours.
 - **Not checked:** units that a file states wrongly. Compare the summary that the script prints with the paper of the case. The two GOAMAZON pulse files
   seem to hold `omega` in hPa/s, labelled Pa/s (GoAmazon thread, 24 December 2026).
 - Missing values, a file that ends too low or too early, and wrong units stop the script. Nothing is extrapolated upward.

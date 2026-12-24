@@ -82,6 +82,16 @@ with tempfile.TemporaryDirectory() as tmp:
     nml = (o/"namelist.input").read_text()
     check("namelist", nml.index("timax = 1.0") < nml.index("timax = 21600.0") and "ctrlon = -135.000" in nml and "hour = 3, minute = 0" in nml and "do_sfcflux_tv = .true." in nml)
     check("Coriolis", f"fcor = {2*7.2921e-5*np.sin(np.radians(28)):.6e}" in nml)
+    # surface pressure and a moving column, across 180 degrees
+    (d/"track").write_text("# UTC lat lon\n2013-07-21T00:00 30.0 179.0\n2013-07-21T06:00Z 28.0 -179.0  # read off a map\n2013-07-21T12:00 26.0 -177.0\n")
+    run(d, "--start", "2013-07-21T03:00", "--hours", 6, "--top", 4000, "--surface-pressure", "--track", d/"track")
+    w = (o/"ps_tv.dat").read_text().split("\n")
+    check("surface pressure", w[1:3] == ["3", "t ps"] and near(w[4].split(), [10800, PS], 1e-6))
+    w = (o/"sun_tv.dat").read_text().split("\n")
+    check("track", w[1:3] == ["3", "t lat lon"] and near([r.split() for r in w[3:6]], [[0, 29, 180], [10800, 28, 181], [21600, 27, 182]], 1e-6))
+    check("cm1k's switches", "do_ps_tv = .true., do_sun_tv = .true." in (o/"iop.nml").read_text())
+    (d/"track").write_text("2013-07-21T00:00 30.0 179.0\n2013-07-21T06:00 28.0 181.0\n")
+    check("track too short", "the file covers" in run(d, "--start", "2013-07-21T03:00", "--hours", 6, "--top", 4000, "--track", d/"track", ok=False))
     # total advection has no subsidence; steady; extra cooling
     (d/"cool").write_text("0 -1.0\n1000 -2.0\n")
     run(d, "--hours", 48, "--steady", "--top", 4000, "--advection", "total", "--extra", d/"cool")
