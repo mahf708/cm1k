@@ -71,7 +71,8 @@ private:
   KOKKOS_INLINE_FUNCTION void autoconversion(Real qc, Real qr, Real nc, Real rho_k, Real nu, Real& prc, Real& nprc,
                                              Real& nprc1) const {
     if (p.irain == 0) {
-      prc = Real(1350.0) * pw(qc, Real(2.47)) * pw(nc / Real(1.0e6) * rho_k, -Real(1.79));
+      prc = Real(1350.0) * pw(qc, Real(2.47)) * pw(p.auto_nd > Real(0.0) ? p.auto_nd : nc / Real(1.0e6) * rho_k, -Real(1.79));
+      if (p.auto_fac != Real(1.0)) prc = prc * p.auto_fac;
       nprc1 = prc / p.cons[29];
       nprc = prc / (qc / nc);
       nprc = fmin2(nprc, nc / dt);
@@ -1220,6 +1221,7 @@ KOKKOS_INLINE_FUNCTION int Column::micro(int i, int j, int ic, Real& precrt) con
       UNC = Real(0.0);
     }
     if (lognormal && DUMC(k) >= P.qsmall) UMC = P.fall_c1 * pw(rho_k * DUMC(k), Real(2.0) / Real(3.0)) * P.fall_c2;
+    if (P.drop_fall != Real(1.0)) { UMC = UMC * P.drop_fall; UNC = UNC * P.drop_fall; }
     if (DUMI(k) >= P.qsmall) {
       UNI = AIN(k) * CONS[27] / pw(DLAMI, P.bi);
       UMI = AIN(k) * CONS[28] / (pw(DLAMI, P.bi));

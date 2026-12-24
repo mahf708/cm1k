@@ -424,6 +424,9 @@ void Output::put_config(NcFile& f) const {
       {"do_lsforce_tv", bool(c.lsforce_tv)}, {"do_lsnudge_tv", bool(c.lsnudge_tv)}, {"do_sst_tv", bool(c.sst_tv)}, {"do_ps_tv", bool(c.ps_tv)}, {"do_sun_tv", bool(c.radiation.lat_tv)}, {"do_rad_tv", bool(c.radiation.above_tv)}, {"do_sfcflux_tv", bool(c.shflx_tv)}, {"snd_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}};
   for (const auto& [n, on] : settings) if (on) f.att(G, n, 1);
   if (c.rain_fall != 0) { f.att(G, "rain_fall", c.rain_fall); f.att(G, "irain", c.irain); }
+  const std::pair<const char*, std::pair<Real, Real>> factors[] = {{"drop_fall", {c.drop_fall, 1.0_r}}, {"drop_law", {Real(c.drop_law), 0.0_r}}, {"auto_fac", {c.auto_fac, 1.0_r}},
+                                                                   {"auto_nd", {c.auto_nd, 0.0_r}}, {"ft_qt_fac", {c.ft_qt_fac, 1.0_r}}};
+  for (const auto& [n, v] : factors) if (v.first != v.second) f.att(G, n, float(v.first));
   if (c.fix_top_subsidence) f.att(G, "fix_top_subsidence", c.fix_top_subsidence);
   // on by default since cm1-ucla 1915afa: always written
   f.att(G, "fix_free_slip", int(c.fix_free_slip));

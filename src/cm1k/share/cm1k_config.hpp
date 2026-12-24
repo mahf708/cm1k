@@ -48,6 +48,12 @@ struct Config {
   int tke_shear = 0;
   // Morrison: fall of rain. 0: 842*D**0.8 (CM1); 1: the formula that belongs to irain; 2: Beard (1976)
   int rain_fall = 0;
+  // Morrison, tests of how a cloud depends on its droplets: factor on their fall speed; 1: they fall as a lognormal spectrum
+  // (always so with testcase = 5); factor on autoconversion; the droplet number it sees (cm-3, 0: the actual one)
+  Real drop_fall = 1;
+  int drop_law = 0;
+  Real auto_fac = 1, auto_nd = 0;
+  Real ft_qt_fac = 1;                 // isnd = 15: factor on the total water above the inversion at the start
   // corrections of CM1's formulas (docs/reports/04_turbulence_surface.md)
   bool fix_wdiff = false;             // vertical diffusion of w with the vertical viscosity (tconfig = 2)
   bool fix_free_slip = true;          // no stress at a free-slip boundary (cm1-ucla 1915afa); 0: that of the level next to it

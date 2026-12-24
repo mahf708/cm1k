@@ -272,3 +272,54 @@ TEST_CASE("Rain falls with the speed that rain_fall selects", "[morrison]") {
     }
   }
 }
+
+TEST_CASE("Droplets fall and turn into drizzle as drop_fall, drop_law, auto_nd and auto_fac say", "[morrison]") {
+  // cloud water in the lowest level only: what reaches the ground in one step, and the drizzle that forms
+  struct Result { double ground, drizzle; };
+  const auto run = [](const char* nd, std::initializer_list<std::pair<const char*, const char*>> options) {
+    Namelist nl = moist_case();
+    nl.set("irain", "0");
+    nl.set("ndcnst", nd);
+    for (const auto& [n, v] : options) nl.set(n, v);
+    const Config cfg = Config::from_namelist(nl);
+    Model m(cfg, testing::decomp(cfg.nx, cfg.ny));
+    const auto& b = m.grid().b;
+    const auto pi0 = m.grid().pi0, th0 = m.grid().th0, rmh = m.grid().rmh;
+    const auto th3d = m.state().th3d, pp3d = m.state().pp3d, rho = m.state().rho, prs = m.state().prs;
+    const auto q3d = m.state().q3d;
+    const Real t = 285.0_r, p = 1.15_r * 287.04_r * 285.0_r;
+    const Real es = 611.2_r * std::exp(17.67_r * (t - 273.15_r) / (t - 29.65_r)), qv = 0.62197_r * es / (p - es);
+    Kokkos::parallel_for(Kokkos::RangePolicy<ExeSpace>(b.kb, b.ke + 1), KOKKOS_LAMBDA(int k) { rmh(k) = 1.0_r; th0(k) = t; pi0(k) = 1.0_r; });
+    Kokkos::parallel_for(box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+      for (int n = 1; n <= numq; ++n) q3d(i, j, k, n) = 0.0_r;
+      q3d(i, j, k, nqv) = qv;
+      if (k == 1) q3d(i, j, k, nqc) = 5.0e-4_r;
+      prs(i, j, k) = p;
+      rho(i, j, k) = 1.15_r;
+      th3d(i, j, k) = pp3d(i, j, k) = 0.0_r;
+    });
+    MorrisonProcess proc;
+    proc.initialize(m);
+    proc.adjust(m);
+    return Result{double(m.fields().f2.at("rain").to_host()(1, 1)), double(m.state().q3d.to_host()(1, 1, 1, nqr))};
+  };
+  const Result stock = run("100", {});
+  REQUIRE(stock.ground > 0);
+  REQUIRE(stock.drizzle > 0);
+  const Result same = run("100", {{"drop_fall", "1.0"}, {"auto_fac", "1.0"}, {"auto_nd", "0.0"}, {"drop_law", "0"}});
+  REQUIRE(same.ground == stock.ground);
+  REQUIRE(same.drizzle == stock.drizzle);
+  // only droplets fall
+  const Result fall = run("100", {{"auto_fac", "0.0"}});
+  REQUIRE(fall.drizzle == 0);
+  REQUIRE(run("100", {{"auto_fac", "0.0"}, {"drop_fall", "2.0"}}).ground == Approx(2 * fall.ground).epsilon(0.01));
+  REQUIRE(run("100", {{"auto_fac", "0.0"}, {"drop_fall", "0.0"}}).ground == 0);
+  // the lognormal spectrum: speed proportional to N**(-2/3)
+  const Result few = run("25", {{"auto_fac", "0.0"}, {"drop_law", "1"}});
+  REQUIRE(run("200", {{"auto_fac", "0.0"}, {"drop_law", "1"}, {"drop_fall", "4.0"}}).ground == Approx(few.ground).epsilon(0.002));
+  // autoconversion
+  REQUIRE(run("100", {{"auto_fac", "2.0"}}).drizzle == Approx(2 * stock.drizzle).epsilon(0.05));
+  const double fixed = run("50", {{"auto_nd", "63.0"}, {"drop_fall", "0.0"}}).drizzle;
+  REQUIRE(fixed > 0);
+  REQUIRE(run("500", {{"auto_nd", "63.0"}, {"drop_fall", "0.0"}}).drizzle == Approx(fixed).epsilon(0.001));
+}
