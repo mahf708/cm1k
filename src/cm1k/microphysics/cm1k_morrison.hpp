@@ -18,7 +18,7 @@ namespace cm1k::morrison {
 // nucleation (INUC = 0), graupel on (IGRAUP = 0). IHAIL, NDCNST and IRAIN
 // come from the namelist.
 //
-// Not ported: do_subcloud_homog, efall = 1, testcase = 5's droplet fall speed,
+// Not ported: do_subcloud_homog, efall = 1,
 // and the budget diagnostics (qbudget, tdiag, qdiag). None of
 // them acts in the BOMEX, RICO, SS11 and LBA set-ups except as output. Radar
 // reflectivity is in cm1k_reflectivity.hpp.
@@ -31,6 +31,10 @@ struct Options {
   Real ndcnst = 250.0_r;        // droplet number, cm-3
   int eqtset = 2;               // 2: conserves mass and energy
   int radopt = 0;               // units of the effective radii: 1 micron, 2 metre
+  // The scheme has its own gas constant and heat capacity; mp_driver.F takes pressure and theta from its temperature
+  // with those of constants.F, which differ for testcase 4 and 5. Defaults: the same as the scheme's
+  Real rd = 287.04_r, cp = 1005.7_r;
+  bool lognormal_droplets = false;   // testcase = 5: droplets fall as a lognormal spectrum with sigma_g = 1.5 (Ackerman et al. 2009)
   bool fix_clip_water = false;  // negative condensate refilled from vapour before pdefq (cm1k option, issue 41)
   // round-off thresholds of cm1.F
 #ifdef CM1K_DOUBLE_PRECISION
@@ -53,6 +57,7 @@ struct Params {
   Real lammaxi, lammini, lammaxr, lamminr, d_b, lammaxs, lammins, lammaxg, lamming;
   Real cons[42];
   Real dnu[17];                 // dnu[1..16]
+  Real fall_c1, fall_c2;        // lognormal_droplets: fall speed fall_c1*(rho*qc)**(2/3)*fall_c2
 
   static Params init(const Options& o);
 };

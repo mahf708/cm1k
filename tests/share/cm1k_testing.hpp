@@ -107,6 +107,18 @@ inline Namelist ss11_case(int nx, int ny) {
   return nl;
 }
 
+// DYCOMS-II, testcase = 4 (RF01, saturation adjustment) or 5 (RF02, Morrison): 20 m levels up to 1.2 km
+inline Namelist dycoms_case(int testcase, int nx, int ny) {
+  Namelist nl = rico_case(nx, ny);
+  const bool rf01 = testcase == 4;
+  const std::pair<const char*, const char*> kv[] = {{"testcase", rf01 ? "4" : "5"}, {"nz", "60"}, {"dx", "50.0"}, {"dy", "50.0"}, {"dz", "20.0"}, {"dtl", "2.0"},
+    {"isnd", "15"}, {"iwnd", rf01 ? "6" : "10"}, {"ptype", rf01 ? "6" : "5"}, {"v_t", "0.0"}, {"radopt", "0"}, {"lspgrad", "1"}, {"fcor", "0.76e-4"},
+    {"ndcnst", "55.0"}, {"irdamp", "1"}, {"rdalpha", "0.00333"}, {"zd", "1000.0"}, {"imove", "1"}, {"umove", rf01 ? "7.0" : "5.0"}, {"vmove", "-5.5"},
+    {"set_flx", "1"}, {"set_ust", "1"}, {"cnst_shflx", "0.0121"}, {"cnst_lhflx", "3.8e-5"}, {"cnst_ust", "0.25"}, {"tsk0", "292.5"}};
+  for (const auto& x : kv) nl.set(x.first, x.second);
+  return nl;
+}
+
 // Deep convection as in Mulhern et al. (2026): testcase = 0 with a sounding (isnd = 7), explicit acoustic steps, set
 // surface fluxes, dissipative heating, nudging of the vapour, and parcels. The sounding is made up, not one of theirs.
 inline Namelist shells_case(int nx, int ny) {

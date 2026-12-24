@@ -12,7 +12,7 @@ namespace cm1k {
 namespace {
 std::string species_name(const std::string& q) {
   static const std::map<std::string, std::string> names{
-      {"qv", "water vapor mixing ratio"}, {"qc", "cloud water mixing ratio"}, {"qr", "rain water mixing ratio"}, {"qi", "cloud ice mixing ratio"},
+      {"qv", "water vapor mixing ratio"}, {"qc", "cloud water mixing ratio"}, {"ql", "liquid water mixing ratio"}, {"qr", "rain water mixing ratio"}, {"qi", "cloud ice mixing ratio"},
       {"qs", "snow mixing ratio"}, {"qg", "graupel/hail mixing ratio"}, {"nci", "cloud ice number concentration"}, {"ncs", "snow number concentration"},
       {"ncr", "rain number concentration"}, {"ncg", "graupel/hail number concentration"}};
   const auto it = names.find(q);

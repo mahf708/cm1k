@@ -227,13 +227,12 @@ Config Config::from_namelist(const Namelist& nl) {
   if (c.cm1setup == 1 && c.sgsmodel != 0 && c.sgsmodel != 1) unported("sgsmodel = " + std::to_string(c.sgsmodel));
   if (c.icor < 0 || c.icor > 1) unported("icor = " + std::to_string(c.icor));
   if (c.irdamp < 0 || c.irdamp > 2) unported("irdamp = " + std::to_string(c.irdamp));
-  if (c.lspgrad != 0 && c.lspgrad != 2) unported("lspgrad = " + std::to_string(c.lspgrad));
+  if (c.lspgrad < 0 || c.lspgrad > 2) unported("lspgrad = " + std::to_string(c.lspgrad));
   if (c.apmasscon < 0 || c.apmasscon > 1) unported("apmasscon = " + std::to_string(c.apmasscon));
   for (int v : {c.advwenos, c.advwenov})
     if (v < 0 || v > 2) unported("advwenos/advwenov = " + std::to_string(v));
-  // solve1.F, testcase_simple_phys.F: 4 and 5 have their own radiation, 10
-  // nudges theta and qv with domain means, 14 has time-dependent forcing
-  if (c.testcase == 4 || c.testcase == 5 || c.testcase == 10 || c.testcase == 14) unported("testcase = " + std::to_string(c.testcase));
+  // testcase_simple_phys.F: 10 nudges theta and qv with domain means, 14 has time-dependent forcing
+  if (c.testcase == 10 || c.testcase == 14) unported("testcase = " + std::to_string(c.testcase));
   if (c.irdamp == 0) c.rdalpha = 0.0_r;   // param.F
   for (const char* k : {"do_lsforce", "do_qrfrc", "rad_fixed_sza", "rad_clearsky"})
     if (nl.getb(k, false)) unported(std::string(k) + " = .true.");
@@ -247,6 +246,9 @@ Config Config::from_namelist(const Namelist& nl) {
   if (c.bbc == 3) c.surface = read_surface(c, nl);
 
   c.dolsw = (c.testcase >= 3 && c.testcase <= 7) || c.testcase == 16 || c.lsforce_tv;
+  // DYCOMS-II RF01 (4) and RF02 (5) have their own radiation (radiation/cm1k_simplerad.hpp)
+  if ((c.testcase == 4 || c.testcase == 5) && c.radopt != 0) throw std::runtime_error("cm1k: testcase = 4 and 5 need radopt = 0: they have their own radiation");
+  if ((c.testcase == 4 || c.testcase == 5) && c.ptype != 5 && c.ptype != 6) unported("testcase = " + std::to_string(c.testcase) + " with ptype = " + std::to_string(c.ptype) + " (only 5 and 6)");
   // Sandu and Stevens (2011): the subsidence needs the surface pressure of the sounding
   const int isnd = nl.geti("isnd", 0), thl_qt = nl.geti("snd_thl_qt", isnd == 16 ? 1 : 0);
   if (c.testcase == 16 && isnd != 16) unported("testcase = 16 without isnd = 16");
@@ -277,6 +279,11 @@ Config Config::from_namelist(const Namelist& nl) {
       c.ndcnst = nl.getr("ndcnst");
       if (nl.geti("efall") != 0) unported("efall = 1");
       if (nl.getb("do_subcloud_homog", false)) unported("do_subcloud_homog = .true.");
+      break;
+    case 6:   // saturation adjustment; the liquid does not fall
+      c.numq = 2; c.nqc = 2; c.nql1 = 2; c.nql2 = 2;
+      c.qname = {"qv", "ql"}; c.qmag = {m, m};
+      if (nl.getr("v_t") != 0.0_r) unported("ptype = 6 with v_t /= 0");
       break;
     default:
       unported("ptype = " + std::to_string(c.ptype));
