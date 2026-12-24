@@ -31,6 +31,7 @@ ice range `nqs1:nqs2` and the names. `species(q, n)` gives one species as an
 | 0 | qv |
 | 1 (Kessler; the order only, the scheme is not ported) | qv qc qr |
 | 5 (Morrison) | qv qc qr qi qs qg nci ncs ncr ncg |
+| 6 (saturation adjustment, no rain, no fall speed) | qv ql |
 
 There is no terrain, so grid metrics and base state are **columns**
 (`FArray1`): the Fortran's `th0(i,j,k)` is `th0(k)`. `dx` and `dy` are uniform
@@ -156,7 +157,8 @@ and prints a line if it differs from the file's: set the old value to continue a
 | `fix_top_subsidence` | large-scale subsidence brings in air of the start profile, continued one level above the top; condensate comes in as 0. CM1 has no inflow at the lid and takes the flux below the top level from the mean of the top two levels: vapour there only drifts, and with wind shear its differences grow, at up to \|w\|/(2 dz). RICO gets patches of vapour and false cloud in the top level after a day or more. Matters if the subsidence is not 0 at the top. 2: the air comes from the targets of `lsnudge_tv.dat` at the time (needs `do_lsnudge_tv`; the rates may be 0), for cases whose air aloft changes |
 | `fix_calm_znt` | **on by default** (cm1-ucla `1915afa`): with `set_ust = 1`, the roughness is at most the height of the lowest level (report 04) |
 | `fix_cloud_start` | **on by default** (cm1-ucla `f18f4d5`), `isnd = 16` or `snd_thl_qt = 1` only: the run starts with the cloud of the sounding; 0: with no cloud water ([report 14](reports/14_ss11.md)) |
-| `lsnudge_zmin` | m: `do_lsnudge` acts only on levels centred above this height (CM1: everywhere). Vapour only (`do_lsnudge_qv`), one file |
+| `lsnudge_zmin` | m: `do_lsnudge` acts only on levels centred above this height (CM1: everywhere). One file only; `do_lsnudge_u` and `_v` need `lspgrad = 0`, because CM1 then changes the geostrophic wind too |
+| `do_sfcflux_tv` (`&param23`) | sensible and latent heat flux in time from `sfcflux_tv.dat`, with `sfcmodel = 5` or 1 ([MAGPIE.md](MAGPIE.md), [report 20](reports/20_lba.md)) |
 | `prcl_start`, `prcl_dxy`, `prcl_dz`, `prcl_z1`, `prcl_z2` | with `iprcl = 1`: parcels start at `prcl_start` (s), every `prcl_dxy` m from the domain's edge and every `prcl_dz` m from `prcl_z1` to `prcl_z2`. CM1 has this in `init3d.F`. Positions go to `parcels_<step>.bin` with every snapshot (layout in `driver/cm1k_parcels.cpp`); `prclfrq` must equal `tapfrq` |
 | `do_sun_tv` | the sun is seen from the latitude and longitude of `sun_tv.dat` (title; `nt`; `t lat lon`; one line per time: s since the start, degrees north and east), linear in time, taken at the middle of the radiation interval; `ctrlat` and `ctrlon` are not used then. For cases that follow the air |
 | `sfc_albedo`, `sfc_emiss` | of the sea, for the radiation; CM1 takes 0.08 and 0.98 from `LANDUSE.TBL` |

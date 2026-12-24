@@ -63,7 +63,8 @@ struct Levels {
 
 // Port of adv.F (advs, advu, advv, advw) and pdef.F for doubly periodic
 // domains without terrain: 5th-order upwind fluxes, or WENO5 on every RK stage
-// (advweno = 1) or on the last one (advweno = 2); positive-definite limiter
+// (advweno = 1) or on the last one (advweno = 2); centred fluxes of 4th or 6th
+// order (hadvordrs = vadvordrs, hadvordrv = vadvordrv); positive-definite limiter
 // (pdscheme = 1); large-scale subsidence (wsub).
 //
 // On a GPU memory traffic limits all of this, so each point computes the

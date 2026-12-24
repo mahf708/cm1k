@@ -33,6 +33,7 @@ struct Config {
   // irdamp: Rayleigh damping toward 1 the base state, 2 the domain means (always with do_lsnudge_tv, as param.F)
   int apmasscon = 1, irdamp = 0, icor = 0, lspgrad = 0, bbc = 1, tbc = 1;
   int advwenos = 2, advwenov = 2;
+  int advords = 5, advordv = 5;   // hadvordrs = vadvordrs, hadvordrv = vadvordrv: 5, or 4 or 6 (centred, no WENO)
   Real fcor = 0, kdiv = 0, alph = 0, rdalpha = 0, zd = 0, umove = 0, vmove = 0;
 
   // Output that needs memory or work in every step
@@ -63,6 +64,7 @@ struct Config {
   // Files with time-dependent profiles (driver/cm1k_time_varying.hpp) and SST (surface/cm1k_surface.hpp); null: off
   std::shared_ptr<const ProfileFile> lsforce_tv, lsnudge_tv, lsnudge_rate;   // do_lsforce_tv; do_lsnudge_tv: targets, rates
   std::shared_ptr<const SeriesFile> sst_tv;                                  // do_sst_tv
+  std::shared_ptr<const SeriesFile> shflx_tv, lhflx_tv;                      // do_sfcflux_tv (not in CM1): surface fluxes, W/m2
 
   // water species (param.F): q(:,:,:,n), n = 1..numq; liquid nql1..nql2, ice nqs1..nqs2
   int numq = 1, nqv = 1, nqc = 0, nql1 = 0, nql2 = -1, nqs1 = 0, nqs2 = -1;
@@ -75,12 +77,14 @@ struct Config {
     int ramp_sgs = 0;         // 1: model constants grow from ~0 over the first ramp_time seconds
     Real ramp_time = 0;
   } sgs;
-  // Nudging of the domain-mean vapour towards the profile in lsnudge_0001.dat (do_lsnudge with do_lsnudge_qv)
+  // Nudging of domain means towards the profiles in lsnudge_0001.dat (do_lsnudge with do_lsnudge_u, _v, _th, _qv)
   struct Nudging {
     bool on = false;
+    bool do_u = false, do_v = false, do_th = false, do_qv = false;
     Real tau = 0, start = 0, end = 0, ramp = 0, time1 = 0;
     Real zmin = 0;            // lsnudge_zmin (&cm1k): only levels with their centre above this height; CM1: all
-    std::vector<Real> z, qv;  // of the file, qv in kg/kg
+    std::vector<Real> z, th, qv, u, v;  // of the file, qv in kg/kg, wind relative to the ground
+    double checksum = 0;      // of these numbers
   } nudging;
   // Lagrangian parcels (driver/cm1k_parcels.hpp). Where and when they start is not in CM1's namelist: group &cm1k
   struct Parcels {
@@ -89,9 +93,12 @@ struct Config {
     Real dxy = 0, dz = 0, z1 = 0, z2 = 0;   // prcl_dxy, prcl_dz, prcl_z1, prcl_z2: a regular lattice from z1 to z2
     int iorigin = 2;
   } parcels;
-  // Surface layer over water (surface/cm1k_surface.hpp); read if bbc = 3
+  // Surface layer (surface/cm1k_surface.hpp); read if bbc = 3
   struct Surface {
-    int sfcmodel = 0;         // 1: CM1's neutral bulk scheme; 3: revised WRF MM5 (SFCLAYREV)
+    int sfcmodel = 0;         // 1: CM1's neutral bulk scheme; 3: revised WRF MM5 (SFCLAYREV); 5: Monin-Obukhov with prescribed fluxes (cm1most)
+    int lu0 = 16;             // category of LANDUSE.TBL: 16 water, 13 evergreen broadleaf forest (sfcmodel = 5 only)
+    bool lba_const = false;   // testcase = 20: constant fluxes lba_shflx, lba_lhflx (W/m2); false: those of Grabowski et al. (2006) in time
+    Real lba_shflx = 0, lba_lhflx = 0;
     int isfcflx = 0, cecd = 0, set_flx = 0, set_znt = 0, set_ust = 0;
     Real cnstcd = 0, cnstce = 0, cnst_shflx = 0, cnst_lhflx = 0, cnst_znt = 0, cnst_ust = 0;
     Real tsk0 = 0;            // sea-surface temperature

@@ -31,6 +31,9 @@ void MorrisonProcess::initialize(Model& m) {
   o.ndcnst = c.ndcnst;
   o.radopt = c.radopt;
   o.fix_clip_water = c.fix_clip_water;
+  o.rd = m.constants().rd;
+  o.cp = m.constants().cp;
+  o.lognormal_droplets = c.testcase == 5;
   m_scheme = std::make_unique<morrison::Morrison>(o, b.ni, b.nj, b.nk);
 
   m_out.rain = FArray2("rain", {b.ib, b.jb}, {b.ie, b.je});
