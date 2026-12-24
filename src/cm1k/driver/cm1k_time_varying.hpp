@@ -39,11 +39,13 @@ public:
 
 private:
   void update_targets(const Model& m, double mtime);
+  void update_above(Model& m, double mtime);
   // [k - 1 + levels*(column + columns*time)]
   std::vector<double> m_forcing, m_targets;
   std::array<std::vector<double>, 4> m_rate;
   std::array<Profile, 4> m_tendency, m_target;
   double m_max_rate = 0;
+  std::vector<double> m_above;     // fix_top_subsidence = 2: th, qv, u, v one level above the top, [q + 4*time]
 };
 
 } // namespace cm1k

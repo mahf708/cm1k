@@ -206,7 +206,12 @@ void Radiation::setup(Model& m) {
   o.clear_sky = c.diagfrq > 0;
   o.scratch_bytes = size_t(c.radiation.scratch_gib*double(size_t(1) << 30));
   m_scheme = std::make_unique<rrtmg::Rrtmg>(o, m.decomp());
-  if (!c.sounding.empty()) {
+  if (c.radiation.above_tv) {
+    const auto& f = *c.radiation.above_tv;
+    if (f.nt() > 1) require_times(f.t, m.mtime(), c.end_time(m.mtime()), "rad_tv.dat");
+    const double top = double(g.zh.to_host()(b.nk));
+    if (!(f.z.front() <= top && f.z.back() > top)) throw std::runtime_error("cm1k: rad_tv.dat must reach from below the highest level, " + std::to_string(top) + " m, to above it");
+  } else if (!c.sounding.empty()) {
     const auto zf = g.zf.to_host(), pi0 = g.pi0.to_host();
     const Background a = background_above(c.sounding, m.constants(), 0.5_r*(zf(b.nk)+zf(b.nk + 1)), pi0(b.nk));
     m_scheme->set_background(a.p, a.t, a.q);
@@ -352,7 +357,23 @@ void Radiation::load(const Model& m, const rrtmg::Columns& x) const {
   });
 }
 
+// The atmosphere above the model top and the ozone from rad_tv.dat, at the time of the state
+void Radiation::update_above(const Model& m) {
+  const auto& f = *m.config().radiation.above_tv;
+  const auto [n, a] = f.nt() == 1 ? TimeInterval{0, 0.0} : time_interval(f.t, std::min(m.mtime(), f.t.back()), "rad_tv.dat");
+  const int later = std::min(n + 1, f.nt() - 1);
+  std::vector<Real> x[4];
+  for (int q = 0; q < 4; ++q)
+    for (std::size_t k = 0; k < f.z.size(); ++k) x[q].push_back(Real((q == 0 ? 0.01 : 1.0)*((1.0-a)*f.profile(q, n)[k]+a*f.profile(q, later)[k])));
+  const double top = double(m.grid().zh.to_host()(m.grid().b.nk));
+  std::size_t first = 0;                         // the last level at or below the highest one of the model
+  while (first + 1 < f.z.size() && f.z[first + 1] <= top) ++first;
+  const auto from = [&](const std::vector<Real>& v) { return std::vector<Real>(v.begin() + long(first), v.end()); };
+  m_scheme->set_background(from(x[0]), from(x[1]), from(x[2]), x[0], x[3]);
+}
+
 void Radiation::call(Model& m) {
+  if (m.config().radiation.above_tv) update_above(m);
   Kokkos::fence();
   Kokkos::Timer timer;
   const Sun sun = sun_at(at_position(m.config().radiation, m.mtime(), m_dtrad), m.config().testcase, m.mtime(), m_dtrad);

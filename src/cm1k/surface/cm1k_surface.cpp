@@ -263,7 +263,7 @@ void Surface::bulk(Model& m) {
     const Real psfc = f.psfc(i, j), tsk = f.tsk(i, j);
     const Real pisfc = pow_pos(psfc*rp00, c.rovcp);
     const Real thgb = tsk/pisfc;
-    const Real qvsat = o.qsat_factor*rslf(psfc, tsk, c.eps);
+    const Real qvsat = sfclayrev::salty(rslf(psfc, tsk, c.eps), o.qsat_factor);
     const Real qv = qa(i, j, 1, nqv);
 
     // exchange coefficients and sfcflux

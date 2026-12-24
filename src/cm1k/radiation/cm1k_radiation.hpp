@@ -78,6 +78,7 @@ public:
   static double next_call_after(int nstep, double mtime, Real dt, Real dtrad);
 
 private:
+  void update_above(const Model& m);     // do_rad_tv
   std::vector<std::pair<const char*, FArray2*>> fluxes();
   std::unique_ptr<rrtmg::Rrtmg> m_scheme;
   rrtmg::LwOutput m_lw;

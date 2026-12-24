@@ -8,9 +8,11 @@ The forcing file is in the authors' archive, https://doi.org/10.5281/zenodo.1421
 2 x 2 degrees along the air's path at 500 m, made with lagtraj. This script writes, in the format of docs/MAGPIE.md:
 
   input_grid_z       the 151 scalar levels of SAM and MicroHH, up to 8126 m
-  input_sounding     theta, vapour and wind at 31 Jan 2020, 00 UTC, up to 60 km (above 8 km for the radiation only)
+  input_sounding     theta, vapour and wind at 31 Jan 2020, 00 UTC, up to 60 km
   lsforce_tv.dat     subsidence, advection of theta, vapour and wind (relative to the path), geostrophic wind
-  lsnudge_tv.dat, lsnudge_tv_rate.dat   ERA5 as the target above 5 km, 1 h, as in SAM and DALES (MicroHH and MONC: --no-nudging)
+  lsnudge_tv.dat, lsnudge_tv_rate.dat   ERA5 as the target above 5 km, 1 h, as in SAM and DALES (MicroHH and MONC: --no-nudging,
+                     rates of 0); also the air that subsidence brings in at the top (fix_top_subsidence = 2)
+  rad_tv.dat         ERA5's pressure, temperature, vapour and ozone up to 70 km, for the radiation: above the model top, ozone everywhere
   sst_tv.dat, sun_tv.dat, namelist.input
 
 Conversions: theta = T (1000 hPa/p)^(R/cp) and its tendency with the file's pressure; w = -omega/(rho g) with moist air; specific
@@ -43,7 +45,7 @@ NAMELIST = """ &param0
  cm1setup = 1, testcase = 0, adapt_dt = 1, irst = 0, iconly = 0,
  hadvordrs = 5, vadvordrs = 5, hadvordrv = 5, vadvordrv = 5, advwenos = 2, advwenov = 2, weno_order = 5,
  apmasscon = 1, idiff = 0, imoist = 1, ipbl = 0, sgsmodel = 1, tconfig = 2, bcturbs = 1, horizturb = 0, doimpl = 1,
- irdamp = 2, hrdamp = 0, psolver = 3, ptype = 5, ihail = 0, irain = 0, iautoc = 0, icor = 1, betaplane = 0, lspgrad = 2,
+ irdamp = 2, hrdamp = 0, psolver = 3, ptype = 5, ihail = 0, irain = 0, icor = 1, betaplane = 0, lspgrad = 2,
  eqtset = 2, idiss = 0, efall = 0, rterm = 0, wbc = 1, ebc = 1, sbc = 1, nbc = 1, bbc = 3, tbc = 1,
  isnd = 7, snd_thl_qt = 0, iwnd = 0, itern = 0, iinit = 0, irandp = 1, ibalance = 0, iorigin = 1, axisymm = 0, imove = 1, iptra = 0, iprcl = 0,
  pert_ztop = 500.0, pert_th_amp = 0.1, pert_qv_amp = 0.025,
@@ -78,11 +80,11 @@ NAMELIST = """ &param0
  dodomaindiag = .true., diagfrq = 1800.0,
  /
  &param23
- do_lsforce_tv = .true., do_lsnudge_tv = {nudge}, do_sst_tv = .true.,
+ do_lsforce_tv = .true., do_lsnudge_tv = .true., do_sst_tv = .true.,
  /
  &cm1k
- do_sun_tv = .true., sfc_albedo = 0.06, sfc_emiss = 0.95, sfc_qsat_factor = 0.98, co2_ppm = 414.0, ch4_ppm = 1.879, n2o_ppm = 0.3328,
- fix_top_subsidence = 1, output_maps = 1, map_z1 = 200.0, map_z2 = 600.0, map_z3 = 1500.0,
+ do_sun_tv = .true., do_rad_tv = .true., sfc_albedo = 0.06, sfc_emiss = 0.95, sfc_qsat_factor = 0.98, co2_ppm = 414.0, ch4_ppm = 1.879, n2o_ppm = 0.3328,
+ fix_top_subsidence = 2, output_maps = 1, map_z1 = 200.0, map_z2 = 600.0, map_z3 = 1500.0,
  /
 """
 
@@ -93,7 +95,7 @@ def read(path):
     with netCDF4.Dataset(path) as f:
         cut = slice(FIRST, FIRST + HOURS + 1)
         full = {n: np.ma.filled(f[n][cut].astype(float), np.nan)[:, ::-1]
-                for n in ("height_f", "pressure_f", "t", "q", "u", "v", "omega", "tadv", "qadv", "uadv", "vadv", "ug", "vg")}
+                for n in ("height_f", "pressure_f", "t", "q", "u", "v", "omega", "tadv", "qadv", "uadv", "vadv", "ug", "vg", "o3")}
         flat = {n: np.ma.filled(f[n][cut].astype(float), np.nan) for n in ("ps", "open_sst", "lat_traj", "lon_traj")}
         start = netCDF4.num2date(f["time"][FIRST], f["time"].units)
         seconds = np.asarray(f["time"][cut], float)
@@ -114,7 +116,7 @@ def convert(f, tadv="exner"):
     rho = p/(RD*t*(1.0 + (RV/RD - 1.0)*q))
     return {"wls": -f["omega"]/(rho*G), "thl_adv": f["tadv"]/(exner if tadv == "exner" else 1.0), "qt_adv": f["qadv"]/(1.0 - q)**2,
             "u_adv": f["uadv"], "v_adv": f["vadv"], "ug": f["ug"], "vg": f["vg"],
-            "th": t/exner, "qv": q/(1.0 - q), "u": f["u"], "v": f["v"]}
+            "p": p, "t": t, "o3": f["o3"], "th": t/exner, "qv": q/(1.0 - q), "u": f["u"], "v": f["v"]}
 
 
 def on_levels(z, heights, x):
@@ -181,16 +183,20 @@ def main():
     low = z < h[:, :1]
     force["wls"] = np.where(low, force["wls"]*z/h[:, :1], force["wls"])
     write_profiles(a.dir/"lsforce_tv.dat", note, z, times, force)
-    if not a.no_nudging:
-        write_profiles(a.dir/"lsnudge_tv.dat", note, z, times, {n: on_levels(z, h, x[n]) for n in ("th", "qv", "u", "v")})
-        rate = np.where(z > NUDGE_FROM, 1.0/NUDGE_TIME, 0.0)[None, :]
-        write_profiles(a.dir/"lsnudge_tv_rate.dat", note, z, [0.0], {f"rate_{n}": rate for n in ("th", "qv", "u", "v")})
+    write_profiles(a.dir/"lsnudge_tv.dat", note, z, times, {n: on_levels(z, h, x[n]) for n in ("th", "qv", "u", "v")})
+    rate = np.where(z > NUDGE_FROM, 0.0 if a.no_nudging else 1.0/NUDGE_TIME, 0.0)[None, :]
+    write_profiles(a.dir/"lsnudge_tv_rate.dat", note, z, [0.0], {f"rate_{n}": rate for n in ("th", "qv", "u", "v")})
+    # the radiation needs a pressure that falls with height: from the lowest level of the file up, log(p) linear in height
+    zr = np.concatenate([[np.ceil(h[:, 0].max())], np.arange(250, 10000, 250), np.arange(10000, 30000, 500), np.arange(30000, 70001, 2000)]).astype(float)
+    if h[:, -1].min() < zr[-1]:
+        raise SystemExit("the file ends below 70 km")
+    above = {n: on_levels(zr, h, x[n]) for n in ("t", "qv", "o3")}
+    write_profiles(a.dir/"rad_tv.dat", note, zr, times, {"p": np.exp(on_levels(zr, h, np.log(x["p"]))), **above})
     write_series(a.dir/"sst_tv.dat", note, times, {"tsk": flat["open_sst"]})
     write_series(a.dir/"sun_tv.dat", note, times, {"lat": flat["lat_traj"], "lon": flat["lon_traj"]})
-    text = NAMELIST.format(nx=nx, nz=len(LEVELS), dx=a.dx, timax=times[-1], sst=flat["open_sst"][0], lat=flat["lat_traj"][0], lon=flat["lon_traj"][0],
-                           nudge=".false." if a.no_nudging else ".true.")
+    text = NAMELIST.format(nx=nx, nz=len(LEVELS), dx=a.dx, timax=times[-1], sst=flat["open_sst"][0], lat=flat["lat_traj"][0], lon=flat["lon_traj"][0])
     (a.dir/"namelist.input").write_text(set_values(text, a.sets))
-    for n, c in {**force, **{k: x[k] for k in ("th", "qv")}}.items():
+    for n, c in {**force, **{k: x[k] for k in ("p", "t", "th", "qv", "o3")}}.items():
         if not np.isfinite(c).all():
             raise SystemExit(f"{n} has missing values")
     print(f"{a.dir}: {nx} x {nx} x {len(LEVELS)}, {a.dx:g} m, SST {flat['open_sst'].min():.2f} to {flat['open_sst'].max():.2f} K, "
