@@ -5,7 +5,7 @@ Air followed for 40 h from 13 June 1992, 00 UTC, near the Azores: a stratocumulu
 CM1 has no such case: there is no Fortran run to compare with. The reference is the mean of six LES in de Roode et al. (2016, tables 3 and 4;
 [open copy](https://repository.library.noaa.gov/view/noaa/64895/noaa_64895_DS1.pdf)).
 
-**State:** the case runs. The 40 h runs are under way on Frontier (hour 13 on 24 Dec); results follow here.
+**State:** the case runs. The 40 h runs are under way on Frontier (first set at hour 18 or 19, second at hour 8 on 24 Dec); results follow here.
 
 ## The case
 
@@ -33,8 +33,9 @@ CM1 has no such case: there is no Fortran run to compare with. The reference is 
 ## What differs from the paper
 
 - The first set of 40 h runs (started before `do_ps_tv` existed) lets the surface pressure drift, because the closed top keeps the mass: 1028.3 hPa at hours 7 and 8, then a rise after sunrise to
-  1030.3 at hour 13, still going on. Estimated from the mean profiles, that makes the cloud water about 2% too high at hour 6 and 4% too low at hour 12. The case maker now holds the pressure, and a
-  run that differs only in this (`ref_ps`) is queued.
+  1032.6 at hour 18, still going on. Estimated from the mean profiles, the cloud water path of the reference is 2% too high at hour 8, and too low at hours 12 and 18: at 1029 hPa it would be 4% and 30%
+  higher. The second set (`ref_ps`, `n50`, `n150`, `sb2`, `sbwide`) holds the pressure, within 0.03 hPa over its first 8 h; after hour 7 only that set is to be compared with the paper. Up to hour 8 the
+  pressure changes the liquid water path no more than another start noise does.
 - Albedo of the sea 0.08 (paper: from the height of the sun, 0.024 with the sun overhead); ozone of RRTMG's table, not that of the file.
 - The air that subsidence brings in at the model top stays that of the start (`fix_top_subsidence = 1`). Air sinks by 0.7 km in 40 h, so late in the run it should be drier there.
 - `sfcmodel = 3` adds a gustiness to the wind in its flux formulas, the square root of the difference in virtual potential temperature (m/s, K).
