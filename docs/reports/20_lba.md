@@ -5,7 +5,8 @@ The morning of 23 February 1999 in Rondônia, from shallow to deep convection in
 [10.1175/JAS-D-11-0317.1](https://doi.org/10.1175/JAS-D-11-0317.1)). The Fortran is `mchinita/cm1-ucla` `a80574e` (private), case `les_LBA`.
 
 **Verdict:** cm1k has the same bits as the Fortran on a CPU, in single and double precision, also in rain and graupel,
-and Frontier's GPUs have the bits of the CPU in single precision. The full-size runs are on their way.
+and Frontier's GPUs have the bits of the CPU in single precision. At full size (154 km, 100 m) the clouds go from shallow to deep, with the stages of Khairoutdinov and Randall
+in the right order, but the deepening is slower: at 13:30 the cloud tops are at 9.5 km (highest single cloud 12.0 km), against 12 km in the paper. At 250 m they reach 13.5 km.
 
 ## What was ported
 
@@ -33,6 +34,42 @@ The last run has updraughts of 12 m/s, 3.6 g/kg of rain water and the first grau
 
 **GPU:** on Frontier (MI250X, single precision, job 6225249) the run with fluxes in time and the run of 1,020 steps have the state checksums of the CPU at their
 last steps. `lba_tests`, `shells_tests`, `time_varying_tests` and `sgs_tests` pass there on 1 to 4 GPUs. Double precision has not run on a GPU.
+
+## Full-size runs against Khairoutdinov and Randall (2006)
+
+Frontier job 6225493 (build `c3d5989`, single precision): three runs in one job of 10 nodes and 43 minutes, 7.1 node-hours, no restarts. All start at 07:30 local time.
+
+| Run | Columns, spacing | Fluxes | Hours | GPUs | Steps | s per step | Mean step (s) | Largest w (m/s) |
+|---|---|---|---|---|---|---|---|---|
+| `kr06` | 1536 x 1536, 100 m | in time | 6 | 64 | 5683 | 0.300 | 3.80 | 25.1 |
+| `kr06_250` | 616 x 616, 250 m | in time | 6 | 8 | 5180 | 0.350 | 4.17 | 30.9 |
+| `boeing` | 512 x 512, 100 m | constant | 8 | 8 | 8109 | 0.276 | 3.55 | 24.5 |
+
+![Cloud, rain and cloud tops of the three runs](img/20_lba.png)
+
+Local time. Dotted lines: stages in the paper; dot: its cloud tops at 13:30. Solid lines in the last panel: cloud top (below); dashed: highest cloud.
+
+| | Paper (100 m) | `kr06` | `kr06_250` |
+|---|---|---|---|
+| First cloud | about 09:30 | 08:47 | 09:05 |
+| First light rain (here: 0.001 mm/h) | shortly after 10:30 | 10:50 | 10:52 |
+| Rain spins up (here: 0.1 mm/h) | about 11:30 | 11:54 | 11:26 |
+| Cloud top at 11:30 | about 5 km | 5.1 km | 6.0 km |
+| Cloud top at 12:30 | "deep clouds" | 6.5 km | 10.0 km |
+| Cloud top at 13:30 (highest cloud) | 12 km | 9.5 km (12.0) | 13.5 km (14.7) |
+| Rain, mean of 13:00 to 13:30 | not in the text | 0.56 mm/h | 0.70 mm/h |
+
+Cloud top is the highest level with cloud over at least 0.1% of the area. The paper gives its stages in words, without thresholds, so the times compare to about a quarter of an hour at best,
+and its 12 km may be closer to our highest cloud than to our cloud top.
+
+- **Until 11:30 `kr06` follows the paper.** After that it stays between 5 and 7 km for an hour and a half, while the paper has deep clouds by 12:30.
+- **The coarser run deepens faster.** The paper finds the same tendency: deeper clouds in its 250 m run than at 100 m. The difference here, 4 km at 13:30, is one run of each.
+- **The cause of the slow deepening is not tested.** Known differences from the paper are the missing radiative cooling, the nudged wind, the microphysics and the model's sub-grid mixing.
+  Two runs would separate the first two: one with the paper's cooling, one without nudging.
+- `boeing` rains from 09:36 and reaches 11.9 km at 15:30. It was not compared with Böing et al.
+
+There are no non-finite values in the statistics of the three runs (3-D snapshots not scanned), and the error in dry mass is at most 8e-8 of the total.
+Tables every 30 minutes and the figure: `scripts/deepening/lba_analysis.py`. Restart files and snapshots are kept on Frontier (`F/deepening/runs`).
 
 ## Fluxes from a file: `do_sfcflux_tv`, not in CM1
 
