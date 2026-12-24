@@ -78,6 +78,13 @@ Config::Radiation read_radiation(const Config& c, const Namelist& nl) {
   r.full_sun = nl.geti("rad_full_sun", 1) == 1;     // cm1-ucla e640474 (item A11): on unless 0
   r.fix_swddni = nl.geti("fix_swddni", 0) != 0;
   r.index_seeds = nl.geti("rad_index_seeds", 0) != 0;
+  r.fixed_sza = nl.getb("rad_fixed_sza", false);
+  if (r.fixed_sza) {
+    r.sza_deg = nl.getr("rad_sza_deg");
+    r.fixed_solcon = nl.getr("rad_fixed_solcon", 0.0_r);
+    if (!(r.sza_deg >= 0.0_r && r.sza_deg < 90.0_r)) throw std::runtime_error("cm1k: rad_fixed_sza needs 0 <= rad_sza_deg < 90");
+  }
+  r.rcemip_ozone = nl.geti("rad_rcemip_ozone", 0) != 0;
   r.keep_cldfra = nl.geti("output_radten", 0) >= 1 && nl.geti("output_radten_cldfra", 0) >= 1;
   if (!(r.dtrad > 0.0_r)) throw std::runtime_error("cm1k: dtrad must be positive");
   if (r.month < 1 || r.month > 12) throw std::runtime_error("cm1k: month must be 1 to 12");
@@ -235,9 +242,10 @@ Config Config::from_namelist(const Namelist& nl) {
   // nudges theta and qv with domain means, 14 has time-dependent forcing
   if (c.testcase == 4 || c.testcase == 5 || c.testcase == 10 || c.testcase == 14) unported("testcase = " + std::to_string(c.testcase));
   if (c.irdamp == 0) c.rdalpha = 0.0_r;   // param.F
-  for (const char* k : {"do_lsforce", "do_qrfrc", "rad_fixed_sza", "rad_clearsky"})
+  for (const char* k : {"do_lsforce", "do_qrfrc", "rad_clearsky"})
     if (nl.getb(k, false)) unported(std::string(k) + " = .true.");
   read_time_varying(c, nl);
+  if (c.radopt != 2 && nl.getb("rad_fixed_sza", false)) throw std::runtime_error("cm1k: rad_fixed_sza needs radopt = 2");
 
   // the drag and the surface fluxes enter through the sub-grid scheme
   if (c.bbc != 1 && !c.use_tke()) unported("bbc = " + std::to_string(c.bbc) + " without sgsmodel = 1");

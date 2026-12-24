@@ -165,7 +165,8 @@ Numbers options(const Config& c) {
           {"input_sounding", c.sounding.checksum()}, {"sounding_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}, {"lsforce_tv", sum(c.lsforce_tv)}, {"lsnudge_tv", sum(c.lsnudge_tv)}, {"lsnudge_tv_rate", sum(c.lsnudge_rate)},
           {"sst_tv", sum(c.sst_tv)}, {"fix_cloud_start", c.fix_cloud_start}, {"fix_clip_water", c.fix_clip_water}, {"fix_top_subsidence", c.fix_top_subsidence},
           {"psolver", c.psolver}, {"idiss", c.idiss}, {"lsnudge_qv", c.nudging.on}, {"lsnudge_tau", c.nudging.tau}, {"lsnudge_zmin", c.nudging.zmin},
-          {"lsnudge_start", c.nudging.start}, {"lsnudge_end", c.nudging.end}, {"prcl_start", c.parcels.start}};
+          {"lsnudge_start", c.nudging.start}, {"lsnudge_end", c.nudging.end}, {"prcl_start", c.parcels.start},
+          {"rad_fixed_sza", r.fixed_sza}, {"rad_sza_deg", r.sza_deg}, {"rad_fixed_solcon", r.fixed_solcon}, {"rad_rcemip_ozone", r.rcemip_ozone}};
 }
 
 void put_checksum(NcFile& f, int var, std::uint64_t sum) {

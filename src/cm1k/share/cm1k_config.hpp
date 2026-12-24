@@ -104,6 +104,10 @@ struct Config {
     // device memory for its work arrays; not a CM1 option (environment CM1K_RRTMG_SCRATCH_GIB)
     bool full_sun = true;        // rad_full_sun (&param11 of cm1-ucla, default 1; rrtmg::Rrtmg::Options)
     bool fix_swddni = false;     // retired 22 Dec 2026 (no effect but a warning): swddni is bounded
+    bool fixed_sza = false;      // rad_fixed_sza: the sun stands at sza_deg (rad_sza_deg) all the time
+    Real sza_deg = 0;
+    Real fixed_solcon = 0;       // rad_fixed_solcon, W/m2: with fixed_sza, if positive, in place of the date's
+    bool rcemip_ozone = false;   // rad_rcemip_ozone (&cm1k): ozone of Wing et al. (2018); CM1: the annual mean of O3DATA
     bool index_seeds = false;    // rad_index_seeds = 1: cloud samples from the column's number, not from its pressure
     bool keep_cldfra = false;    // 3-d cloud fraction for the snapshots (output_radten_cldfra = 1)
     double scratch_gib = 4.0;

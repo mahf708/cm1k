@@ -103,7 +103,7 @@ Rrtmg::Rrtmg(const Options& o, const Decomp& d) : m_o(o) {
   m_lw_tables = lw_tables(kCp, kG, read_data_file("RRTMG_LW_DATA", o.data_dir, d));
   m_sw_tables = sw_tables(kCp, kG, read_data_file("RRTMG_SW_DATA", o.data_dir, d));
   m_nlayers = lw_nlayers(o.nk, o.p_top);
-  if (o.nk < 4 || m_nlayers < o.nk + 3) throw std::runtime_error("cm1k: RRTMG needs 4 levels and a model top below 10 hPa");
+  if (o.nk < 4 || !(o.p_top >= 450.0_r)) throw std::runtime_error("cm1k: RRTMG needs 4 levels and at least 4.5 hPa at the model top");
   const Profiles none;
   const Real co2 = co2_vmr(o.year);
   m_lw = std::make_unique<LongwaveScheme>(m_lw_tables->dev, none, o.nk, m_nlayers, co2);
@@ -152,6 +152,7 @@ void Rrtmg::set_background(const std::vector<Real>& p, const std::vector<Real>& 
   }
   Kokkos::deep_copy(m_profile_data, h);
   f.nbg = int(p.size());
+  f.rcemip_ozone = m_o.rcemip_ozone;
   m_profiles = f;
   m_lw->set_profiles(f);
   m_sw->set_profiles(f);

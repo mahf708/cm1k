@@ -481,7 +481,8 @@ void run_bands(const Longwave& f) {
 } // namespace lw_impl
 
 int lw_nlayers(int nk, Real p_top) {
-  return (nk + 1) + NINT(p_top*0.01_r/4.0_r) - 1;
+  // one layer down to 4 hPa and one above it, at least: with fewer (top above 6 hPa) the Fortran divides by zero
+  return std::max((nk + 1) + NINT(p_top*0.01_r/4.0_r) - 1, nk + 2);
 }
 
 size_t LongwaveScheme::scratch_bytes(int ncol) const {

@@ -48,6 +48,10 @@ struct Columns {
 enum Error { kOk = 0, kPressure, kIceRadius, kSnowRadius, kLiquidRadius, kCloudOptics, kTropopause };
 const char* error_message(int e);
 
+// Volume mixing ratios
+constexpr Real kCh4 = 1774.e-9_r, kN2o = 319.e-9_r, kO2 = 0.209488_r;
+constexpr Real kAmdw = 1.607793_r, kAmdo = 0.603461_r;     // dry air / water vapour, dry air / ozone
+
 // Reference profiles, in device memory
 struct Profiles {
   FA<1> retab;                   // ice effective radius against temperature
@@ -56,6 +60,7 @@ struct Profiles {
   FA<1> pbg, tbg, qbg;           // sounding the run started from [hPa, K, kg/kg]
   int nbg = 0;                   // its levels; 0: none
   static constexpr int nprof = 60;
+  bool rcemip_ozone = false;
 
   // table interpolation on decreasing pressures, linear in p or log(p)
   KOKKOS_FUNCTION static Real interp(int nt, const FA<1>& ptab, const FA<1>& vtab, Real p, bool uselog) {
@@ -111,8 +116,17 @@ struct Profiles {
     const Real wght = klev != nprof ? (p - pprof(klev))/(pprof(klev + 1) - pprof(klev)) : 0.0_r;
     return wght*(t1 - t0) + t0;
   }
-  // O3DATA: mean ozone mass mixing ratio of the layer between p1 > p2 [hPa]
+  // Mean ozone mass mixing ratio of the layer between p1 > p2 [hPa]: O3DATA, or the volume mixing
+  // ratio 3.6478 p^0.83209 exp(-p/11.3515) ppm of RCEMIP (Wing et al. 2018), midpoints of four sublayers
   KOKKOS_FUNCTION Real ozone(Real p1, Real p2) const {
+    if (rcemip_ozone) {
+      Real sum = 0.0_r;
+      for (int n = 0; n < 4; ++n) {
+        const Real p = p2 + (Real(n) + 0.5_r)*0.25_r*(p1 - p2);
+        sum = sum + libm::pow(p, 0.83209_r)*libm::exp(-p/11.3515_r);
+      }
+      return 0.25_r*sum*3.6478e-6_r/kAmdo;
+    }
     auto above = [](Real p, Real h) { return -(p - h) >= 0.0_r ? 0.0_r : p - h; };
     Real o3 = 0.0_r;
     for (int jj = 1; jj <= 31; ++jj) {
@@ -124,9 +138,6 @@ struct Profiles {
   }
 };
 
-// Volume mixing ratios
-constexpr Real kCh4 = 1774.e-9_r, kN2o = 319.e-9_r, kO2 = 0.209488_r;
-constexpr Real kAmdw = 1.607793_r, kAmdo = 0.603461_r;     // dry air / water vapour, dry air / ozone
 constexpr Real kAmd = 28.9660_r, kAmw = 18.0160_r;
 
 // In-cloud water paths [g/m2] and effective radii [micron] of layers 1:nk, with
