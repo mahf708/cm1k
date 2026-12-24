@@ -21,6 +21,8 @@ from a CM1 namelist, on CPUs, NVIDIA GPUs and AMD GPUs.
 **The MAGPIE case** (`testcase = 17`) runs, with the Fortran's bits on a CPU, and the same bits on GPUs with made-up inputs ([report 17](docs/reports/17_magpie.md)). Its input
 files are unpublished and not in this repository: [docs/MAGPIE.md](docs/MAGPIE.md).
 
+**Cases of E3SM's library** (IOP files): `scripts/iop/iop2cm1k.py` writes the input files, [docs/IOP.md](docs/IOP.md).
+
 **Not there yet:** the MAGPIE case at full size, and a rehearsal of an
 interrupted run at full size. What is open is in the
 [issues](https://github.com/mahf708/cm1k/issues).

@@ -12,7 +12,8 @@ class Model;
 
 // movesfc (adv_routines.F). On a moving grid (imove = 1) the ground moves at
 // (-umove, -vmove) over the grid: upwind WENO5 and three RK stages, in sub-steps
-// with a Courant number of at most 1. Moves up to 3 fields together; their
+// with a Courant number of at most 1 (with 4th-order advection of all fields the
+// Fortran, which then has narrower halos, takes WENO3). Moves up to 3 fields together; their
 // halos are neither used nor set.
 class SurfaceMover {
 public:

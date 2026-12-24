@@ -94,7 +94,7 @@ void Dyncore::begin_tendencies() {
   const auto ua = m_s.ua, va = m_s.va, wa = m_s.wa, tha = m_s.tha;
   const auto u0 = m_g.u0, v0 = m_g.v0, tauh = m_g.tauh, taus = m_g.taus, tauf = m_g.tauf;
   m_t.qten.fill(0.0_r);
-  if (m_c.irdamp == 2 || m_c.lsnudge_tv) m_means.compute(m_c, m_d, m_g, m_s);
+  if (m_c.irdamp == 2 || m_c.lsnudge_tv || m_c.nudging.on) m_means.compute(m_c, m_d, m_g, m_s);
   if (m_c.irdamp == 2) {                           // toward the domain means
     const Real rdalpha = m_c.rdalpha;
     const auto uavg = m_means.u, vavg = m_means.v, thavg = m_means.th, th0 = m_g.th0;
@@ -115,10 +115,10 @@ void Dyncore::begin_tendencies() {
   } else {
     uten1.fill(0.0_r); vten1.fill(0.0_r); wten1.fill(0.0_r); thten1.fill(0.0_r);
   }
-  if (m_c.lspgrad == 2) {
-    // geostrophic balance with ug, vg
+  if (m_c.lspgrad >= 1) {
+    // geostrophic balance: 1 with the wind of the base state, 2 with ug, vg
     const Real fcor = m_c.fcor, umove = m_c.umove, vmove = m_c.vmove;
-    const auto ug = m_f.ug, vg = m_f.vg;
+    const auto ug = m_c.lspgrad == 1 ? m_g.u0 : m_f.ug, vg = m_c.lspgrad == 1 ? m_g.v0 : m_f.vg;
     Kokkos::parallel_for("lspgrad", box3(1, ni + 1, 1, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
       const Real ulspg = -fcor*(vg(k)+vmove);
       const Real vlspg =  fcor*(ug(k)+umove);

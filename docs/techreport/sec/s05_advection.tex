@@ -83,6 +83,19 @@ number concentrations (\fn{qmag}$\times10^{-18}$).
 0 uses \fn{flx5} on every stage, 1 WENO5 on every stage, 2 WENO5 on the last stage and \fn{flx5}
 on the first two (the BOMEX and RICO setting).
 
+\paragraph{Centred fluxes.} \nl{hadvordrs} = \nl{vadvordrs} (scalars and TKE) and \nl{hadvordrv} = \nl{vadvordrv}
+(velocities) may be 4 or 6 instead of 5, with WENO off for those fields. With $s_1..s_6$ now the
+six values around the face in the order of the grid, three on each side,
+\begin{equation}
+s_f = \tfrac{1}{12}\big(7(s_3+s_4) - (s_2+s_5)\big),\qquad
+s_f = \tfrac{1}{60}\big(37(s_3+s_4) - 8(s_2+s_5) + (s_1+s_6)\big)
+\end{equation}
+(\fn{flx4}, \fn{flx6}). They have no diffusion of their own, and no other is added (\nl{idiff=0}).
+Without sub-grid mixing, waves along the diagonal grow above a Courant number of about 0.73 (4th order) or
+0.63 (6th) in each direction, and \nl{adapt_dt=1} allows 1. Near the
+surface and the top the sixth order drops to the fourth, and both to the linear interpolation below.
+The limiter of the species is the same.
+
 \paragraph{Near the surface and the top.} A vertical face whose upwind five-point stencil would
 leave the column uses a lower order. With room for one point on the upwind side, \fn{flx5} drops
 to third order, $s_f = (-s_1 + 5s_2 + 2s_3)/6$ (\fn{flx3}), and WENO5 to the positive-definite
@@ -94,7 +107,7 @@ s_f = s_2 + \phi(r)\,(s_2-s_1),\qquad r = \frac{s_3-s_2}{s_2-s_1 + \mathrm{sign}
 (\fn{upstrpd}); at the faces next to the boundary $s_f$ is the linear interpolation
 $c_1 s_{k-1} + c_2 s_k$.
 
-\impl{dynamics/cm1k_flux.hpp}{flx3, flx5, weno5, upstrpd, hface, vface}
+\impl{dynamics/cm1k_flux.hpp}{flx3, flx4, flx5, flx6, weno5, upstrpd, hface, vface}
 
 \subsection{Positive-definite moisture}\label{sec:pdef}
 

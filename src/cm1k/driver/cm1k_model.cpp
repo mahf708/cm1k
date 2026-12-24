@@ -6,7 +6,9 @@
 #include "driver/cm1k_swaths.hpp"
 #include "driver/cm1k_time_varying.hpp"
 #include "microphysics/cm1k_morrison_process.hpp"
+#include "microphysics/cm1k_satadj.hpp"
 #include "radiation/cm1k_radiation.hpp"
+#include "radiation/cm1k_simplerad.hpp"
 #include "surface/cm1k_surface.hpp"
 #include "turbulence/cm1k_sgs.hpp"
 
@@ -245,10 +247,12 @@ void Model::add_default_processes(bool keep_sgs_terms) {
   // the effective radii and the surface temperature, also at the start.
   if (m_c.ptype == 0) add(std::make_unique<PositiveVapor>());
   if (m_c.ptype == 5) add(std::make_unique<MorrisonProcess>());
+  if (m_c.ptype == 6) add(std::make_unique<SaturationAdjustment>());
   if (m_c.bbc == 3) add(std::make_unique<Surface>());
   if (m_c.idiss == 1) add(std::make_unique<DissipativeHeating>());
   if (m_c.radopt == 2) add(std::make_unique<Radiation>());
   if (m_c.use_tke()) add(std::make_unique<Sgs>(keep_sgs_terms));
+  if (m_c.testcase == 4 || m_c.testcase == 5) add(std::make_unique<SimpleRadiation>());
   if (m_c.testcase >= 1 || m_c.lsforce_tv) add(std::make_unique<LargeScaleForcing>());
   if (m_c.nudging.on) add(std::make_unique<Nudging>());
   if (m_c.lsforce_tv || m_c.lsnudge_tv) add(std::make_unique<TimeVaryingForcing>());
@@ -270,6 +274,7 @@ void Model::require_complete() const {
   if (m_c.use_tke()) need("sgs", "sgsmodel = " + std::to_string(m_c.sgsmodel));
   if (m_c.bbc == 3) need("surface", "bbc = 3");
   if (m_c.radopt >= 1) need("radiation", "radopt = " + std::to_string(m_c.radopt));
+  if (m_c.testcase == 4 || m_c.testcase == 5) need("radiation", "testcase = " + std::to_string(m_c.testcase));
   if (m_c.ptype >= 1) need("microphysics", "ptype = " + std::to_string(m_c.ptype));
 }
 
@@ -417,15 +422,17 @@ void LargeScaleForcing::add_tendencies(Model& m) {
   });
 }
 
-void PositiveVapor::adjust(Model& m) {
+void PositiveVapor::adjust(Model& m) { clip_column_mass(m, m.config().nqv, 0.0_r); }
+
+void clip_column_mass(Model& m, int n, Real qmin) {
   const auto& b = m.grid().b;
   const int nk = b.nk;
-  const auto rho = m.state().rho, q = species(m.state().q3d, m.config().nqv);
+  const auto rho = m.state().rho, q = species(m.state().q3d, n);
   Kokkos::parallel_for("pdefq", box2(1, b.ni, 1, b.nj), KOKKOS_LAMBDA(int i, int j) {
     double t1 = 0.0, t2 = 0.0;
     for (int k = 1; k <= nk; ++k) {
       t1 = t1+double(rho(i, j, k)*q(i, j, k));
-      if (q(i, j, k) < 0.0_r) q(i, j, k) = 0.0_r;
+      if (q(i, j, k) < qmin) q(i, j, k) = 0.0_r;
       t2 = t2+double(rho(i, j, k)*q(i, j, k));
     }
     double t3 = (t1+1.0e-20)/(t2+1.0e-20);

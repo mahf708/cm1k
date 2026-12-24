@@ -162,6 +162,11 @@ Params Params::init(const Options& o) {
   C[40] = PI / 6.0_r * P.bimm;
   C[41] = PI * PI * P.ecr * P.rhow;
 
+  // testcase = 5 (Ackerman et al. 2009, eq. 7): Stokes fall speed, mean over the droplet mass, sigma_g = 1.5
+  const Real log_sigma = std::log(1.5_r);
+  P.fall_c1 = 1.19e8_r * std::pow(3.0_r / (4.0_r * PI * P.rhow * P.ndcnst * 1.0e6_r), 2.0_r / 3.0_r);
+  P.fall_c2 = std::exp(5.0_r * (log_sigma * log_sigma));
+
   // Seifert-Beheng: droplet shape parameter nu as a function of pgam
   const Real dnu[16] = {-0.557_r, -0.557_r, -0.430_r, -0.307_r, -0.186_r, -0.067_r, 0.050_r, 0.167_r,
                         0.282_r,  0.397_r,  0.512_r,  0.626_r,  0.739_r,  0.853_r,  0.966_r, 0.966_r};

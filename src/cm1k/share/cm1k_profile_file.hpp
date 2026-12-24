@@ -1,6 +1,9 @@
 #ifndef CM1K_PROFILE_FILE_HPP
 #define CM1K_PROFILE_FILE_HPP
 
+#include "share/cm1k_types.hpp"
+
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -28,8 +31,13 @@ struct SeriesFile {
   // line 1: a title; line 2: nt; line 3: "t" and the name; then nt lines with the time (s) and the value
   std::vector<double> t, x;
   double checksum() const;
-  static SeriesFile read(const std::string& path, const std::string& name);
+  static SeriesFile read(const std::string& path, const std::string& name) { return read_columns(path, {name})[0]; }
+  static std::vector<SeriesFile> read_columns(const std::string& path, const std::vector<std::string>& names);   // one per column, with the same times
+  double at(double time, const std::string& what) const;   // linear in time; throws outside the file's times
 };
+
+// The checksum of other columns, for the settings in a restart file
+double checksum(std::initializer_list<const std::vector<Real>*> columns);
 
 // Linear in height; exactly p[j] at z[j]. The caller has checked that z covers zt: no extrapolation.
 double interpolate_height(const std::vector<double>& z, const double* p, double zt);

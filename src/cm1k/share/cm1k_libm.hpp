@@ -123,6 +123,28 @@ KOKKOS_INLINE_FUNCTION float pow(float x, float y) {
   return float(e * scale);
 }
 
+// atan as in fdlibm (s_atanf.c), which glibc has up to 2.40. Newer versions round correctly and differ in the last bit now and then.
+KOKKOS_INLINE_FUNCTION float atan(float x) {
+  const float ax = Kokkos::fabs(x);
+  if (!(ax < 0x1p25f)) return Kokkos::atan(x);
+  if (ax < 0x1p-29f) return x;
+  float hi = 0.0f, lo = 0.0f, r = x;
+  const bool reduced = ax >= 0.4375f;
+  if (reduced) {
+    if (ax < 0.6875f) { hi = 4.6364760399e-01f; lo = 5.0121582440e-09f; r = (2.0f*ax-1.0f)/(2.0f+ax); }
+    else if (ax < 1.1875f) { hi = 7.8539812565e-01f; lo = 3.7748947079e-08f; r = (ax-1.0f)/(ax+1.0f); }
+    else if (ax < 2.4375f) { hi = 9.8279368877e-01f; lo = 3.4473217170e-08f; r = (ax-1.5f)/(1.0f+1.5f*ax); }
+    else { hi = 1.5707962513e+00f; lo = 7.5497894159e-08f; r = -1.0f/ax; }
+  }
+  const float z = r*r, w = z*z;
+  const float s1 = z*(3.3333334327e-01f+w*(1.4285714924e-01f+w*(9.0908870101e-02f+w*(6.6610731184e-02f+w*(4.9768779427e-02f+w*1.6285819933e-02f)))));
+  const float s2 = w*(-2.0000000298e-01f+w*(-1.1111110449e-01f+w*(-7.6918758452e-02f+w*(-5.8335702866e-02f+w*-3.6531571299e-02f))));
+  if (!reduced) return r-r*(s1+s2);
+  const float y = hi-((r*(s1+s2)-lo)-r);
+  return x < 0.0f ? -y : y;
+}
+KOKKOS_INLINE_FUNCTION double atan(double x) { return Kokkos::atan(x); }   // the bits of the device's library
+
 namespace impl {
 #include "cm1k_libm_dp.inc"
 

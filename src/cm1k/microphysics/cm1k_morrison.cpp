@@ -42,7 +42,8 @@ KOKKOS_INLINE_FUNCTION Real pw(Real x, Real y) { return libm::pow(x, y); }
 struct Column {
   Params p;
   int nk, eqtset, radopt;
-  bool getvt, dorad, dorad6, fix_clip;
+  bool getvt, dorad, dorad6, fix_clip, lognormal;
+  Real rd, cp;   // of constants.F
   Real dt, rdt, tsmall, qsmall;
   FArray1 pi0, th0, dzq;
   FArray3 t, prs, rho, pp3d, th3d;
@@ -1190,6 +1191,7 @@ KOKKOS_INLINE_FUNCTION int Column::micro(int i, int j, int ic, Real& precrt) con
       UMC = Real(0.0);
       UNC = Real(0.0);
     }
+    if (lognormal && DUMC(k) >= P.qsmall) UMC = P.fall_c1 * pw(rho_k * DUMC(k), Real(2.0) / Real(3.0)) * P.fall_c2;
     if (DUMI(k) >= P.qsmall) {
       UNI = AIN(k) * CONS[27] / pw(DLAMI, P.bi);
       UMI = AIN(k) * CONS[28] / (pw(DLAMI, P.bi));
@@ -1626,18 +1628,18 @@ KOKKOS_INLINE_FUNCTION void Column::driver(int i, int j, int ic, int& err) const
 
   column(i, j, ic, err);
 
-  // constants.F has the same rd, rv and cp as GRAUPEL_INIT (not for testcase 4, 5)
+  // with the constants of constants.F, not those of the scheme
   constexpr Real rp00 = Real(1.0) / Real(1.0e5);
-  const Real rovcp = p.r / p.cp, reps = p.rv / p.r;
+  const Real rovcp = rd / cp, reps = p.rv / rd;
   for (int k = 1; k <= nk; ++k) {
     if (Kokkos::fabs(T3D(k) - wk(ic, W_TOLD, k)) >= tsmall || Kokkos::fabs(QV3D(k) - wk(ic, W_QVOLD, k)) >= qsmall) {
       if (eqtset == 2) {
-        prs(i, j, k) = RHO(k) * (p.r + p.rv * QV3D(k)) * T3D(k);
+        prs(i, j, k) = RHO(k) * (rd + p.rv * QV3D(k)) * T3D(k);
         pp3d(i, j, k) = pw(prs(i, j, k) * rp00, rovcp) - pi0(k);
         th3d(i, j, k) = T3D(k) / (pi0(k) + pp3d(i, j, k)) - th0(k);
       } else {
         th3d(i, j, k) = T3D(k) / (pi0(k) + pp3d(i, j, k)) - th0(k);
-        rho(i, j, k) = prs(i, j, k) / (p.r * T3D(k) * (Real(1.0) + QV3D(k) * reps));
+        rho(i, j, k) = prs(i, j, k) / (rd * T3D(k) * (Real(1.0) + QV3D(k) * reps));
       }
     }
   }
@@ -1714,6 +1716,9 @@ Column make_column(const Options& o, const Params& p, int nk, Real dt, const Kok
   c.eqtset = o.eqtset;
   c.radopt = o.radopt;
   c.fix_clip = o.fix_clip_water;
+  c.rd = o.rd;
+  c.cp = o.cp;
+  c.lognormal = o.lognormal_droplets;
   auto group = [](const char* what, std::initializer_list<const FArray3*> a) {
     int n = 0;
     for (const auto* x : a) n += x->is_allocated();

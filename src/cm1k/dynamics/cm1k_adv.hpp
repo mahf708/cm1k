@@ -63,7 +63,8 @@ struct Levels {
 
 // Port of adv.F (advs, advu, advv, advw) and pdef.F for doubly periodic
 // domains without terrain: 5th-order upwind fluxes, or WENO5 on every RK stage
-// (advweno = 1) or on the last one (advweno = 2); positive-definite limiter
+// (advweno = 1) or on the last one (advweno = 2); centred fluxes of 4th or 6th
+// order (hadvordrs = vadvordrs, hadvordrv = vadvordrv); positive-definite limiter
 // (pdscheme = 1); large-scale subsidence (wsub).
 //
 // On a GPU memory traffic limits all of this, so each point computes the
@@ -91,6 +92,7 @@ private:
   Config m_c;
   Grid m_g;
   FArray1 m_wprof, m_thoff;
+  struct { Real theta, qv, u, v; } m_above;   // the start profile one level above the top (theta less th0r)
   Kokkos::View<int, Device> m_count;       // points that the limiter must look at
   DynScratch m_w;
   HaloExchange m_pdhalo;      // x halo of w2, y halo of w3 (2 points)

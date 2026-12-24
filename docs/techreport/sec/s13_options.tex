@@ -23,7 +23,7 @@ Option & Accepted & Notes\\
 \nl{hrdamp}, \nl{axisymm} & 0 & \\
 \nl{wbc}, \nl{ebc}, \nl{sbc}, \nl{nbc} & 1 & periodic\\
 \nl{stretch_x}, \nl{stretch_y} & 0 & uniform horizontal grid\\
-\nl{hadvordrs}, \nl{vadvordrs}, \nl{hadvordrv}, \nl{vadvordrv}, \nl{weno_order} & 5 & \\
+\nl{weno_order} & 5 & \\
 \nl{terrain_flag} & false & \\
 \nl{betaplane}, \nl{ipbl} & 0 & \\
 \nl{do_ib}, \nl{do_lsnudge}, \nl{do_recycle_*}, \nl{do_adapt_move} & false & \\
@@ -31,6 +31,8 @@ Option & Accepted & Notes\\
 \multicolumn{3}{l}{\emph{Dynamics and time}}\\
 \nl{cm1setup} & 0, 1 & 1: LES with the sub-grid scheme\\
 \nl{adapt_dt} & 0, 1 & 1 needs $n_x,n_y>3$ and is refused with \nl{doazimavg} or \nl{dohifrq}\\
+\nl{hadvordrs} = \nl{vadvordrs} & 4, 5, 6 & scalars and TKE; 4 and 6 are centred and need \nl{advwenos=0}, \S\ref{sec:faces}\\
+\nl{hadvordrv} = \nl{vadvordrv} & 4, 5, 6 & velocities; 4 and 6 need \nl{advwenov=0}\\
 \nl{advwenos}, \nl{advwenov} & 0, 1, 2 & \S\ref{sec:faces}\\
 \nl{apmasscon} & 0, 1 & \S\ref{sec:mass}\\
 \nl{irdamp} & 0, 1 & \S\ref{sec:forcing}; layer at most half the domain\\
@@ -87,6 +89,7 @@ Option & Accepted & Notes\\
 \nl{fix_calm_znt} & 0, 1 & (default 1) \nl{set_ust=1}: $z_0\le z_a$\\
 \nl{fix_cloud_start} & 0, 1 & (default 1) \nl{isnd=16}: the run starts with the cloud of the sounding\\
 \nl{fix_clip_water} & 0, 1 & (default 1) Morrison: negative condensate refilled from vapour, with its latent heat\\
+\nl{fix_top_subsidence} & 0, 1 & large-scale subsidence brings in air of the start profile at the top; CM1 has no inflow there, and vapour differences in the top level grow\\
 \nl{budgets} & 0, 1 & per-process budgets; changes no result\\
 \nl{output_maps} & 0, 1 & maps at \nl{map_z1}, \nl{map_z2}, \nl{map_z3}\\
 \bottomrule
