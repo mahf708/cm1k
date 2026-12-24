@@ -36,18 +36,18 @@ advanced through the Runge--Kutta stages are the ``3d'' arrays (\fn{u3d}, \dots,
 \paragraph{Precision and the bit-for-bit rule.} \fn{Real} is \fn{float} or \fn{double}
 (\fn{-DCM1K_DOUBLE_PRECISION}); production CM1 runs in single precision. Each kernel keeps the
 Fortran's order of operations and the precision of every intermediate, and the device uses
-glibc's algorithms for \fn{exp}, \fn{log} and \fn{pow} in both precisions (\fn{share/cm1k_libm.hpp}). In single
+glibc's algorithms for \fn{exp}, \fn{log} and \fn{pow} in both precisions and for \fn{atan} in single (\fn{share/cm1k_libm.hpp}). In single
 precision cm1k therefore produces the same bits as the Fortran built with
 \fn{-ffp-contract=off}, on CPUs and on GPUs, in the comparisons listed in
 Appendix~\ref{app:validation}. This explains some code that would otherwise look odd: sums
-written in a fixed order, $\theta-300$\,K used in differences, values below $10^{-30}$ set to
-zero (\fn{smeps}), and loops that seem to repeat a Fortran quirk. Such places are commented in the
+written in a fixed order, $\theta-300$\,K used in differences, values below \fn{smeps} set to
+zero, and loops that seem to repeat a Fortran quirk. Such places are commented in the
 code; the deliberate differences from the Fortran are collected in Appendix~\ref{app:diffs}.
 
 \begin{table}[h]
 \centering\small
 \caption{Physical constants (\fn{share/cm1k_constants.hpp}, \fn{Constants::make} and namespace
-\fn{phys}). Values for testcases other than 4 and 5.}\label{tab:constants}
+\fn{phys}). \nl{testcase} 4 and 5 differ, see below.}\label{tab:constants}
 \begin{tabular}{llll}
 \toprule
 $g$ & 9.81 m s$^{-2}$ & $R_d$, $R_v$ & 287.04, 461.5 J kg$^{-1}$K$^{-1}$\\
@@ -56,6 +56,18 @@ $c_{pl}$, $c_{pi}$ & 4190, 2106 J kg$^{-1}$K$^{-1}$ & $L_v(0\,^\circ\mathrm{C})$
 $p_{00}$ & $10^5$ Pa & $\epsilon=R_d/R_v$ & 0.62197\\
 $\kappa$ (von K\'arm\'an) & 0.40 & $\theta_r$ (\fn{th0r}) & 300 K\\
 $c_m$, $c_l$, $Ri_c$ (TKE) & 0.10, 0.8165, 0.25 & \fn{epsilon} (WENO) & $10^{-18}$\\
+\midrule
+thresholds & single precision & double precision &\\
+\fn{tsmall} (K), \fn{qsmall} & $10^{-4}$, $10^{-14}$ & $10^{-12}$, $10^{-24}$ &\\
+\fn{smeps} & $10^{-30}$ & $10^{-60}$ &\\
 \bottomrule
 \end{tabular}
 \end{table}
+
+\paragraph{Constants of the DYCOMS cases.} As in \fn{constants.F}, \nl{testcase=4} (RF01) uses
+$R_d=287.0$, $c_p=1015$\,J\,kg$^{-1}$K$^{-1}$ and $L_v=2.47\times10^6$\,J\,kg$^{-1}$, and \nl{testcase=5} (RF02)
+$R_d=287.0$, $c_p=1004$ and $L_v=2.50\times10^6$; $R_v$ and the other heat capacities stay. In the other cases the
+latent heat depends on temperature, $L_v(T)=l_{v1}-l_{v2}T$ with $l_{v2}=c_{pl}-c_{pv}$ and
+$l_{v1}=L_v(0\,^\circ\mathrm C)+273.15\,l_{v2}$; in these two it is constant ($l_{v1}=L_v$, $l_{v2}=0$).
+
+\impl{share/cm1k_constants.hpp}{Constants::make}

@@ -30,8 +30,8 @@ c_{e1} = c_m c_l^2\Big(\frac{1}{Ri_c}-1\Big),\quad c_{e2} = \max(0,\ c_m\pi^2 - 
 \end{gather}
 With \nl{tconfig=1} the horizontal and vertical coefficients are the same arrays
 ($K_{mh}\equiv K_{mv}$). With \nl{tconfig=2}, $K_{mh} = c_m\sqrt e\sqrt{\Delta x\Delta y}$ and
-$K_{hh}=K_{mh}\mathrm{Pr}^{-1}$. With \nl{ramp_sgs=1} the constant $c_m$ grows linearly from
-0.001 to 0.1 over \nl{ramp_time} seconds (and $c_{e1}$, $c_{e2}$ with it).
+$K_{hh}=K_{mh}\mathrm{Pr}^{-1}$. With \nl{ramp_sgs=1} the constant is $c_m=\max[0.001,\,0.1\min(1,t/t_r)]$ with $t_r=$\,\nl{ramp_time} and $t$ the time at the end of the step
+(and $c_{e1}$, $c_{e2}$ follow it).
 
 The part of the TKE source that does not involve the stresses is
 $S_e = -K_{hv}N^2 - \varepsilon$ (array \fn{tkesrc}).
@@ -60,9 +60,10 @@ N^2 = g\left[\Big(\frac{m_f}{\Delta z}\ln\frac{T_k}{T_{k-1}} + \frac{\Gamma}{\ba
  - \frac{m_f}{\Delta z}\ln\frac{1+q_{t,k}}{1+q_{t,k-1}}\right],\\
 \Gamma = g\,(1+\bar q_t)\,\frac{1+L\,q_s/(R_d\bar T)}{c_{pml} + L\,\partial q_s/\partial T},
 \end{gather}
-with $L = L_v(\bar T)$, $q_s$ from \fn{rslf}, and $\partial q_s/\partial T = 17.67\,(273.15-29.65)\,q_s/(\bar T-29.65)^2$.
+with $L = L_v(\bar T)$, $c_{pml}=c_p+c_{pv}q_v+c_{pl}q_l+c_{pi}q_i$ formed with the condensate implied here (the excess $\bar q_{vci}-q_s$, and $q_v$ the rest of
+$\bar q_{vci}$; rain is not in it), $q_s$ from \fn{rslf}, and $\partial q_s/\partial T = 17.67\,(273.15-29.65)\,q_s/(\bar T-29.65)^2$.
 Below 233.15\,K the same form is used with ice ($L_s$, \fn{rsif}, the constants 21.8745584 and
-7.66); between 233.15 and 273.15\,K the two are weighted linearly in temperature.
+7.66); between 233.15 and 273.15\,K the two are weighted linearly in temperature, and so is the $q_s$ of the test for saturation.
 
 \impl{turbulence/cm1k_sgs.cpp}{BruntVaisala}
 
@@ -79,9 +80,22 @@ $K$ averaged to each component's position:
 \tau_{23}\ \text{likewise} .
 \end{gather}
 The shear production $P_s = \rho_f^{-1}\,\tau_{ij}\,\partial_j u_i$ is formed from the same
-products, interpolated to $w$ levels, and added to \fn{tkesrc}.
+products, interpolated to $w$ levels, and added to \fn{tkesrc}. With \nl{fix_wdiff=1} $\tau_{33}$ takes
+$\bar K_{mv}$ in place of $\bar K_{mh}$, to agree with the vertical diffusion of $w$ below (it matters for \nl{tconfig=2} only).
 
 \impl{turbulence/cm1k_sgs.cpp}{Sgs::stresses (kernels "sgs_tau_diag", "sgs_tau_shear"), Sgs::shear_production}
+
+\paragraph{The other form of the shear production (\nl{tke_shear=1}).} CM1 r21.0, and so cm1-ucla, averages the products
+of stress and strain rate, each with the viscosity of its own position. CM1 r19 and, again, r21.1 and later use the viscosity of the $w$ level where
+the TKE sits, times averaged squares of the strain rates $S_{ij}=\frac12(\partial_ju_i+\partial_iu_j)$:
+\begin{equation}
+P_s = K_{mv}\,\frac{4\,\overline{(\rho S_{13})^2+(\rho S_{23})^2}}{\rho_f^2}
+    + K_{mh}\,\frac{2\,\overline{(\rho S_{11})^2+(\rho S_{22})^2+(\rho S_{33})^2}+4\,\overline{(\rho S_{12})^2}}{\rho_f^2},
+\end{equation}
+with the density interpolated to each strain rate's position and the squares averaged to the $w$ level. With \nl{fix_wdiff=1} and \nl{tconfig=2} the $S_{33}$ term goes with $K_{mv}$.
+Off by default; the effect in BOMEX and RICO is in report 04.
+
+\impl{turbulence/cm1k_sgs.cpp}{Sgs::shear_production_strain (kernel "sgs_shear_strain")}
 
 \paragraph{Surface and top stress.} With \nl{bbc=3},
 \begin{equation}
@@ -89,7 +103,7 @@ products, interpolated to $w$ levels, and added to \fn{tkesrc}.
 \tau_{13}(1)^\mathrm{RICO} = \bar\rho_f\cdot0.001229\,\bar s_1\,(u+U_m),
 \end{equation}
 with $u_1$, $s_1$ the ground-relative wind and speed at the lowest level (\S\ref{sec:surface})
-and the overbar an average to the $u$ point; $\tau_{23}$ likewise. With \nl{bbc=1} (free slip),
+and the overbar an average to the $u$ point; $\tau_{23}$ likewise. The second form is that of \nl{testcase=7} with any \nl{sfcmodel}; $u_*$ does not enter it. With \nl{bbc=1} (free slip),
 $\tau_{13}(1)=0$, and at the top (\nl{tbc=1}) $\tau_{13}(n_k{+}1)=0$: no stress at a free-slip boundary,
 as in cm1-ucla since commit \fn{1915afa}. With \nl{fix_free_slip=0} (group \fn{\&cm1k}) the stress of the
 next level is copied instead, $\tau_{13}(1)=\tau_{13}(2)$ and $\tau_{13}(n_k{+}1)=\tau_{13}(n_k)$, as in
@@ -124,7 +138,7 @@ Points to note when reading these kernels:
   is the same array as $K_{mv}$. With \nl{tconfig=2} they differ, and \nl{fix_wdiff=1} (group
   \fn{\&cm1k}) uses $K_{mv}$.
 \item TKE diffuses with $2K_m$ (UCLA change A1), and with \nl{bbc=3} no TKE flux crosses the
-  surface; with \nl{bbc=1} the flux between levels 1 and 2 is included.
+  surface; with \nl{bbc=1} the flux between levels 1 and 2 is included. The flux through the uppermost layer, towards $e=0$ at the top, always is; it is explicit.
 \item The surface fluxes $F_\theta$ (\fn{thflux}) and $F_{q_v}$ (\fn{qvflux}) of
   \S\ref{sec:surface} enter $\theta$ and $q_v$ only, as $\Delta t\,\rho_f(1)F\,m_h(1)/(\rho\Delta z)$
   in the right-hand side of the lowest level, when \nl{bbc=3} and \nl{isfcflx=1}.
@@ -133,3 +147,18 @@ Points to note when reading these kernels:
 \end{itemize}
 
 \impl{turbulence/cm1k_sgs.cpp}{Sgs::add_tendencies, VelocityColumn}
+
+\subsection{Dissipative heating}\label{sec:idiss}
+
+With \nl{idiss=1} (off in the cumulus cases) the TKE that is dissipated heats the air:
+\begin{equation}
+\dot\theta_\mathrm{diss} = \frac{\bar\varepsilon}{(c_p/c_v)\,c_{vm}\,(\pi_0+\pi')},\qquad
+\bar\varepsilon(k)=\tfrac12\big[\varepsilon(k)+\varepsilon(k{+}1)\big],
+\end{equation}
+where $\varepsilon$ is the dissipation at $w$ levels computed with the eddy viscosities at the end of the last step, zero at the ground and the top. With \nl{bbc=3} the lowest scalar
+level takes instead the dissipation of the log layer averaged over that level,
+\begin{equation}
+\bar\varepsilon(1) = \frac{u_*^3}{\kappa\,\Delta z_1}\ln\frac{\Delta z_1+z_0}{z_0},\qquad \Delta z_1=\Delta z/m_h(1).
+\end{equation}
+
+\impl{turbulence/cm1k_sgs.cpp}{DissipativeHeating::add_tendencies (kernel "dissipative_heating")}

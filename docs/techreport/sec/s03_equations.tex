@@ -17,13 +17,13 @@ $(U_m,V_m)$, with $\mathbf u=(u,v,w)$ relative to that frame,
           + \dot\theta, \label{eq:theta}\\
 \ddt{q_x} &= \mathcal A(q_x) + \dot q_x, \qquad \ddt{e} = \mathcal A(e) + \dot e. \label{eq:q}
 \end{align}
-Here $\mathcal A$ is advection by the resolved flow plus large-scale subsidence (\S\ref{sec:adv});
+Here $\mathcal A$ is advection by the resolved flow plus, except for $w$ and $e$, large-scale subsidence (\S\ref{sec:adv});
 $D$ is sub-grid diffusion (\S\ref{sec:sgs}); $R$ is Rayleigh damping and $F$ the prescribed
 large-scale tendencies (\S\ref{sec:forcing}); $\dot\theta$ collects radiative heating, sub-grid
 diffusion, large-scale forcing and microphysics; $\dot q_x$ and $\dot e$ likewise for water and
-the sub-grid TKE $e$. $u_g$, $v_g$ are the ground-relative geostrophic wind and $f$ the Coriolis
+the sub-grid TKE $e$. $u_g$, $v_g$ are the geostrophic wind in the moving frame, so that $u_g+U_m$ is its value over the ground, and $f$ the Coriolis
 parameter (\nl{fcor}). The moist heat capacities, with $q_l$ and $q_i$ the sums of the liquid and
-frozen species and $q_v$ clipped at zero, are
+frozen species, and $q_v$, $q_l$, $q_i$ clipped at zero here and in the three equations that follow, are
 \begin{equation}
 c_{pm} = c_p + c_{pv}q_v + c_{pl}q_l + c_{pi}q_i,\qquad
 c_{vm} = c_v + c_{vv}q_v + c_{pl}q_l + c_{pi}q_i .
@@ -71,8 +71,10 @@ advection and divergence term of $\theta$ & \fn{Advection::theta} (\fn{advance_t
 advection of $q$, positive-definite limiter & \fn{Advection::moisture} (\fn{advance_species}, \fn{limiter})\\
 advection of TKE & \fn{Advection::tke} (\fn{advance_tke})\\
 sub-grid terms $D$, TKE sources & \fn{Sgs::add_tendencies}\\
-radiative heating & \fn{Radiation::add_tendencies}\\
-large-scale $F$, $\dot\theta_\mathrm{ls}$, $\dot q_{v,\mathrm{ls}}$ & \fn{LargeScaleForcing::add_tendencies}\\
+dissipative heating (\nl{idiss=1}) & \fn{DissipativeHeating::add_tendencies}\\
+radiative heating & \fn{Radiation::add_tendencies}, or \fn{SimpleRadiation::add_tendencies} for DYCOMS\\
+large-scale $F$, $\dot\theta_\mathrm{ls}$, $\dot q_{v,\mathrm{ls}}$ & \fn{LargeScaleForcing::add_tendencies}, \fn{TimeVaryingForcing::add_tendencies}\\
+nudging of the horizontal means & \fn{Nudging::add_tendencies}, \fn{TimeVaryingForcing::add_tendencies}\\
 $\dot\pi_\mathrm d$; microphysics hold-over & \fn{Dyncore::end_tendencies}\\
 EOS (\ref{eq:eos}) & \fn{Dyncore::pressure_density}\\
 \bottomrule
