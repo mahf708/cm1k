@@ -119,12 +119,25 @@ All fields stayed finite; dry mass drifted by less than 3e-9. This report gives 
 | Quantity | Guessed before | Measured |
 |---|---|---|
 | Time step | 1 to 1.8 s | 1.5 to 1.8 s, never below 1.28 s; it shortens as the clouds deepen |
-| Wall time per step | 0.21 s, scaled from [report 10](10_scaling.md) to these levels | 0.26 to 0.28 s, a third more. The reason was not looked for |
-| Extra cost of clouds per step | 27% | none visible; they cost time through the shorter step |
+| Wall time per step | 0.21 s, scaled from [report 10](10_scaling.md) to these levels | 0.26 to 0.28 s, a third more: the estimate left out the acoustic steps (below) |
+| Extra cost of clouds per step | 27% | about 0.03 s (Morrison, some advection), 10%. The time per step hides it, because the shorter steps with clouds have fewer acoustic steps |
 | Load balance | slowest GPU 20 to 40% above the mean | **4%**, over 100 cloudy steps after hour 12 |
 | Memory per GPU | about 10 GiB | not measured in the pilot; 21.4 of 64 GiB on one node with 6 times the columns per GPU |
 | Files | | about 1 TB in all; a snapshot in 4 s and a restart file in 9 s, both at 21 GB/s |
 
+- **Why the estimate was low.** The number of acoustic steps per time step follows dt/dx. The pilot took 40 to 54; the RICO-like runs of report 10 took 30, and the estimate
+  scaled them by points alone. With equal counts the two cases cost nearly the same (clear sky, one GPU, 160 x 160 columns, the same levels, 200 steps, job 6226418):
+
+  | Run | Acoustic steps | Time per step (s) | Without radiation (s) |
+  |---|---|---|---|
+  | MAGPIE, 1.7 s | 52 | 0.215 | 0.207 |
+  | RICO, 3.4 s (40 m) | 52 | 0.236, 0.241 | 0.196, 0.201 |
+  | MAGPIE, 1 s | 30 | 0.146 | 0.142 |
+  | RICO, 2 s (40 m) | 30 | 0.157 | 0.136 |
+
+  So a step costs about 3.1 ms per acoustic step plus 0.05 s here. Clouds add about 0.03 s, and eight GPUs on a node about 0.02 s over one. That gives 0.26 s at 1.7 s, as measured.
+  At 20 m there are about 30 acoustic steps per second of model time whatever the time step, so a longer time step saves only the rest.
+- Forcing, nudging and damping to the mean cost 3%. The domain means behind them run one small kernel per level, 12 ms per step with the timer on; one kernel for all levels could save up to 5%. Not done.
 - On one node, 400 x 400 columns per GPU took 1.50 s per step and 160 x 160 took 0.237 s: 6.3 times the time for 6.25 times the columns. Memory allows the
   larger tile, so a run may use fewer nodes for the same node-hours and take longer.
 - 200 km x 200 km with the same share per GPU is 16 times the columns: about 1000 node-hours for twelve model hours on 512 nodes, if the time per step
