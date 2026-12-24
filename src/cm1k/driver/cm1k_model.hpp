@@ -66,8 +66,8 @@ public:
   // Processes run in the order they are added. One added after start() is
   // initialized at once.
   void add(std::unique_ptr<Process> p);
-  // The microphysics (the moisture fix of ptype = 0, or Morrison, ptype = 5),
-  // surface layer (bbc = 3), RRTMG (radopt = 2), sub-grid turbulence
+  // The microphysics (the moisture fix of ptype = 0, Morrison, ptype = 5, or saturation adjustment, ptype = 6),
+  // surface layer (bbc = 3), RRTMG (radopt = 2) or the simple radiation of testcase 4 and 5, sub-grid turbulence
   // (sgsmodel = 1), large-scale forcing (testcase >= 1) and forcing and nudging from files (&param23).
   void add_default_processes(bool keep_sgs_terms = false);   // keep: four more 3-d arrays, for output
   const std::vector<std::unique_ptr<Process>>& processes() const { return m_proc; }
@@ -150,8 +150,10 @@ public:
   void add_tendencies(Model& m) override;
 };
 
-// ptype = 0: remove negative water vapour while conserving column mass
-// (misclibs.F, pdefq).
+// misclibs.F, pdefq: sets values of water species n below qmin to zero and rescales the column, so that its mass stays
+void clip_column_mass(Model& m, int n, Real qmin);
+
+// ptype = 0: remove negative water vapour while conserving column mass.
 class PositiveVapor : public Process {
 public:
   std::string name() const override { return "positive_vapor"; }

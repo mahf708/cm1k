@@ -115,10 +115,10 @@ void Dyncore::begin_tendencies() {
   } else {
     uten1.fill(0.0_r); vten1.fill(0.0_r); wten1.fill(0.0_r); thten1.fill(0.0_r);
   }
-  if (m_c.lspgrad == 2) {
-    // geostrophic balance with ug, vg
+  if (m_c.lspgrad >= 1) {
+    // geostrophic balance: 1 with the wind of the base state, 2 with ug, vg
     const Real fcor = m_c.fcor, umove = m_c.umove, vmove = m_c.vmove;
-    const auto ug = m_f.ug, vg = m_f.vg;
+    const auto ug = m_c.lspgrad == 1 ? m_g.u0 : m_f.ug, vg = m_c.lspgrad == 1 ? m_g.v0 : m_f.vg;
     Kokkos::parallel_for("lspgrad", box3(1, ni + 1, 1, nj + 1, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
       const Real ulspg = -fcor*(vg(k)+vmove);
       const Real vlspg =  fcor*(ug(k)+umove);

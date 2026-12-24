@@ -25,7 +25,7 @@ namespace {
 
 const char* species_long_name(const std::string& q) {
   static const std::map<std::string, const char*> names{
-      {"qv", "water vapor mixing ratio"}, {"qc", "cloud water mixing ratio"}, {"qr", "rain water mixing ratio"},
+      {"qv", "water vapor mixing ratio"}, {"qc", "cloud water mixing ratio"}, {"ql", "liquid water mixing ratio"}, {"qr", "rain water mixing ratio"},
       {"qi", "cloud ice mixing ratio"}, {"qs", "snow mixing ratio"}, {"qg", "graupel/hail mixing ratio"},
       {"nci", "cloud ice number concentration"}, {"ncs", "snow number concentration"}, {"ncr", "rain number concentration"},
       {"ncg", "graupel/hail number concentration"}};
@@ -251,9 +251,10 @@ void Output::choose_variables() {
       return {1, 0};
     };
     const std::pair<int, int> none{1, 0}, ice = c.nqs1 > 0 ? std::pair<int, int>{c.nqs1, c.nqs2} : none, liquid = c.nql1 > 0 ? std::pair<int, int>{c.nql1, c.nql2} : none;
+    const std::pair<int, int> cloud = c.nqc > 0 ? std::pair<int, int>{c.nqc, c.nqc} : none;   // ptype = 6: "ql"
     if (on("output_wpaths")) {
-      path("cwp", "cloud water path (qc only)", number("qc"));
-      path("lwp", "liquid water path (qc+qr; differs from CF clwvi)", number("qc"), number("qr"));
+      path("cwp", "cloud water path (qc only)", cloud);
+      path("lwp", "liquid water path (qc+qr; differs from CF clwvi)", cloud, number("qr"));
       if (ice.second >= ice.first) path("fwp", "frozen water path (all ice species)", ice);
       if (on("output_wpaths", 2)) path("tcwp", "total condensate water path (all liquid + all ice)", liquid, ice);
       path("pwat", "water vapor path (qv only; CF: prw, precipitable water)", {c.nqv, c.nqv});
@@ -307,8 +308,7 @@ void Output::choose_variables() {
     if (moist) {
       const auto qv = species(st.qa, nqv);
       map("qv1", "water vapor mixing ratio at the lowest scalar level", "kg/kg", KOKKOS_LAMBDA(int i, int j, int) { return qv(i, j, 1); });
-      int nqc = 0;
-      for (int n = 1; n <= m.config().numq; ++n) if (m.config().qname[size_t(n - 1)] == "qc") nqc = n;
+      const int nqc = m.config().nqc;
       if (nqc > 0) {
         const auto qc = species(st.qa, nqc);
         map("ctop", "top of the highest layer with qc >= 1e-5 kg/kg (0: no cloud)", "m", KOKKOS_LAMBDA(int i, int j, int) {
