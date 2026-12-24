@@ -66,6 +66,7 @@ struct Config {
   // Files with time-dependent profiles (driver/cm1k_time_varying.hpp) and SST (surface/cm1k_surface.hpp); null: off
   std::shared_ptr<const ProfileFile> lsforce_tv, lsnudge_tv, lsnudge_rate;   // do_lsforce_tv; do_lsnudge_tv: targets, rates
   std::shared_ptr<const SeriesFile> sst_tv;                                  // do_sst_tv
+  std::shared_ptr<const SeriesFile> ps_tv;                                   // do_ps_tv (not in CM1): domain mean of the surface pressure, Pa
   std::shared_ptr<const SeriesFile> shflx_tv, lhflx_tv;                      // do_sfcflux_tv (not in CM1): surface fluxes, W/m2
 
   // water species (param.F): q(:,:,:,n), n = 1..numq; liquid nql1..nql2, ice nqs1..nqs2

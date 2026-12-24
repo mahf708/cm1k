@@ -111,6 +111,7 @@ Option & Accepted & Notes\\
 \nl{fix_clip_water} & 0, 1 & (default 1) Morrison: negative condensate refilled from vapour, with its latent heat\\
 \nl{fix_top_subsidence} & 0, 1, 2 & large-scale subsidence brings in air of the start profile at the top; CM1 has no inflow there, and vapour differences in the top level grow; 2: air of the nudging targets\\
 \nl{do_sun_tv}, \nl{do_rad_tv} & 0, 1 & position of the sun from \fn{sun\_tv.dat}; air above the model top, and ozone, from \fn{rad\_tv.dat}\\
+\nl{do_ps_tv} & 0, 1 & mean surface pressure from \fn{ps\_tv.dat}, by moving the dry mass that \nl{apmasscon=1} restores\\
 \nl{sfc_albedo}, \nl{sfc_emiss} & 0 to 1 & of the sea, for the radiation (default 0.08, 0.98)\\
 \nl{sfc_qsat_factor} & 0 to 1 & saturation specific humidity at the sea relative to fresh water (default 1)\\
 \nl{co2_ppm}, \nl{ch4_ppm}, \nl{n2o_ppm} & $\ge0$ & gases for RRTMG; default: its own values\\

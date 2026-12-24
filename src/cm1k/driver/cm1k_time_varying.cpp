@@ -28,6 +28,7 @@ void TimeVaryingForcing::initialize(Model& m) {
         for (int k = 1; k <= nk; ++k) x.push_back(q == at_w && k == 1 ? 0.0 : interpolate_height(f.z, f.profile(q, n), double(q == at_w ? zf(k) : zh(k))));
     return x;
   };
+  if (c.ps_tv) require_times(c.ps_tv->t, start, end, "ps_tv.dat");
   if (c.lsforce_tv) {
     require_levels(*c.lsforce_tv, zh(1), zh(nk), "lsforce_tv.dat");
     require_times(c.lsforce_tv->t, start, end, "lsforce_tv.dat");
@@ -67,6 +68,14 @@ void TimeVaryingForcing::update_above(Model& m, double mtime) {
   m.dyn().set_above(Real(at(0)), Real(at(1)), Real(at(2)-double(c.umove)), Real(at(3)-double(c.vmove)));
 }
 
+void TimeVaryingForcing::update_mass(Model& m) {
+  const auto& s = m.config().ps_tv;
+  if (!s) return;
+  constexpr double tau = 600.0;          // s: much longer than the sound takes to the lid and back, much shorter than the changes of ps
+  const double p = m.dyn().mean_surface_pressure();
+  m.dyn().set_mass1(m.dyn().mass1()*(1.0+std::min(double(m.dt())/tau, 1.0)*(s->at(m.mtime(), "ps_tv.dat")/p-1.0)));
+}
+
 void TimeVaryingForcing::update_forcing(Model& m, double mtime) {
   const auto& c = m.config();
   if (!c.lsforce_tv) return;
@@ -101,6 +110,7 @@ void TimeVaryingForcing::update_targets(const Model& m, double mtime) {
 void TimeVaryingForcing::prepare(Model& m) {
   update_forcing(m, m.mtime());
   update_above(m, m.mtime());
+  update_mass(m);
 }
 
 void TimeVaryingForcing::add_tendencies(Model& m) {
