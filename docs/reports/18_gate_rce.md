@@ -36,7 +36,7 @@ Choices that the sources leave open or that differ from them:
 - Microphysics (Morrison, two moments) and sub-grid mixing (TKE) are cm1k's, not SAM's.
 - RCE: the emissivity of the sea is that of CM1, 0.98; not compared with what other RCEMIP models take.
 
-New options of cm1k, all off by default: `rad_fixed_sza` with `rad_sza_deg` and `rad_fixed_solcon` (as in cm1-ucla `a80574e`), `rad_rcemip_ozone`, `rad_no_cfc`, `sfc_min_wind` ([STATE.md](../STATE.md)).
+New options of cm1k, all off by default: `maps_frq` (2-d fields at an interval of their own; same bits with and without), `rad_fixed_sza` with `rad_sza_deg` and `rad_fixed_solcon` (as in cm1-ucla `a80574e`), `rad_rcemip_ozone`, `rad_no_cfc`, `sfc_min_wind` ([STATE.md](../STATE.md)).
 
 ## Does cm1k apply what the files say?
 
@@ -53,3 +53,40 @@ The difference grows upward because the cooling column contracts and the air abo
 The mean wind stays within 0.02 m/s of its target above the lowest 100 m.
 
 RCE: the sun at the top is 409.58 W/m2 (RCEMIP: 409.6), and the sea reflects 7.0% of what reaches it.
+
+## GATE at 1600, 800 and 400 m
+
+![Rain, CAPE and cloud cover](img/18_gate.png)
+
+*Left, middle: runs on the full 204.8 km domain beside Fig. 3 of the paper (rain: means of the hour before; the paper's curves were read off the figure). The burst of rain appears only at 400 m.
+Right: the same 400 m clouds have a cover between 18 and 100%, depending on what counts as cloudy.*
+
+Frontier, single precision, 24 h, code `00e9c51`. Means of hours 12 to 24; cover: columns with a point of cloud water plus ice above 1e-5 kg/kg.
+
+| Run | Rain, mm/day | Latent heat, W/m2 | Sensible heat | CAPE, J/kg | Cover, % | Cloud water, g/m2 | Ice, snow, graupel |
+|---|---|---|---|---|---|---|---|
+| Paper, SAM 100 m (Fig. 3) | 12.2 | 56 | 8.9 | 1500 | 26 | | |
+| 1600 m | 13.2 | 55 | 10.3 | 1424 | 48 | 61 | 209 |
+| 1600 m, 64 levels | 13.5 | 57 | 10.4 | 1394 | 39 | 49 | 258 |
+| 800 m | 13.2 | 56 | 10.4 | 1398 | 52 | 59 | 218 |
+| 800 m, start not cut at 99% humidity | 13.3 | 56 | 10.3 | 1384 | 50 | 56 | 221 |
+| 800 m, other amplitude of the first noise | 12.9 | 56 | 10.3 | 1368 | 48 | 59 | 203 |
+| 400 m | 11.7 | 57 | 10.0 | 1362 | 48 | 54 | 179 |
+
+- Rain and latent heat agree with the paper. The budget nearly forces the rain, so its mean is a weak test. Its spread between single hours is several mm/day in all runs.
+- CAPE is 5 to 9% lower and the sensible heat 12 to 17% higher than in SAM. Not explained; schemes for microphysics, mixing and surface all differ.
+- The first deep convection comes 1 to 2 h earlier than in SAM and CAPE peaks near 1,600 J/kg against 1,960. At 400 m the rain peaks at about 25 mm/day near hour 5.7, in the paper at 26 near hour 7.2;
+  the coarser runs rise without a peak.
+- The three 800 m runs show how much the start matters: 0.4 mm/day of rain, 30 J/kg of CAPE. The step from 800 to 400 m is larger in rain, not in CAPE. One run each: no trend with resolution is claimed.
+
+**Cloud cover.** The paper gives no definition. At 400 m (hours 12 to 24) an optical depth above 3 gives 26%, above 1 39%, above 0.1 100%; a path above 20 g/m2 29%. At 10 to 12 km
+83 to 92% of the domain has more than 1e-6 kg/kg of cloud, but only 4 to 14% more than 1e-5. So the difference in the table can be one of definition, and the comparison decides nothing. (Optical depth: drops from 100 per cm3, ice crystals of 30 um, both assumed.)
+
+**Water and mass.** The change of vapour and condensate plus rain minus evaporation is 9.95 to 9.96 mm in 24 h in the runs at 1600, 800 and 400 m; the forcing puts in 9.96. The surface pressure falls by 0.1 hPa
+in 24 h, so the drift that a closed lid causes in the flowers case does not matter here.
+
+**Cost.** At 400 m 0.114 s per step on 16 GPUs with a mean step of 4.6 s: 1.2 node-hours for the 24 h.
+
+## Still to come
+
+GATE at 200 m and at the paper's 100 m; GATE with longwave cooling on top of the forcing; RCE at 295, 300 and 305 K; BOMEX with the published cooling ([report 08](08_bomex_rico.md)).
