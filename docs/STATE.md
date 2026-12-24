@@ -152,6 +152,7 @@ and prints a line if it differs from the file's: set the old value to continue a
 
 | Name | What it does |
 |---|---|
+| `cfl_sum` (`&param2`) | S, with `adapt_dt = 1`: the time step keeps the larger of sqrt(Cx²+Cy²+Cz²) and (\|Cx\|+\|Cy\|+\|Cz\|)/S at 1. 0 (default): CM1's rule, the first alone, under which the sum can reach 1.73 where the wind runs along the diagonal of the cells; linear theory puts the limit of the scheme at a sum of 1.43 with 5th-order advection ([cm1-ucla 10](https://github.com/mchinita/cm1-ucla/issues/10)). Suggested: 1.25. The Courant number in the output is then the larger of the two |
 | `rad_index_seeds` | random cloud samples from the column's number, not from its pressure (report 07) |
 | `fix_swddni` | retired 22 Dec 2026: no effect but a warning, since `swddni` is bounded ([cm1-ucla 6](https://github.com/mchinita/cm1-ucla/issues/6)) |
 | `tke_shear` | 1: shear production of sub-grid TKE as in CM1 r21.1 and r22.0 (viscosity at the w level times averaged squared strain); 0: as in r21.0 and cm1-ucla (stress times strain). `epst` in the output is the latter in both (report 04) |
@@ -251,7 +252,7 @@ fills the grid, base state, forcing and all "a" arrays, including the initial
 acoustic steps and the clocks for output. It is a port of `getnewdt` and `dtsmall`.
 
 - `adapt_dt = 0`: `dt = dtl` always.
-- `adapt_dt = 1`: the step follows the Courant number (target 1) and the diffusion
+- `adapt_dt = 1`: the step follows the Courant number (target 1, with `cfl_sum` also the sum over the directions) and the diffusion
   number, grows by at most 10 % per step, never passes `2 dtl`, and is cut so that a
   step ends on each output time.
 - `time().due(TimeControl::Stat)` (also `Tape`, `Restart`, `Diag`) says whether that

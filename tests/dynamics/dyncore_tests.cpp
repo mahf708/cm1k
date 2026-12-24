@@ -27,6 +27,41 @@ TEST_CASE("Uniform flow stays uniform", "[dyncore]") {
   REQUIRE(maxabs(m, m.state().tha, 0.0) < 1.0e4*eps);
 }
 
+TEST_CASE("cfl_sum limits the sum of the three Courant numbers", "[dyncore][cfl_sum]") {
+  Namelist nl = testing::dry_case(16, 18, 16);
+  auto courant = [&](Real u, Real v, const char* s) {
+    nl.set("cfl_sum", s);
+    const Config c = Config::from_namelist(nl);
+    Model m(c, testing::decomp(c.nx, c.ny));
+    isentropic(m, u, v, 0.0);
+    return m.dyn().courant(m.dt())/double(m.dt()*m.grid().rdx);   // m/s, dx = dy
+  };
+  nl.set("adapt_dt", "1"); nl.set("viscosity", "1.5e-5"); nl.set("pr_num", "0.72");
+  for (const char* n : {"dx", "dy"}) nl.set(n, "100.0");
+  REQUIRE(courant(-6.0_r, 6.0_r, "0.0") == Approx(6*std::sqrt(2.0)).epsilon(1e-5));    // diagonal wind: the sum is 1.41 times the root
+  REQUIRE(courant(-6.0_r, 6.0_r, "1.25") == Approx(12/1.25).epsilon(1e-5));
+  REQUIRE(courant(-6.0_r, 1.0_r, "1.25") == Approx(std::sqrt(37.0)).epsilon(1e-5));    // along x CM1's rule is the stricter one
+
+  // a run at the limit: the step follows the sum, and without the option it is longer
+  double dt[2];
+  for (const bool on : {false, true}) {
+    nl.set("cfl_sum", on ? "1.25" : "0.0");
+    nl.set("dtl", "12.0");
+    const Config c = Config::from_namelist(nl);
+    Model m(c, testing::decomp(c.nx, c.ny));
+    isentropic(m, -6.0, 6.0, 1.0);
+    for (int n = 0; n < 12; ++n) m.step();
+    const double limit = m.dyn().courant(m.dt());                // of the present state with the next step
+    REQUIRE(limit == Approx(1.0).epsilon(0.02));
+    dt[on] = m.dt();
+  }
+  REQUIRE(dt[1] < 1.25/std::sqrt(2.0)*dt[0]);                    // the vertical motions add to the sum
+
+  for (const char* bad : {"-1.0", "1.5"}) { nl.set("cfl_sum", bad); REQUIRE_THROWS(Config::from_namelist(nl)); }
+  nl.set("cfl_sum", "1.25"); nl.set("adapt_dt", "0");
+  REQUIRE_THROWS(Config::from_namelist(nl));
+}
+
 TEST_CASE("Warm bubble: rises, keeps its mass, and does not depend on ranks", "[dyncore]") {
   const Config c = Config::from_namelist(testing::dry_case(16, 18, 16));
   const Decomp d = testing::decomp(c.nx, c.ny);

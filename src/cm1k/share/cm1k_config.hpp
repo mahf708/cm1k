@@ -48,6 +48,9 @@ struct Config {
   int tke_shear = 0;
   // Morrison: fall of rain. 0: 842*D**0.8 (CM1); 1: the formula that belongs to irain; 2: Beard (1976)
   int rain_fall = 0;
+  // S, with adapt_dt = 1: the step keeps max(sqrt(Cx^2+Cy^2+Cz^2), (|Cx|+|Cy|+|Cz|)/S) at 1. 0: CM1's rule, the first term alone.
+  // Linear theory for the Runge-Kutta scheme with 5th-order upwind fluxes: the sum must stay below 1.43; CM1's rule allows 1.73 (cm1-ucla issue 10)
+  Real cfl_sum = 0;
   // corrections of CM1's formulas (docs/reports/04_turbulence_surface.md)
   bool fix_wdiff = false;             // vertical diffusion of w with the vertical viscosity (tconfig = 2)
   bool fix_free_slip = true;          // no stress at a free-slip boundary (cm1-ucla 1915afa); 0: that of the level next to it

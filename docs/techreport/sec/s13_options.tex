@@ -104,6 +104,7 @@ Option & Accepted & Notes\\
 \midrule
 \multicolumn{3}{l}{\emph{cm1k only: group \fn{&cm1k} or \fn{--set}; off by default unless marked (default 1)}}\\
 \nl{rad_full_sun} & 0, 1 & (default 1; \fn{&param11} of cm1-ucla) light in the bands CM1 loses under a low top; \S\ref{sec:radiation}\\
+\nl{cfl_sum} & 0 to 1.43 & (default 0; \fn{&param2}) \nl{adapt_dt=1}: limit for the sum of the three Courant numbers; \S\ref{sec:adapt}\\
 \nl{rad_index_seeds} & 0, 1 & McICA seeds from the column number and the time step\\
 \nl{fix_swddni} & 0, 1 & retired: no effect (\fn{swddni} is bounded)\\
 \nl{tke_shear} & 0, 1 & shear production of TKE as in CM1 r21.1; \S\ref{sec:sgs}\\
