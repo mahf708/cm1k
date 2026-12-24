@@ -6,8 +6,8 @@ On 2 February 2020 the trade cumulus east of Barbados formed "flowers": stratifo
 
 **Verdict: cm1k makes flowers, but the first cloud event is weak and the second strong.** In the first event (hours 54 to 72) the liquid water path peaks at 15 g/m²,
 inside the 13 to 41 g/m² of the four LES, while the rain is at or below the least of them (0.06 and 0.15 mm/day in two members, 0.16 to 1.1 in the others). After hour 72 the clouds grow again; by hour 83 the largest is 27 km wide in one member and 39 km in the other, against 17 km in MONC. Total rain is inside their range.
-Moisture gathers in patches about five hours later than in MONC. We do not know why. MONC is ahead already at hour 48, and cm1k's motion near the sea is the weakest of all five models from hour 2; the WENO weights on momentum do that, but it is not shown that they also delay the patches.
-**Not done yet:** a large run with other settings for momentum advection and mixing, and a larger domain.
+Moisture gathers in patches about five hours later than in MONC. We do not know why. MONC is ahead already at hour 48, and cm1k's motion near the sea is the weakest of all five models from hour 2; the WENO weights on momentum do that, but without them the patches form no faster.
+**Not done yet:** a water budget of the first two days in all models, and a larger domain.
 
 ## Runs
 
@@ -175,8 +175,23 @@ cm1k is 9 to 37% too low. Tests in the small box, values at hour 12:
 
 - **The WENO weights on momentum weaken the motion near the sea.** Without them it is within about 3% of MicroHH at the five hours checked, with no noise above the clouds. The spread of total water falls, though, away from the others.
 - **Separate mixing lengths weaken the wind and dry the air below cloud.** One length brings the wind, the latent heat flux and the water below cloud closer to the others and leaves the vertical motion as it is.
-- **Neither is shown to cause the late patches.** No setting increases the spread of column vapour between 4.8 km blocks by hour 18, and the small box cannot show the growth between hours 24 and 60.
+- **In the small box neither speeds up the patches.** No setting increases the spread of column vapour between 4.8 km blocks by hour 18, and the small box cannot show the growth between hours 24 and 60.
 - Together the first two settings keep both gains, without noise above the clouds. The spread of total water stays 16% below that of the run with the usual settings.
+
+**Both settings in the large box, to hour 66: the patches form no faster.**
+
+| | First member | Second member | Both settings | MONC |
+|---|---|---|---|---|
+| Spread of column vapour, 9.6 km blocks, hour 54 (kg/m²) | 0.249 | 0.279 | 0.230 | 0.649 |
+| hour 60 | 0.584 | 0.578 | 0.611 | 2.116 |
+| hour 63 | 0.942 | 0.905 | 0.893 | 2.571 |
+| Largest LWP to hour 66 (g/m²) | 15.1 | 15.2 | 14.6 | 19.3 |
+| Mean rain, hours 60 to 66 (mm/day) | 0.032 | 0.045 | 0.057 | 0.300 |
+| Water at 300 m, hour 48 (g/kg) | 12.97 | | 12.91 | 13.83 (vapour) |
+| Water at 1000 m, hour 48 (g/kg) | 10.27 | | 10.62 | 8.90 (vapour) |
+
+The stronger motion, wind and evaporation of the first day are there in the large box too, but the extra water does not stay below cloud. By hour 48 it sits near 1000 m, where cm1k is moister than the three models with the stronger event (10.07 in MicroHH, 9.38 in SAM-UW).
+**Present lead, not shown:** cm1k carries too much water out of the layer below cloud. A difference in the large-scale terms the models apply could do the same.
 
 **Water below cloud and the first event.** Hours 48 to 57 at 300 m:
 
@@ -209,7 +224,7 @@ The paper has no test of domain size, and its flowers are half as wide as the ob
 
 ## Open
 
-1. Momentum without WENO weights together with one mixing length in the large box, to hour 66 (submitted).
+1. Water budget below cloud and in the cloud layer, hours 6 to 48, in all models, from the files there are.
 2. A larger domain.
 
 ## Scripts
