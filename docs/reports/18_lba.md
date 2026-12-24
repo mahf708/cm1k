@@ -4,7 +4,8 @@ The morning of 23 February 1999 in Rondônia, from shallow to deep convection in
 [10.1256/qj.04.147](https://doi.org/10.1256/qj.04.147); Khairoutdinov and Randall 2006, [10.1175/JAS3810.1](https://doi.org/10.1175/JAS3810.1); constant fluxes: Böing et al. 2012,
 [10.1175/JAS-D-11-0317.1](https://doi.org/10.1175/JAS-D-11-0317.1)). The Fortran is `mchinita/cm1-ucla` `a80574e` (private), case `les_LBA`.
 
-**Verdict:** cm1k has the same bits as the Fortran on a CPU, in single and double precision, also in rain and graupel. The full-size runs are on their way.
+**Verdict:** cm1k has the same bits as the Fortran on a CPU, in single and double precision, also in rain and graupel,
+and Frontier's GPUs have the bits of the CPU in single precision. The full-size runs are on their way.
 
 ## What was ported
 
@@ -29,6 +30,9 @@ The case is started with `scripts/deepening/make_lba.sh <clone of cm1-ucla> <dir
 | 32 x 32 x 95, 250 m, four times the constant fluxes, 1,020 steps (85 min) | steps 450, 600, 750, 900, 1020 part by part; free run from the start to 449, 600, 900, 1020 | identical | identical |
 
 The last run has updraughts of 12 m/s, 3.6 g/kg of rain water and the first graupel. The two precisions are different storms by then, each equal to its own reference.
+
+**GPU:** on Frontier (MI250X, single precision, job 6225249) the run with fluxes in time and the run of 1,020 steps have the state checksums of the CPU at their
+last steps. `lba_tests`, `shells_tests`, `time_varying_tests` and `sgs_tests` pass there on 1 to 4 GPUs. Double precision has not run on a GPU.
 
 ## Fluxes from a file: `do_sfcflux_tv`, not in CM1
 
