@@ -23,6 +23,7 @@
 | [19](19_dycoms.md) DYCOMS-II RF01, RF02 | Do the two stratocumulus cases run, with the Fortran's bits? | yes, on CPUs and GPUs; water path and entrainment of RF02 are within the observations, its surface rain is ten times too weak, partly because drizzle falls too fast in Morrison; RF01 entrains 40% too fast, through mixing at the inversion |
 | [20](20_lba.md) LBA | Does shallow-to-deep convection over land run, with the Fortran's bits? | yes, in both precisions, with storms; at 154 km and 100 m its clouds reach 12 km as in Khairoutdinov and Randall (2006), up to an hour later |
 | [21](21_astex.md) ASTEX | Does the drizzling transition of the GASS/EUCLIPSE intercomparison run, and does it agree with its six LES? | it runs; the 40 h runs are on their way |
+| [22](22_subsiding_shells.md) Subsiding shells | Do the wet and dry runs of Mulhern et al. (2026) repeat, and what drives the shells? | dynamic pressure makes the deep shells of the dry season stronger, as they say, but by a third of their amount; the offset of the extra cooling is about half, not nearly complete (6 runs per season at 100 m; 50 m still running) |
 
 Later reports correct earlier ones; a correction is marked with its date or a link in the earlier report.
 
