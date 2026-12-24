@@ -187,8 +187,10 @@ Two options, both off by default: `rain_fall = 1` takes the speeds published wit
 
 ## Why RF01 entrains too fast
 
-> **Under review (24 Dec 2026).** The RF01 runs with scalar WENO off (4.9, 4.6 and 4.1 mm/s below) are in doubt: with the shipped time step, runs of this kind have single-point spikes at the inversion (pressure, cloud water) in most
-> minutes of hours 2 to 6. They are being repeated with a shorter step. The runs with WENO on have such spikes only in the first two hours. Whether RF02's WENO-off runs are affected has not been checked.
+> **Under review (24 Dec 2026).** Without scalar WENO the advection makes false extremes at the inversion: cloud water of typically 1.2 g/kg just above it, and mean total water down to 0.94 g/kg in air that holds 1.5. A quarter of
+> the time step does not remove them. The three RF01 rows with WENO off (4.9, 4.6, 4.1 mm/s) are therefore weak evidence of what slows entrainment; the rows with less sub-grid mixing (5.1, 4.7) keep WENO and are clean in hours 2 to 6.
+> In RF02 the same threshold is passed in 0 to 6% of the minutes of the runs with WENO off, and in 8 to 36% with half mixing as well. With WENO on, the shipped time step gives such spikes in the first two hours, in the Fortran too;
+> `cfl_sum = 1.25` removes them in tests of up to 4 h. Repeats over 6 h are under way.
 
 The mixing of heat and water at the inversion, by the scalar advection (WENO) and the sub-grid scheme together, not the radiation or the grid. Runs of 6 h, 3 seeds each, hours 2 to 6 (job 6225954):
 
