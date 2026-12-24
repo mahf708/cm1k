@@ -27,7 +27,15 @@ result and is not ported is refused at start-up with a message that names it (\S
 
 Single-column forcing files of the E3SM case library (``IOP'' files) are turned into cm1k's input files by
 \fn{scripts/iop/iop2cm1k.py} (\S\ref{sec:iop}); the MAGIC Leg 15A case is built this way
-(\fn{scripts/magic/}). The subsiding-shell runs of Mulhern et al.\ (2026) use \nl{testcase=0} with random
+(\fn{scripts/magic/}). Four more cases have no number of their own and no counterpart in CM1; a script writes their input files and namelist:
+\begin{itemize}
+\item the EUREC4A ``flowers'' of 2 February 2020 (Raghunathan et al.\ 2025), 83\,h along the path of the air: \nl{testcase=0}, RRTMG, forcing, targets, SST, surface pressure,
+  position of the sun and the air above the model top in time (\fn{scripts/flowers/});
+\item ASTEX, the drizzling stratocumulus transition of van der Dussen et al.\ (2013), 40\,h: \nl{testcase=17}, RRTMG, one roughness length for wind, heat and moisture (\fn{scripts/astex/}, report 21);
+\item the GATE giga-LES of Khairoutdinov et al.\ (2009), 24\,h: \nl{testcase=0}, \nl{radopt=0}, because the forcing file already holds the radiative cooling (\fn{scripts/gate_rce/}, report 18);
+\item radiative--convective equilibrium after RCEMIP (Wing et al.\ 2018): \nl{testcase=0}, RRTMG with a sun that stands still, no forcing (\fn{scripts/gate_rce/}; written, not yet run to equilibrium).
+\end{itemize}
+The subsiding-shell runs of Mulhern et al.\ (2026) use \nl{testcase=0} with random
 perturbations, \nl{psolver=2}, dissipative heating and parcels (\fn{scripts/shells/}).
 
 The code is organized as one dynamical core, which advances the resolved flow, and a list of
@@ -47,7 +55,7 @@ Directory & Contents & Fortran origin\\
 \fn{turbulence/} & \fn{Sgs}: TKE closure, stresses, implicit diffusion & \fn{turb.F}, \fn{turbtend.F}\\
 \fn{surface/} & \fn{Surface}: bulk, SFCLAYREV and Monin--Obukhov surface layers, moving surface & \fn{sfcphys.F}, \fn{sfclayrev.F}, \fn{turb.F}\\
 \fn{microphysics/} & Morrison two-moment scheme and its process, saturation adjustment, reflectivity & \fn{morrison.F}, \fn{mp_driver.F}, \fn{kessler.F}\\
-\fn{radiation/} & RRTMG LW and SW, the radiation process, the longwave scheme of DYCOMS & \fn{radiation_driver.F}, \fn{module_ra_rrtmg_lw.F}, \fn{\_sw.F}\\
+\fn{radiation/} & RRTMG LW and SW, the radiation process, the longwave scheme of DYCOMS & \fn{radiation_driver.F}, \fn{module_ra_rrtmg_lw.F}, \fn{_sw.F}\\
 \fn{init/} & vertical grid, base state, forcing profiles, initial fields, gfortran's random numbers & \fn{param.F}, \fn{base.F}, \fn{init3d.F}\\
 \fn{share/} & namelist, \fn{Config}, constants, \fn{FArray}, grid and state structs, MPI decomposition and halos, exact sums, \fn{libm}, readers of the sounding and forcing files & \fn{constants.F}, \fn{comm.F}\\
 \fn{io/} & PnetCDF output, statistics, CAPE, restart files, writing in the background & \fn{writeout.F}, \fn{writeout_nc.F}, \fn{statpack.F}, \fn{domaindiag.F}, \fn{restart_write.F}\\
@@ -62,7 +70,7 @@ Directory & Contents & Fortran origin\\
 
 \begin{enumerate}
 \item \fn{TimeControl::begin_step}: decide which output is due at the end of this step.
-\item \fn{Process::prepare}: forcing from \fn{lsforce_tv.dat} is brought to time $t$ (\S\ref{sec:tv}).
+\item \fn{Process::prepare}: forcing from \fn{lsforce_tv.dat} is brought to time $t$, and the dry mass to the prescribed surface pressure (\S\ref{sec:tv}).
 \item \fn{Dyncore::begin_tendencies}: zero \fn{qten}; domain means, if something relaxes towards them;
   set the Rayleigh damping tendencies of $u,v,w,\theta$; add the large-scale pressure gradient
   (\S\ref{sec:forcing}).
@@ -99,7 +107,7 @@ Process & Present with & Described in\\
 \fn{SimpleRadiation} & \nl{testcase} 4, 5 & \S\ref{sec:simplerad}\\
 \fn{LargeScaleForcing} & \nl{testcase}$\,\ge1$ or \nl{do_lsforce_tv} & \S\ref{sec:lsforcing}\\
 \fn{Nudging} & \nl{do_lsnudge} & \S\ref{sec:nudge}\\
-\fn{TimeVaryingForcing} & \nl{do_lsforce_tv} or \nl{do_lsnudge_tv} & \S\ref{sec:tv}\\
+\fn{TimeVaryingForcing} & \nl{do_lsforce_tv}, \nl{do_lsnudge_tv} or \nl{do_ps_tv} & \S\ref{sec:tv}\\
 \fn{Parcels}, \fn{Swaths} & \nl{iprcl=1}, \nl{output_sws} etc. & \S\ref{sec:io}\\
 \bottomrule
 \end{tabular}

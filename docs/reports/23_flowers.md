@@ -1,0 +1,161 @@
+# 23. Flowers: the EUREC4A case of 2 February 2020 (24 Dec 2026)
+
+On 2 February 2020 the trade cumulus east of Barbados formed "flowers": stratiform clouds tens of kilometres wide with clear air between them.
+[Raghunathan et al. (2025)](https://doi.org/10.1029/2024MS004864) ran the day with several LES; four of them are in the public archive
+([14218605](https://doi.org/10.5281/zenodo.14218605)). This report runs their setup with cm1k and compares it with those four.
+
+**Verdict: cm1k makes flowers, but the first cloud event is weak and the second strong.** In the first event (hours 54 to 72) the liquid water path peaks at 15 g/m²,
+inside the 13 to 41 g/m² of the four LES, while the rain is below all of them. After hour 72 the clouds grow again and by hour 83 the largest is wider than MONC's. Total rain is inside their range.
+Moisture gathers in patches about five hours later than in MONC. We do not know why. MONC is ahead already at hour 48, and cm1k's motion near the sea is the weakest of all five models from hour 2; the advection of momentum is the present suspect.
+**Not done yet:** a second member, the search in the first two days, the end of the rain test, and a larger domain.
+
+## Runs
+
+- Setup from the paper and its archive: 153.6 km square, 150 m, 151 levels to 8.1 km, 83 h from 31 January 2020 00 UTC, interactive RRTMG, Morrison with 400 droplets per cm³,
+  hourly forcing, winds, sea temperature and surface pressure. `scripts/flowers/make_case.py` writes the case; the options it uses are in [STATE.md](../STATE.md)
+  ([PR 60](https://github.com/mahf708/cm1k/pull/60), [PR 63](https://github.com/mahf708/cm1k/pull/63)). There is no Fortran twin.
+- Frontier, build ff26963, single precision, 8 nodes, about 14 node-hours. Restarts gave the same bits. There is no ice.
+- One run each for cm1k and for every LES of the paper, so differences between runs of one model are not known.
+- The archive's MicroHH run applies the temperature advection without the Exner factor (11 to 15% too weak below 7 km) and full saturation at the sea, not 98%.
+  It is a reference for the spread, not a target. Its maps, and those of SAM-UW and DALES, are not in the archive: cloud sizes compare with MONC only.
+
+## Water and rain
+
+![Liquid water path, rain and largest cloud](img/23_time.png)
+
+*One-hour means over the domain; bottom: a cloud's length is the root of its area. Look at hours 58 to 66, where cm1k (thick blue) rises late and hardly rains, and at the end, where its largest cloud passes MONC's.*
+
+Largest one-hour means over the domain, with the hour in brackets (from the statistics files; the paper's models from their archived series).
+
+| Model | LWP, h 54 to 72 (g/m²) | Rain, h 54 to 72 (mm/day) | LWP, h 72 to 83 | Rain, h 72 to 83 | Total rain (mm) |
+|---|---|---|---|---|---|
+| **cm1k, 153.6 km** | 15.1 (63.0) | 0.06 (65.5) | 26.8 (81.5) | 0.64 (82.0) | 0.147 |
+| cm1k, 38.4 km | 12.2 (62.5) | 0.00 | 23.1 (82.0) | 0.34 (75.0) | 0.047 |
+| SAM-UW | 41.3 (62.5) | 1.09 (62.7) | 19.2 (83.0) | 0.32 (83.0) | 0.145 |
+| MicroHH | 37.8 (61.0) | 0.58 (61.8) | 36.7 (80.2) | 0.98 (82.9) | 0.328 |
+| DALES (to h 81) | 12.9 (63.5) | 0.16 (71.0) | 13.2 (73.5) | 0.14 (73.0) | 0.056 |
+| MONC | 19.3 (61.0) | 0.46 (61.0) | 15.5 (83.0) | 0.26 (82.0) | 0.115 |
+
+The timing of the first event is right to about two hours. In SAM-UW and MONC the first event is the larger one, in cm1k the second.
+
+## Size of the clouds
+
+![Maps of liquid water path](img/23_maps.png)
+
+*The 153.6 km run from above. Scattered clouds along the wind at hour 54, clusters at hour 63, flowers 20 to 30 km wide at hour 80. The box is periodic: a cloud cut at one edge goes on at the other.*
+
+Size is the square root of the area of a connected region with more than 0.01 kg/m² of liquid water.
+
+| | cm1k | MONC |
+|---|---|---|
+| Largest cloud, h 54 to 72 (km) | 12.6 (h 65.5) | 20.2 (h 66.5) |
+| Largest cloud, h 72 to 83 (km) | 27.5 (h 83, still growing) | 17.4 (h 83) |
+| Cover above 0.01 kg/m², h 60 to 66 | 0.072 | 0.066 |
+| Cover above 0.01 kg/m², h 78 to 83 | 0.115 | 0.053 |
+
+The paper gives about 30 km for its LES and about 55 km for the observed flowers.
+
+**Does the domain matter?** Mean largest cloud in the 38.4 km run, in 38.4 km parts of the large run, and in the whole large run: 2.3, 4.1 and 9.9 km at hours 60 to 66, and
+7.0, 7.0 and 22.5 km at hours 78 to 83. Most of the difference is therefore sampling: a small box holds few large clouds. The cut at the edges of the parts makes their clouds smaller, and there is only one small run.
+
+## Why the first event is weak
+
+What it is not, as far as one run can say:
+
+- **The mean state.** At hour 48 the column holds 20.2 kg/m² of vapour (the others 20.1 to 20.3), and the inversion is at 1270 m, between SAM-UW and MicroHH. Below 500 m cm1k is 0.2 to 0.8 g/kg drier.
+- **The surface fluxes.** The roughness of the scheme lies between those of SAM-UW and MicroHH.
+- **The surface pressure.** With a closed lid it drifted up to 11 hPa above ERA5 as the column warmed. `do_ps_tv` holds it within 0.2 hPa. In the small box the mean liquid water path of hours 60 to 66 went from 7 to 8.8 g/m², still without rain.
+
+What is different is the pattern of moisture. The spread of column vapour between blocks of 9.6 km:
+
+| Hour | cm1k (kg/m²) | MONC (kg/m²) |
+|---|---|---|
+| 48 | 0.14 | 0.26 |
+| 54 | 0.25 | 0.65 |
+| 60 | 0.58 | 2.12 |
+
+cm1k's patches run about five hours behind. Its updrafts are weaker as well: the spread of vertical velocity between 800 and 1500 m at hour 12 is 0.14 m/s, against 0.19 to 0.27 m/s.
+
+**Two tests from hour 48**, in the large box (hour of the peak in brackets):
+
+| Hours 54 to 72 | Full run (WENO, KK2000 rain) | Centred advection of scalars | Seifert-Beheng rain, to hour 65 so far | MONC |
+|---|---|---|---|---|
+| Largest LWP (g/m²) | 15.1 (63.0) | 14.1 (61.5) | 15.9 (63.5) | 19.3 (61.0) |
+| Largest rain (mm/day) | 0.06 (65.5) | 0.00 | 0.15 (65.0) | 0.46 (61.0) |
+| Largest cloud (km) | 12.6 (65.5) | 3.2 (60.0) | 15.6 (65.0) | 20.2 (66.5) |
+| Spread of column vapour, 9.6 km blocks, hour 63 (kg/m²) | 0.94 | 0.10 | 0.93 | 2.57 |
+| Cover above 0.001 kg/m², hour 60 | 0.09 | 0.23 | 0.09 | 0.07 |
+
+- **Advection: not a clean test.** The 6th-order centred scheme has no diffusion, and above the clouds there is next to no subgrid mixing, so noise at the grid scale grows there: vertical motion above 3.5 km was the strongest in the domain in 53 of 288 records, up to 15 m/s,
+  and never in the full run. By hour 54 that noise was gone, but it may have disturbed the clouds. They stayed small, thin and scattered; whether the scheme or the noise did it, this run cannot say. Our guess that the 5th-order upwind scheme damps the small eddies too much is neither shown nor refuted.
+- **Rain scheme.** A small step towards the others. Rain is still a third of MONC's, and the patches do not form earlier.
+- MONC has nearly twice our spread at hour 48, before any rain in either model. The difference therefore starts in the first two days, where neither test looks. MONC is the only model with maps, so "late" is measured against one run.
+
+Centred advection from hour 0 in the small box, values at hour 23.5. The same noise appears for short times (up to 5 m/s), so the numbers are indications:
+
+| | WENO (as in the full run) | Momentum centred | Momentum and scalars centred | SAM-UW / MicroHH / DALES |
+|---|---|---|---|---|
+| Spread of vertical velocity, 0 to 400 m (m/s) | 0.24 | 0.30 | 0.43 | 0.29 / 0.26 / 0.31 |
+| Spread of vertical velocity, 800 to 1500 m (m/s) | 0.12 | 0.13 | 0.21 | 0.16 / 0.17 / 0.27 |
+| Spread of total water, 400 to 800 m (g/kg) | 0.38 | 0.32 | 0.30 | 0.46 / 0.53 / 0.37 |
+| Columns with cloud | 0.11 | 0.09 | 0.22 | defined differently |
+| Liquid water path (g/m²) | 5.0 | 3.1 | 4.9 | |
+
+With both centred the motion in the cloud layer is within the range of the others, but below cloud it is too strong, the moisture varies too little, and the cloud cover doubles without more water. With centred scalars alone the noise reached 31 m/s and the run failed at hour 18.
+A fair test needs some diffusion of the noise above the clouds; cm1k has none for these schemes.
+
+**Hours 0 to 48**, where the gap opens (all runs with WENO):
+
+| Hour | Column vapour between 9.6 km blocks, cm1k / MONC (kg/m²) | Between 19.2 km blocks | Share of the variance at wavelengths above 10 km |
+|---|---|---|---|
+| 6 | 0.035 / 0.045 | 0.011 / 0.015 | 0.08 / 0.13 |
+| 12 | 0.055 / 0.075 | 0.026 / 0.030 | 0.12 / 0.25 |
+| 18 | 0.049 / 0.085 | 0.030 / 0.037 | 0.13 / 0.38 |
+| 30 | 0.10 / 0.22 | 0.06 / 0.11 | 0.19 / 0.54 |
+| 48 | 0.14 / 0.26 | 0.09 / 0.18 | 0.16 / 0.40 |
+
+- cm1k falls behind near the sea first. From hour 2 its vertical motion below 200 m is the weakest of the five models (next table), and its 10 m wind is mostly the lowest (hour 12: 6.5 m/s, the others 6.8 to 7.4). The spread of total water at 400 to 700 m follows from about hour 8.
+- MONC may be partly the outlier: the paper's Fig. 15d shows no early growth in MicroHH, which still has a strong first event.
+- The first noise is an unlikely cause: MicroHH starts with the least. In four MicroHH runs of the archive with other random numbers the first peak of the liquid water path ranges from 43 to 55 g/m².
+
+Spread of the vertical velocity, 0 to 200 m (m/s; one-hour means of the variance on w levels; SAM-UW stores it on scalar levels, which could make it about 4% too low):
+
+| Hour | cm1k | cm1k, momentum centred | MicroHH | DALES | MONC | SAM-UW |
+|---|---|---|---|---|---|---|
+| 2 | 0.218 | 0.296 | 0.257 | 0.281 | 0.281 | 0.281 |
+| 12 | 0.233 | 0.296 | 0.257 | 0.295 | 0.296 | 0.314 |
+| 23.5 | 0.210 | 0.279 | 0.232 | 0.292 | 0.244 | 0.283 |
+| 48 (153.6 km) | 0.239 | not run | 0.277 | 0.380 | 0.272 | 0.330 |
+
+cm1k is 9 to 37% too low. Two suspects:
+
+- **Subgrid mixing: not the main cause of this.** The case uses separate horizontal and vertical mixing lengths (`tconfig = 2`), with 3 to 7 times less vertical viscosity below 700 m than MicroHH. One length for all directions (`tconfig = 1`, small box, hour 12) brings the 10 m wind
+  from 6.5 to 6.9 m/s and the latent heat flux from 126 to 137 W/m² (the others 133 to 140), but leaves the vertical motion and the spread of total water as they were.
+- **Advection of momentum: likely, not shown.** Centred advection lifts the motion to the level of the others or a little above. The run uses 5th-order upwind with WENO weights for momentum too (`advwenov = 2`). Whether the weights or the upwind scheme do it is the next test.
+
+## A crash found on the way
+
+Centred advection left vapour of -3e-19 kg/kg. The theta-e statistic took a power of the negative humidity, became NaN, and writing it stopped the run at hour 58.8. Statistics and profiles now treat such vapour as 0;
+where vapour is not negative nothing changes.
+
+## What a larger domain costs
+
+Measured on the full run and scaled by area, 83 h at 150 m, ±30%:
+
+| Domain | Nodes | Time | Node-hours | Output |
+|---|---|---|---|---|
+| 307.2 km | 16 | 2 h | 30 | 1.1 TB, or 0.2 TB with only two restarts kept |
+| 614.4 km | 64 | 2 h | 120 | 4.4 TB, or 0.9 TB |
+
+The paper has no test of domain size, and its flowers are half as wide as the observed ones. The larger run waits until the late patches are understood: otherwise it would measure that as well.
+
+## Open
+
+1. Small box, queued: momentum without WENO weights, and half the subgrid mixing of heat and water. The setting that closes a clear part of the gap goes into the large box.
+2. A second member, to know how much of the first event is chance.
+3. A larger domain.
+
+## Scripts
+
+`scripts/flowers/cloud_size.py` (largest cloud; `--parts` for the parts of the large box), `compare_models.py` (tables and figures above) and `compare.py` (one run against SAM-UW and MicroHH: series, profiles, cost).
+They read run directories and the files of the paper's archive.

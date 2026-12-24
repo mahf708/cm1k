@@ -22,6 +22,8 @@ u_1 = \tfrac12(u_{i}+u_{i+1}) + U_m,\quad v_1 = \tfrac12(v_j+v_{j+1}) + V_m,\qua
 \end{equation}
 at height $z_a = z_h(1)$, and the surface pressure $p_s$ is extrapolated from the three lowest
 levels. $\theta_s = T_s(p_{00}/p_s)^{R_d/c_p}$ and $q_s$ is saturation over water at $(p_s,T_s)$.
+With \nl{sfc_qsat_factor}$\,=f$ (cm1k only, default 1; 0.98 for salt water; \nl{sfcmodel} 1 and 3) the saturation \emph{specific} humidity is multiplied by $f$, so the mixing ratio becomes
+$f q_s/[1+(1-f)\,q_s]$.
 
 \impl{surface/cm1k_surface.cpp}{Surface::lowest_level}
 
@@ -75,7 +77,7 @@ This is WRF's SFCLAYREV (Jim\'enez et al.\ 2012) as CM1 calls it over water, one
 time:
 \begin{enumerate}
 \item bulk Richardson number $Ri_b = \frac{g}{\theta_1}\,z_a\,(\theta_{v1}-\theta_{vs})/W^2$ with
-  $W^2 = s_1^2 + \max(0,\theta_{vs}-\theta_{v1}) + w_g^2$, $W\ge0.1$\,m/s, where $w_g=0.32\,[\sqrt{\Delta x^2+\Delta y^2}/5000\,\mathrm m-1]^{0.33}$ is a gustiness
+  $W^2 = s_1^2 + \max(0,\theta_{vs}-\theta_{v1}) + w_g^2$, $W\ge0.1$\,m/s (\nl{sfc_min_wind}, cm1k only; RCEMIP asks for 1\,m/s), where $w_g=0.32\,[\sqrt{\Delta x^2+\Delta y^2}/5000\,\mathrm m-1]^{0.33}$ is a gustiness
   for coarse grids, zero where the bracket is negative ($\Delta x=\Delta y$ below 3.5\,km); $Ri_b\le0$ if the previous $\theta_*<0$;
 \item $\zeta=z_a/L$ from
   \begin{equation}
@@ -98,7 +100,7 @@ time:
   $x=(1-16\zeta)^{1/4}$, $y=(1-10\zeta)^{0.33}$ for momentum and $(1-34\zeta)^{0.33}$ for heat. They come from tables at intervals of 0.01 in $\zeta$ up to 10 and from
   the formulas beyond; unstable $\psi_m$ is capped at 0.9 of the log term;
 \item thermal roughness $z_{0t} = 5.5\times10^{-5}Re_*^{-0.6}$, $Re_*=u_*z_0/\nu$ with the old $u_*$ and $z_0$ and $\nu=[1.32+0.009(T_1-273.15)]\times10^{-5}$\,m$^2$/s, clipped to
-  $[2\times10^{-9},10^{-4}]$\,m, also used for moisture;
+  $[2\times10^{-9},10^{-4}]$\,m, also used for moisture. \nl{sfc_z0h}$\,>0$ (cm1k only) replaces it by a constant; ASTEX takes $2\times10^{-4}$\,m, as for the wind;
 \item $u_* \leftarrow \tfrac12 u_* + \tfrac12\kappa W/(\ln[(z_a+z_0)/z_0]-\psi_m)$ (averaged with the
   old value), $\theta_* = \kappa(\theta_1-\theta_s)/\psi_t$ with $\psi_t=\ln[(z_a+z_{0t})/z_{0t}]-\psi_h$;
 \item Charnock roughness unless \nl{set_znt=1}: $z_0 = 0.0185\,u_*^2/g + 0.11\cdot1.5\times10^{-5}/u_*$,

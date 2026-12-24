@@ -88,7 +88,14 @@ The numbers of the papers were read from the PDFs by a tool, not checked by eye.
 
 ## Where RF02 loses its rain
 
-Too little rain forms in the cloud, about five times too little; evaporation is not the main cause. We found no error in the rain scheme that explains it.
+Too little rain forms, about five times too little, and the depth of the cloud explains most of it. When our cloud is as deep as the observed one (360 m), in moister runs early on, 0.6 to 1.4 mm/day reach its base, against
+1.29 observed. In each of these runs it then thins to 285 to 301 m, and the rain stays at 0.1 to 0.4. Why the real cloud was deeper at a mean water path no larger than ours is open. Evaporation is not the main cause.
+
+![Rain against cloud depth](img/19_depth.png)
+
+*Labels: change of the total water below the inversion against the case, g/kg. `rain_fall = 2`, 3 seeds per mark. The moister starts are a sensitivity, not measured profiles.*
+
+We found no error in the rain scheme that explains it.
 One possible reason is the case itself: the flight crossed heavily raining open cells and lightly raining closed ones, and the initial temperature and moisture are their average. Ackerman et al. (2009) say so, and expect a
 mismatch even from a perfect model; more than half of their models have much less rain at cloud base than measured. Droplet number does not support this explanation: it was 54 to 56 per cm3 in the open cells and 60 to 80 in
 the closed ones (their Table 1), and the case already uses the open-cell value. What remains is moisture. The papers we could read call the open cells colder and moister below cloud but give no numbers and no separate
@@ -101,9 +108,22 @@ What was checked:
 - **Collection (accretion):** right. On our own fields full drop spectra collect 0.30 to 0.34 mm/day where Khairoutdinov-Kogan has 0.25, and 0.15 to 0.16 where Seifert-Beheng has 0.15.
 - **New drizzle (autoconversion):** not short for the spectra measured. Full spectra on our fields give 0.02, 0.19, 0.33 and 0.50 mm/day for relative dispersions of the droplet radius of 0.15, 0.25, 0.30 and 0.35; the schemes give
   0.12 and 0.09. Ackerman et al. put the droplet spectra of RF02 at a geometric standard deviation near 1.2, which is a dispersion of 0.18 (the case prescribes 1.5, 0.42, for the droplets' fall).
-- **A too even cloud:** no. The water path has a standard deviation of 51 g/m2 and the depth of 80 m, the same in boxes of 6.4, 12.8 and 25.6 km. But deep columns seem to last only 5 to 10 minutes: a column model whose depth
-  fluctuates needs that memory to match our rain. This memory was inferred, not measured.
+- **A too even cloud:** no. The water path has a standard deviation of 51 g/m2 and the depth of 80 m, the same in boxes of 6.4, 12.8 and 25.6 km. But deep columns do not last: following the wind, the water path
+  forgets itself (1/e) in 3 to 4 minutes at scales below 1 km, 11 to 15 at 1 to 3 km, and 40 or more above (minute output). A column model whose depth fluctuates matches our rain with 5 to 10.
 - **Grid, domain, advection, sub-grid mixing:** see the table.
+
+| `rain_fall = 2`, 3 seeds, hours 2 to 6 | Water path (g/m2) | Depth (m) | Largest flux: KK / SB | Surface: KK / SB | Entrainment (mm/s) |
+|---|---|---|---|---|---|
+| As coded | 108 / 107 | 300 / 301 | 0.29 / 0.21 | 0.08 / 0.09 | 6.7 / 6.8 |
+| Autoconversion x 2 | 100 / 91 | 286 / 277 | 0.51 / 0.59 | 0.14 / 0.26 | 6.7 / 6.5 |
+| Autoconversion x 4 | 91 / 70 | 271 / 241 | 0.84 / 0.92 | 0.25 / 0.42 | 6.4 / 6.1 |
+| 80 droplets per cm3 (closed cells) | 106 / 108 | 301 / 303 | 0.12 / 0.02 | 0.03 / 0.005 | 7.3 / 7.3 |
+| Total water -0.2 g/kg | 100 / 102 | 290 / 293 | 0.19 / 0.08 | 0.04 / 0.03 | 6.3 / 6.3 |
+| +0.2 | 107 / 104 | 299 / 294 | 0.34 / 0.38 | 0.10 / 0.18 | 7.3 / 7.2 |
+| +0.4 | 106 / 95 | 301 / 285 | 0.41 / 0.39 | 0.14 / 0.20 | 7.7 / 7.8 |
+
+KK: Khairoutdinov-Kogan, SB: Seifert-Beheng. A moister start is forgotten: stronger entrainment and rain bring the water path back within two hours. In hours 0.5 to 2 the deep clouds (349 to 373 m) hold 141 to 162 g/m2, well
+above the observed 100 ± 20; an observed cloud of that depth with so little water must be diluted or broken in places. Those hours include the spin-up.
 
 No set-up tested here matches rain at cloud base, rain at the surface and entrainment together.
 
@@ -182,10 +202,10 @@ The mixing of heat and water at the inversion, by the scalar advection (WENO) an
 - Not a cure for both cases: the changes that bring RF01 towards the observations take RF02, which was right, below its range (5.9 with either, 5.1 with both and `rain_fall = 1`).
 - Centred advection also slows entrainment (3.3 to 4.0), but only because half of the cloud is gone.
 
-Runs of these two sections: `/lustre/orion/cli115/proj-shared/mahf708/cm1k/dycoms/rain` and `rf01x`; figure: `scripts/dycoms/plot_rain.py`.
+Runs of these two sections (also jobs 6226681 and 6226989, private build with factors on the rates and the start): `/lustre/orion/cli115/proj-shared/mahf708/cm1k/dycoms/rain` and `rf01x`; figure: `scripts/dycoms/plot_rain.py`.
 
 ## What stays open
 
 - `budgets = 1`: the energy budget has a residual for these two cases, because their latent heat does not change with temperature (`lv2 = 0`) while the budget's formula assumes the usual constants. The water budget closes.
-- How much moister than the mean the air must be for the observed rain in RF02: sensitivity runs are under way. Separate runs of open and closed cells would need their soundings from the flight data.
+- Why RF02's cloud stays 360 m deep in the observations and thins to 300 m here, with entrainment in the observed range. Open and closed cells as two cases would need their soundings from the flight data.
 - `ptype = 6`: no `rain` field, and no fall speed.
