@@ -247,6 +247,24 @@ TEST_CASE("Radiative heating from a file", "[lba]") {
     for (int k = 1; k <= m->config().nz; ++k) REQUIRE(double(x(k)) == Approx(-f*1.0e-9*double(zh(k))/double(pi0(k))).epsilon(10*tight));
   }
   REQUIRE(m->nonfinite().empty());
+  {
+    // what a step adds to the tendency of theta: the profile, once
+    auto one = start(nl, testing::decomp(12, 12));
+    one->dyn().begin_tendencies();
+    const auto thten = one->ten().thten1;
+    const auto ten = [&](int k) {
+      Real x = 0;
+      Kokkos::parallel_reduce(Kokkos::RangePolicy<ExeSpace>(k, k + 1), KOKKOS_LAMBDA(int l, Real& s) { s += thten(1, 1, l); }, x);
+      return double(x);
+    };
+    std::vector<double> before;
+    for (int k = 1; k <= one->config().nz; ++k) before.push_back(ten(k));
+    LargeScaleForcing().add_tendencies(*one);
+    for (int k = 1; k <= one->config().nz; ++k) {
+      INFO("level " << k);
+      REQUIRE(ten(k)-before[std::size_t(k - 1)] == Approx(-1.0e-9*double(zh(k))/double(pi0(k))).epsilon(10*tight).margin(1.0e-12));
+    }
+  }
   // without LBA's own forcing the process that adds it is there too
   auto file = start(with(file_case(12, 12)), testing::decomp(12, 12)), plain = start(file_case(12, 12), testing::decomp(12, 12));
   file->step(); plain->step();

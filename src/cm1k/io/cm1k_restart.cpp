@@ -657,7 +657,7 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
   r->numbers.insert(numbers.begin(), numbers.end());
   const auto now = options(m_c);
   // what a file without the name was run with: it is from before the option
-  const std::map<std::string, double> before_option = {{"fix_free_slip", 0}, {"fix_calm_znt", 0}, {"fix_clip_water", 0}, {"fix_top_subsidence", 0}, {"sfc_z0h", 0},
+  const std::map<std::string, double> before_option = {{"fix_free_slip", 0}, {"fix_calm_znt", 0}, {"fix_clip_water", 0}, {"fix_top_subsidence", 0}, {"sfc_z0h", 0}, {"radheat_tv", 0},
                                                        {"advords", 5}, {"advordv", 5}, {"rad_tv", 0}, {"sun_lat_tv", 0}, {"sun_lon_tv", 0},
                                                        {"sfc_albedo", double(8.0_r/100.0_r)}, {"sfc_emiss", double(0.98_r)}, {"co2_ppm", -1}, {"ch4_ppm", -1}, {"n2o_ppm", -1}, {"sfc_qsat_factor", 1}};
   for (std::size_t n = 0; n < now.size(); ++n) {

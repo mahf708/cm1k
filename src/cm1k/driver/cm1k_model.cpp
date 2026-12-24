@@ -271,6 +271,7 @@ void Model::require_complete() const {
     throw std::runtime_error("cm1k: " + why + " needs a '" + role + "' process, and none is registered");
   };
   if (m_c.lsforce_tv || m_c.lsnudge_tv || m_c.radheat_tv) need("time_varying_forcing", "do_lsforce_tv, do_lsnudge_tv or do_radheat_tv");
+  if (m_c.lsforce_tv || m_c.radheat_tv) need("large_scale_forcing", "do_lsforce_tv or do_radheat_tv");
   if (m_c.use_tke()) need("sgs", "sgsmodel = " + std::to_string(m_c.sgsmodel));
   if (m_c.bbc == 3) need("surface", "bbc = 3");
   if (m_c.radopt >= 1) need("radiation", "radopt = " + std::to_string(m_c.radopt));

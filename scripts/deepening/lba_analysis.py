@@ -82,7 +82,7 @@ def figure(path, runs):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     ivory, navy, rust = "#faf5e6", "#1f2d4d", "#b5532a"
-    colors = [navy, rust, "#6f8f72", "#c79a3b"]
+    colors = [navy, rust, "#6f8f72", "#c79a3b", "#7a5c99", "#3f8fa3"]
     plt.rcParams.update({"figure.facecolor": ivory, "axes.facecolor": ivory, "text.color": navy, "axes.labelcolor": navy, "axes.edgecolor": navy,
                          "xtick.color": navy, "ytick.color": navy, "font.size": 10, "axes.spines.top": False, "axes.spines.right": False})
     name, r = next(iter(runs.items()))
