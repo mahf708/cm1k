@@ -187,6 +187,9 @@ Two options, both off by default: `rain_fall = 1` takes the speeds published wit
 
 ## Why RF01 entrains too fast
 
+> **Under review (24 Dec 2026).** The RF01 runs with scalar WENO off (4.9, 4.6 and 4.1 mm/s below) are in doubt: with the shipped time step, runs of this kind have single-point spikes at the inversion (pressure, cloud water) in most
+> minutes of hours 2 to 6. They are being repeated with a shorter step. The runs with WENO on have such spikes only in the first two hours. Whether RF02's WENO-off runs are affected has not been checked.
+
 The mixing of heat and water at the inversion, by the scalar advection (WENO) and the sub-grid scheme together, not the radiation or the grid. Runs of 6 h, 3 seeds each, hours 2 to 6 (job 6225954):
 
 | RF01 | Water path (g/m2) | Entrainment (mm/s) | Largest variance of w (m2/s2) |
