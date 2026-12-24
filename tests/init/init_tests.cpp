@@ -114,7 +114,7 @@ TEST_CASE("BOMEX dynamics: initial state and run do not depend on ranks; restart
 TEST_CASE("BOMEX cooling: to zero at 2100 m as in CM1, or at 3000 m as published", "[init]") {
   struct Out { std::vector<double> z, cooling, subsidence, drying; };
   auto forcing = [](const char* fix) {
-    Namelist nl = bomex(8, 8, 60);
+    Namelist nl = bomex(18, 16, 60);
     nl.set("dz", "50.0"); nl.set("ztop", "3000.0"); nl.set("fix_bomex_cooling", fix);
     const Config c = Config::from_namelist(nl);
     Model m(c, testing::decomp(c.nx, c.ny));
