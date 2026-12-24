@@ -25,6 +25,7 @@
 | [20](20_lba.md) LBA | Does shallow-to-deep convection over land run, with the Fortran's bits? | yes, in both precisions, with storms; at 154 km and 100 m its clouds reach 12 km as in Khairoutdinov and Randall (2006), up to an hour later |
 | [21](21_astex.md) ASTEX | Does the drizzling transition of the GASS/EUCLIPSE intercomparison run, and does it agree with its six LES? | it runs; the 40 h runs are on their way |
 | [22](22_subsiding_shells.md) Subsiding shells | Do the wet and dry runs of Mulhern et al. (2026) repeat, and what drives the shells? | dynamic pressure makes the deep shells of the dry season stronger, as they say, but by a third of their amount, which we cannot explain; the offset of the extra buoyancy is partial (8 runs per season at 100 m; 50 m still running) |
+| [23](23_flowers.md) Flowers (EUREC4A, 2 Feb 2020) | Does cm1k make the flowers of Raghunathan et al. (2025)? | yes, up to 27 km wide; the first cloud event is at the low end of their four LES with hardly any rain, the second is stronger than in most; moisture gathers in patches 5 h later than in MONC, cause not known yet |
 
 Later reports correct earlier ones; a correction is marked with its date or a link in the earlier report.
 
