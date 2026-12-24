@@ -10,6 +10,8 @@
 
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <string>
 #include <vector>
 
 using namespace cm1k;
@@ -32,6 +34,14 @@ void set_columns(const FArray4& qa, int n, int nk, const F& q) {
     for (int j = h.lb(1); j <= h.ub(1); ++j)
       for (int i = h.lb(0); i <= h.ub(0); ++i) h(i, j, k) = k >= 1 && k <= nk ? Real(q(k)) : 0.0_r;
   a.deep_copy_from(h);
+}
+double local_sum(const Model& m, const std::string& name) {   // sum over the points of this rank
+  const auto a = m.fields().f3.at(name).a.to_host();
+  double sum = 0;
+  for (int k = 1; k <= m.grid().b.nk; ++k)
+    for (int j = 1; j <= m.grid().b.nj; ++j)
+      for (int i = 1; i <= m.grid().b.ni; ++i) sum += double(a(i, j, k));
+  return sum;
 }
 } // namespace
 
@@ -79,6 +89,12 @@ TEST_CASE("DYCOMS-II: options that do not go with the cases", "[init]") {
   refused(4, "ptype", "0");
   refused(4, "isnd", "20");
   refused(5, "iwnd", "6");
+  Namelist file = testing::ss11_case(16, 16);     // the wind of a sounding file: iwnd does not matter
+  file.set("iwnd", "6");
+  REQUIRE_NOTHROW([&] { const Config c = Config::from_namelist(file); InitConfig::from_namelist(file, c); }());
+  Namelist still = testing::dycoms_case(4, 16, 16);
+  still.set("icor", "0");
+  REQUIRE(Config::from_namelist(still).fcor == 0.0_r);    // no geostrophic forcing either
   Namelist rico = testing::rico_case(16, 16);
   rico.set("isnd", "15");
   REQUIRE_THROWS([&] { const Config c = Config::from_namelist(rico); InitConfig::from_namelist(rico, c); }());
@@ -171,4 +187,36 @@ TEST_CASE("Saturation adjustment: condensation, evaporation, no cloud", "[microp
         REQUIRE(th(i, 1, k) == 0.0_r);
       }
     }
+}
+
+// The same value on 1 and 4 ranks (ctest runs both), on CPU and GPU, and after a restart
+TEST_CASE("DYCOMS-II: twelve steps give the known bits", "[bits]") {
+  for (int testcase : {4, 5}) {
+    INFO(testcase);
+    const Namelist nl = testing::dycoms_case(testcase, 18, 16);
+    const Decomp d = testing::decomp(18, 16);
+    Run r(nl, d);
+    r.m.add_default_processes();
+    for (int n = 0; n < 6; ++n) r.m.step();
+#ifdef CM1K_HAVE_PNETCDF
+    const std::string file = "dycoms_tests_"+std::to_string(testcase)+"_"+std::to_string(sizeof(Real))+"_np"+std::to_string(d.numprocs)+".nc";
+    r.m.write_restart(file);
+#endif
+    const auto frad = local_sum(r.m, "frad");
+    for (int n = 0; n < 6; ++n) r.m.step();
+    REQUIRE(r.m.nonfinite().empty());
+    const auto sum = r.m.checksum();
+    if (d.myid == 0) std::printf("bits, testcase %d: 0x%016llxull\n", testcase, (unsigned long long)sum);
+    const bool sp = sizeof(Real) == 4;
+    CHECK(sum == (testcase == 4 ? (sp ? 0x1166718f5a694d12ull : 0xc94e1bca0fa70046ull) : (sp ? 0x8d9498380d0ebbe6ull : 0x92a157033536ed01ull)));
+#ifdef CM1K_HAVE_PNETCDF
+    Model again(r.c, d);
+    again.add_default_processes();
+    again.load_restart(file);
+    REQUIRE(local_sum(again, "frad") == frad);
+    REQUIRE(frad > 0);
+    for (int n = 0; n < 6; ++n) again.step();
+    REQUIRE(again.checksum() == sum);
+#endif
+  }
 }

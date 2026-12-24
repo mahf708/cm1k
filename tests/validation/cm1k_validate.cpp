@@ -179,6 +179,7 @@ struct Physics {
   Surface surface;
   Sgs sgs{true};
   Radiation radiation;
+  SimpleRadiation simple_radiation;
   TimeVaryingForcing time_varying;
   bool have_turb = false, have_rad = false;
 };
@@ -438,7 +439,7 @@ void check_stages(Model& m, Physics& ph, const std::string& root, int step) {
       ph.radiation.add_tendencies(m);
     }
     if (cfg.use_tke()) ph.sgs.add_tendencies(m);
-    if (cfg.testcase == 4 || cfg.testcase == 5) { SimpleRadiation rad; rad.initialize(m); rad.add_tendencies(m); }
+    if (cfg.testcase == 4 || cfg.testcase == 5) { ph.simple_radiation.initialize(m); ph.simple_radiation.add_tendencies(m); }
     LargeScaleForcing lsf;
     if (cfg.testcase >= 1 || cfg.lsforce_tv) lsf.add_tendencies(m);
     if (cfg.nudging.on) {

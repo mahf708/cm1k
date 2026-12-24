@@ -192,7 +192,8 @@ Config Config::from_namelist(const Namelist& nl) {
   c.bbc = nl.geti("bbc"); c.tbc = nl.geti("tbc");
   if (c.cm1setup >= 1 && nl.geti("sfcmodel") >= 1) c.bbc = 3;   // param.F: a surface model has the semi-slip boundary, whatever bbc says
   c.advwenos = nl.geti("advwenos"); c.advwenov = nl.geti("advwenov");
-  c.fcor = nl.getr("fcor"); c.kdiv = nl.getr("kdiv"); c.alph = nl.getr("alph");
+  c.fcor = c.icor == 0 ? 0.0_r : nl.getr("fcor");   // param.F
+  c.kdiv = nl.getr("kdiv"); c.alph = nl.getr("alph");
   c.rdalpha = nl.getr("rdalpha"); c.zd = nl.getr("zd");
   c.imove = nl.geti("imove");
   require_01("imove", c.imove);

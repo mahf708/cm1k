@@ -31,6 +31,7 @@ ice range `nqs1:nqs2` and the names. `species(q, n)` gives one species as an
 | 0 | qv |
 | 1 (Kessler; the order only, the scheme is not ported) | qv qc qr |
 | 5 (Morrison) | qv qc qr qi qs qg nci ncs ncr ncg |
+| 6 (saturation adjustment, no rain, no fall speed) | qv ql |
 
 There is no terrain, so grid metrics and base state are **columns**
 (`FArray1`): the Fortran's `th0(i,j,k)` is `th0(k)`. `dx` and `dy` are uniform

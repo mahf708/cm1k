@@ -17,10 +17,10 @@ void SimpleRadiation::initialize(Model& m) {
   m_zir.fill(0.0_r);
 }
 
-// For output only: every step sets them anew. A restart file leaves them out, so output before the first step has zeros.
+// For output only: every step sets them anew. Carried so that output at the time of a restart has the last step's values.
 void SimpleRadiation::restart_fields(RestartFields& r) {
-  r.derived("frad");
-  r.derived("zir");
+  r.optional_carry("frad");
+  r.optional_carry("zir");
 }
 
 void SimpleRadiation::add_tendencies(Model& m) {

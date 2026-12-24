@@ -476,10 +476,11 @@ SeriesList domain_diagnostics(Model& m, const Namelist& nl) {
     column("frad", "net upward longwave flux of the simple radiation scheme, start of the last step", "W/m^2", W, frad);
     column("thrad", "potential temperature tendency from the simple radiation scheme, as applied", "K/s", S, heating);
     const auto zir = f2.at("zir");
-    const auto z = domain_sums<2>(d, 1, 1, KOKKOS_LAMBDA(int i, int j, int, double* t) { const double x = zir(i, j); t[0] += x; t[1] += x*x; });
+    const auto z = domain_sums<1>(d, 1, 1, KOKKOS_LAMBDA(int i, int j, int, double* t) { t[0] += zir(i, j); });
     const double mean = z.v[0] / points;
+    const auto var = domain_sums<1>(d, 1, 1, KOKKOS_LAMBDA(int i, int j, int, double* t) { t[0] += (zir(i, j)-mean)*(zir(i, j)-mean); });
     scalar("zir", "height where total water crosses 8 g/kg, from the simple radiation scheme", "m", mean);
-    scalar("zirvar", "variance of zir", "m^2", std::max(0.0, z.v[1] / points - mean * mean));
+    scalar("zirvar", "variance of zir", "m^2", var.v[0] / points);
   }
 
   auto base = [&](const char* n, const char* l, const char* u, const FArray1& x, Series::Kind kind = Series::AtS) {

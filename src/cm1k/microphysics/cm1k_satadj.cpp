@@ -38,8 +38,8 @@ void SaturationAdjustment::adjust(Model& m) {
       qcnew = qcnew-dqv;
       tnew = tnew-dqv*t1;
       pnew = rho(i, j, k)*(c.rd+c.rv*qvnew)*tnew;
+      if (n == 100) { bad += 1; break; }                 // also if it converged just now, as in the Fortran
       if (!(Kokkos::fabs(tnew-tlast) > converge)) break;
-      if (n == 100) { bad += 1; break; }
       tlast = tnew;
       Real esl = 611.2_r*libm::exp( 17.67_r*( tnew-273.15_r )/( tnew-29.65_r ) );
       esl = Kokkos::fmin(esl, prs(i, j, k)*0.5_r);       // the pressure before the adjustment, as in the Fortran

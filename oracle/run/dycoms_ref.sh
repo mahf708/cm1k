@@ -16,7 +16,7 @@ T=$(python3 -c "print(float($steps*$dt))")
 set_nl() { [ "$(grep -cE "^ *$1 *=" namelist.input)" = 1 ] || { echo "namelist.input: no single line for $1"; exit 1; }; sed -i -E "s/^( *$1 *=) *[^,]*,/\1 $2,/" namelist.input; }
 for kv in nx=${NX:-32} ny=${NY:-32} ppnode=$np adapt_dt=0 dtl=$dt timax=$T tapfrq=$T rstfrq=$T output_format=2 output_filetype=1 restart_format=2 restart_filetype=2 "$@"; do
   set_nl "${kv%%=*}" "${kv#*=}"; done
-if [ -n "$RESTART" ]; then set_nl irst 1; set_nl rstnum "$IRST"; cp "$RESTART"/cm1rst_* .; fi
+if [ -n "$RESTART" ]; then set_nl irst 1; set_nl rstnum "${IRST:?}"; cp "$RESTART"/cm1rst_* .; fi
 export CM1_DUMP_DIR=$PWD/dump CM1_DUMP_STEPS=999999; unset CM1_DUMP_STAGES
 [ "$st" != - ] && export CM1_DUMP_STEPS=$st; [ "$sg" != - ] && export CM1_DUMP_STAGES=$sg
 rc=0; ${LAUNCH:-mpirun -n} "$np" "$exe" > cm1.log 2>&1 || rc=$?

@@ -70,7 +70,7 @@ InitConfig InitConfig::from_namelist(const Namelist& nl, const Config& c) {
   const bool dycoms = c.testcase == 4 || c.testcase == 5;
   if (dycoms != (ic.isnd == 15)) unported("testcase = " + std::to_string(c.testcase) + " with isnd = " + std::to_string(ic.isnd) + " (4 and 5 go with 15)");
   if (c.testcase == 0 && c.lspgrad != 0 && !c.lsforce_tv) unported("testcase = 0 with lspgrad = " + std::to_string(c.lspgrad) + " and without do_lsforce_tv");
-  if (ic.iwnd == 6 && c.testcase != 4) unported("iwnd = 6 with testcase = " + std::to_string(c.testcase) + " (only 4)");
+  if (c.sounding.empty() && ic.iwnd == 6 && c.testcase != 4) unported("iwnd = 6 with testcase = " + std::to_string(c.testcase) + " (only 4)");
   if (c.sounding.empty() && ic.iwnd != 6 && ic.iwnd != 9 && ic.iwnd != 10 && ic.iwnd != 11) unported("iwnd = " + std::to_string(ic.iwnd) + " (only 6, 9, 10 and 11)");
   if (ic.iinit < 0 || ic.iinit > 1) unported("iinit = " + std::to_string(ic.iinit) + " (only 0 and 1)");
   if (ic.irandp < 0 || ic.irandp > 1) unported("irandp = " + std::to_string(ic.irandp));
