@@ -121,13 +121,12 @@ its water and heat. Cloud base is the lowest level with 0.2% cloudy points, else
 Against cm1-ucla `a80574e`, single precision, CPU, DYCOMS RF02 (32 x 32 x 96, drizzle evaporating below cloud): every part of steps 1, 2 and 900 has the
 same bits, and a run from the start has them at steps 2, 300, 600 and 900 on 4 ranks. With the option off, the same comparison fails at step 900 in theta,
 pressure and vapour, so it does act there. Not compared: double precision, and the search for cloud base in cloudless fields, which takes theta and vapour
-from before the clipping. `homog_vapour = 0` (`&cm1k`, not in the Fortran) spreads only the cooling and leaves the vapour where the rain evaporated, to tell the two apart.
+from before the clipping. `homog_vapour = 0` (`&cm1k`, not in the Fortran) spreads only the cooling and leaves the vapour where the rain evaporated, to tell the two apart. With the option every column goes through the full scheme, also the clear ones.
 
 **Rounding.** The mean cooling of one step is 1e-5 to 1e-4 K, and the last digit of 290 K in single precision is 3e-5 K. All points of a level get the same
 increment, so the error does not average out. One GPU step of RICO (41 km, 35 droplets per cm3, hour 24): level means of theta were off by -6 to +11 microkelvin, up to a
 fifth of the cooling. `fix_homog_means = 1` (`&cm1k`) adds the means directly to theta, pressure and vapour, and leaves less than 1 microkelvin; it no longer has the Fortran's
 bits. `homog_vapour = 0` always does so: otherwise dry points would not be cooled at all, because the driver passes over changes below 1e-4 K where the vapour is unchanged.
- With the option every column goes through the full scheme, also the clear ones.
 
 ## Not ported
 
