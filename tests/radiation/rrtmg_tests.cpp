@@ -162,7 +162,7 @@ TEST_CASE("The ozone of RCEMIP", "[rrtmg]") {
   f.rcemip_ozone = true;
   auto ppm = [](double p) { return 3.6478*std::pow(p, 0.83209)*std::exp(-p/11.3515); };
   // layer means against a fine sum, as volume mixing ratio, also in the layer that ends at p = 0
-  for (const auto& [p1, p2] : {std::pair{1000.0, 990.0}, {100.0, 96.0}, {12.0, 8.0}, {8.0, 4.0}, {4.0, 0.0}}) {
+  for (const auto& [p1, p2] : std::vector<std::pair<double, double>>{{1000.0, 990.0}, {100.0, 96.0}, {12.0, 8.0}, {8.0, 4.0}, {4.0, 0.0}}) {
     double sum = 0;
     for (int n = 0; n < 2000; ++n) sum += ppm(p2+(n+0.5)/2000*(p1-p2))/2000;
     REQUIRE(double(f.ozone(Real(p1), Real(p2))*rrtmg::kAmdo)*1.0e6 == Approx(sum).epsilon(0.01));
@@ -215,7 +215,7 @@ TEST_CASE("The sun", "[radiation]") {
   REQUIRE(sun_at(late, 7, 0.0, 0.0_r).coszen != sun_at(o, 7, 0.0, 0.0_r).coszen);
   // rad_fixed_sza: the insolation of RCEMIP, 409.6 W/m2, at any time
   Namelist rce = testing::rico_case(18, 16);
-  for (const auto& [k, v] : {std::pair{"rad_fixed_sza", ".true."}, {"rad_sza_deg", "42.05"}, {"rad_fixed_solcon", "551.58"}}) rce.set(k, v);
+  for (const auto& [k, v] : std::vector<std::pair<const char*, const char*>>{{"rad_fixed_sza", ".true."}, {"rad_sza_deg", "42.05"}, {"rad_fixed_solcon", "551.58"}}) rce.set(k, v);
   for (const double t : {0.0, 40000.0}) {
     const Sun s = sun_at(Config::from_namelist(rce).radiation, 7, t, 60.0_r);
     REQUIRE(s.solcon == 551.58_r);
