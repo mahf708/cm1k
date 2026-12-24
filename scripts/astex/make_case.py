@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run directory for the ASTEX transition of the GASS/EUCLIPSE intercomparison (van der Dussen et al. 2013, doi 10.1002/jame.20033).
 
-  make_case.py astex_input_v5.nc DIR [--nx 128] [--hours 40] [--no-geostrophic-steps] [name=value ...]
+  make_case.py astex_input_v5.nc DIR [--nx 128] [--hours 40] [name=value ...]
 
 40 h from 13 June 1992, 00 UTC, 34 N 25 W, along the path of the air: drizzling stratocumulus over a sea that warms by 4.3 K.
 astex_input_v5.nc is the input file of the intercomparison. It is in raw_case_input.tar.gz of NCAR's public CCPP single column model:
@@ -10,11 +10,14 @@ Writes, in the format of docs/MAGPIE.md:
 
   input_grid_z       the 427 half levels of the file, those of the LES (15 m, 5 m from 645 to 2400 m, then stretched to 3016 m)
   input_sounding     theta_l, total water and wind at the start, up to 49 km (the radiation uses what is above the model)
-  lsforce_tv.dat     subsidence -D min(z, 1600 m), with D from 5e-6 to 1e-6 1/s; geostrophic wind, the same at all heights. No advection
+  lsforce_tv.dat     subsidence -D min(z, 1600 m), with D from 5e-6 to 1e-6 1/s; geostrophic wind, the same at all heights. No advection.
+                     The geostrophic wind of an hour of the file holds until the next one (in steps of 1 s, since cm1k interpolates): so held, and not
+                     interpolated, it turns the wind of the free air (ufa, vfa) by the Coriolis force as in the file, within 0.04 m/s over 40 h
   lsnudge_tv.dat, lsnudge_tv_rate.dat   the wind of the free air, only in the damping layer above 2400 m
   sst_tv.dat, namelist.input
 
-name=value replaces a value of the namelist below. The total water of the file is a specific humidity; cm1k gets q/(1 - q).
+name=value replaces a value of the namelist below. One roughness length for wind, heat and moisture, as in the paper (sfc_z0h).
+The total water of the file is a specific humidity; cm1k gets q/(1 - q).
 What the paper leaves open and is chosen here: start noise (0.1 K below 600 m), 1/600 s as the largest nudging rate of the wind in the damping layer.
 """
 import argparse, math, pathlib, re, sys
@@ -76,7 +79,7 @@ NAMELIST = """! {title}
  do_lsforce_tv = .true., do_lsnudge_tv = .true., do_sst_tv = .true.,
  /
  &cm1k
- fix_top_subsidence = 1, output_maps = 1, map_z1 = 200.0, map_z2 = 600.0, map_z3 = 1500.0,
+ sfc_z0h = 0.0002, fix_top_subsidence = 1, output_maps = 1, map_z1 = 200.0, map_z2 = 600.0, map_z3 = 1500.0,
  /
 """
 
@@ -95,8 +98,6 @@ def main(argv=None):
     ap.add_argument("out", type=pathlib.Path)
     ap.add_argument("--nx", type=int, default=128, help="columns in x and in y, 35 m apart")
     ap.add_argument("--hours", type=float, default=40.0)
-    ap.add_argument("--no-geostrophic-steps", action="store_true",
-                    help="geostrophic wind = wind of the free air (ufa, vfa). The file's ug and vg differ from it by up to 1.6 m/s from hour 2 to 35, with steps of up to 1.4 m/s in an hour")
     ap.add_argument("sets", nargs="*", metavar="name=value")
     a = ap.parse_intermixed_args(argv)
 
@@ -125,10 +126,11 @@ def main(argv=None):
     top = 1.05*faces[-1]
     zl = np.array([0.0, ZDIV, DAMP, DAMP + 400.0, top])
     wide = lambda c: np.repeat(c[:, None], len(zl), 1)
-    zero = np.zeros((len(t), len(zl)))
-    ug, vg = ("ufa", "vfa") if a.no_geostrophic_steps else ("ug", "vg")
-    write_profiles(a.out/"lsforce_tv.dat", title, ("wls", "thl_adv", "qt_adv", "u_adv", "v_adv", "ug", "vg"), t, zl,
-                   (-series("div")[:, None]*np.minimum(zl, ZDIV), zero, zero, zero, zero, wide(series(ug)), wide(series(vg))))
+    th = np.union1d(t, t[1:] - 1.0)                                              # each hour ends 1 s before the next
+    zero = np.zeros((len(th), len(zl)))
+    held = lambda n: wide(x(n).ravel()[np.searchsorted(tf, th, side="right") - 1])
+    write_profiles(a.out/"lsforce_tv.dat", title, ("wls", "thl_adv", "qt_adv", "u_adv", "v_adv", "ug", "vg"), th, zl,
+                   (-in_time(tf, x("div").ravel(), th, False)[:, None]*np.minimum(zl, ZDIV), zero, zero, zero, zero, held("ug"), held("vg")))
     # theta and vapour are not nudged: their rate is 0, their targets are the start
     start = lambda c: np.repeat(np.interp(zl, z, c)[None, :], len(t), 0)
     write_profiles(a.out/"lsnudge_tv.dat", title, ("th", "qv", "u", "v"), t, zl, (start(thl), start(r), wide(series("ufa")), wide(series("vfa"))))

@@ -212,6 +212,45 @@ TEST_CASE("No surface fluxes with isfcflx = 0", "[sgs]") {
   REQUIRE(testing::maxabs(m, species(m.state().qa, c.nqv), 0.0) == 0.0);
 }
 
+TEST_CASE("sfc_z0h: the roughness length for heat and moisture", "[sfc_z0h]") {
+  sfclayrev::Tables tables;
+  tables.build();
+  // warm water below air at 7.5 m, 10 m/s; the friction velocity settles in a few calls
+  auto call = [&](Real z0h, Real tsk) {
+    sfclayrev::Params p{};
+    p.cp = 1005.7_r; p.g = 9.81_r; p.rovcp = 287.04_r/1005.7_r; p.ep1 = 461.5_r/287.04_r-1.0_r; p.ep2 = 287.04_r/461.5_r;
+    p.karman = phys::karman; p.p1000mb = 100000.0_r; p.set_znt = true; p.z0h = z0h;
+    const sfclayrev::Input a{-1.0_r, -10.0_r, 290.0_r, 0.0102_r, 102810.0_r, 15.0_r, 102900.0_r, tsk, 1.23_r};
+    const Kokkos::View<Real[4], Device> r("r");
+    Kokkos::parallel_for("column", Kokkos::RangePolicy<Device::execution_space>(0, 1), KOKKOS_LAMBDA(int) {
+      Real znt = 2.0e-4_r, ust = 0.3_r, mol = 0.0_r;
+      sfclayrev::Output o{};
+      for (int n = 0; n < 30; ++n) o = sfclayrev::column(tables, p, a, znt, ust, mol);
+      r(0) = o.qfx; r(1) = o.fh+o.psih; r(2) = ust; r(3) = o.fm+o.psim;
+    });
+    return Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace(), r);
+  };
+  for (Real tsk : {293.0_r, 290.5_r}) {
+    const auto own = call(0.0_r, tsk), same = call(2.0e-4_r, tsk), tenth = call(2.0e-5_r, tsk);
+    // with the same length for all, the logarithm of the heat flux is that of the stress
+    REQUIRE(same(1) == same(3));
+    REQUIRE(double(tenth(1)) == Approx(std::log((7.5+2.0e-5)/2.0e-5)).epsilon(1.0e-5));
+    REQUIRE(own(2) == same(2));                 // the friction velocity does not know it
+    // van der Dussen et al. (2013): a tenth of the length takes 10 to 15% off the latent heat flux; one call at fixed air takes a little more
+    REQUIRE(double(tenth(0)/same(0)) > 0.78); REQUIRE(double(tenth(0)/same(0)) < 0.88);
+    REQUIRE(own(0) < 0.9_r*same(0));
+  }
+  Namelist nl = les_case(16, 16, 12);
+  nl.set("sfcmodel", "3");
+  REQUIRE(Config::from_namelist(nl).surface.z0h == 0.0_r);
+  nl.set("sfc_z0h", "2.0e-4");
+  REQUIRE(Config::from_namelist(nl).surface.z0h == 2.0e-4_r);
+  nl.set("sfcmodel", "1");
+  REQUIRE_THROWS(Config::from_namelist(nl));
+  nl.set("sfcmodel", "3"); nl.set("sfc_z0h", "-1.0");
+  REQUIRE_THROWS(Config::from_namelist(nl));
+}
+
 TEST_CASE("Options that are not ported are refused", "[sgs]") {
   const char* bad[][2] = {{"tconfig", "3"}, {"doimpl", "0"}, {"sfcmodel", "2"}, {"xland0", "1.0"}, {"oceanmodel", "2"},
                           {"cecd", "4"}, {"testcase", "13"}, {"sgsmodel", "0"}, {"sgsmodel", "2"}, {"horizturb", "1"},
