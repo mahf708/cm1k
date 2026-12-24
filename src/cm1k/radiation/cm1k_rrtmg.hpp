@@ -46,7 +46,9 @@ public:
   // The sounding the run started from (hPa with decreasing pressure, K, kg/kg).
   // Where it reaches above the model top it replaces the mean atmosphere and
   // the constant humidity used there otherwise.
-  void set_background(const std::vector<Real>& p, const std::vector<Real>& t, const std::vector<Real>& q);
+  // p_o3, o3: ozone (hPa, mass mixing ratio) for the whole atmosphere, in layers around these pressures, instead of RRTMG's annual mean.
+  void set_background(const std::vector<Real>& p, const std::vector<Real>& t, const std::vector<Real>& q,
+                      const std::vector<Real>& p_o3 = {}, const std::vector<Real>& o3 = {});
 
   // solcon: solar flux at the top of the atmosphere [W/m2]. Throws where the
   // Fortran stops. done(x) is called after each block, with the clear-sky heating.

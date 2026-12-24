@@ -38,7 +38,7 @@ TEST_CASE("Options of the shell runs are read", "[shells]") {
   REQUIRE((c.psolver == 2 && c.idiss == 1 && c.nudging.on && c.parcels.on));
   REQUIRE(c.bbc == 3);                    // bbc = 1 in the namelist, but there is a surface model
   REQUIRE(c.nudging.z.size() == c.nudging.qv.size());
-  const std::pair<const char*, const char*> bad[] = {{"stretch_z", "1"}, {"do_lsnudge_th", ".true."}, {"do_lsnudge_qv", ".false."},
+  const std::pair<const char*, const char*> bad[] = {{"stretch_z", "1"}, {"do_lsnudge_qv", ".false."},
     {"lsnudge_tau", "0.0"}, {"lsnudge_end", "200000.0"}, {"prcl_dxy", "0.0"}, {"prclfrq", "20.0"}};
   for (const auto& [k, v] : bad) {
     Namelist m = nl;
@@ -63,7 +63,7 @@ TEST_CASE("Nudging: towards the profile, above its lowest height, the same when 
   FArray1 t[2] = {FArray1("first", {1}, {nk}), FArray1("second", {1}, {nk})};
   for (auto& column : t) {
     const auto qten = m->ten().qten;
-    Kokkos::deep_copy(qten.view(), 0.0_r);
+    m->dyn().begin_tendencies();   // clears the tendencies, computes the domain means
     nudge.add_tendencies(*m);
     const auto x = column;
     Kokkos::parallel_for("column", Kokkos::RangePolicy<ExeSpace>(1, nk + 1), KOKKOS_LAMBDA(int k) { x(k) = qten(1, 1, k, nqv); });

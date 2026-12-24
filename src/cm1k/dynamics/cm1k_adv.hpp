@@ -63,7 +63,8 @@ struct Levels {
 
 // Port of adv.F (advs, advu, advv, advw) and pdef.F for doubly periodic
 // domains without terrain: 5th-order upwind fluxes, or WENO5 on every RK stage
-// (advweno = 1) or on the last one (advweno = 2); positive-definite limiter
+// (advweno = 1) or on the last one (advweno = 2); centred fluxes of 4th or 6th
+// order (hadvordrs = vadvordrs, hadvordrv = vadvordrv); positive-definite limiter
 // (pdscheme = 1); large-scale subsidence (wsub).
 //
 // On a GPU memory traffic limits all of this, so each point computes the
@@ -86,6 +87,9 @@ public:
   // all ranks. The other levels are zero before and after and are left alone.
   void moisture(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t, const std::vector<Levels>& levels);
   void tke(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t);
+
+  // Theta (K), vapour (kg/kg) and wind (of the grid) one level above the top, which subsidence brings in (fix_top_subsidence = 2)
+  void set_above(Real theta, Real qv, Real u, Real v) { m_above = {theta-phys::th0r, qv, u, v}; }
 
 private:
   Config m_c;

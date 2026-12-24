@@ -92,10 +92,14 @@ struct Tables {
 struct Params {
   Real cp, g, rovcp, ep1, ep2, karman, p1000mb;
   Real vsgd;            // subgrid gustiness of coarse grids (Mahrt and Sun 1995)
-  Real qsat_factor;     // saturation humidity over the sea relative to fresh water
-  Real min_wind;        // m/s, floor of the wind that makes the fluxes (0.1 in WRF)
+  Real qsat_factor = 1; // saturation specific humidity over the sea relative to fresh water
+  Real z0h;             // roughness length for heat and moisture; 0: that of the scheme
+  Real min_wind = 0.1_r; // m/s, floor of the wind that makes the fluxes (0.1 in WRF)
   bool set_znt;         // keep znt instead of the Charnock relation
 };
+
+// Saturation mixing ratio over the sea from that over fresh water: `factor` acts on the specific humidity. 1 keeps the bits
+KOKKOS_INLINE_FUNCTION Real salty(Real qvsat, Real factor) { return factor*qvsat/(1.0_r+(1.0_r-factor)*qvsat); }
 
 struct Input {
   Real u, v, t, qv, p;  // lowest model level; winds relative to the ground
@@ -119,7 +123,7 @@ KOKKOS_INLINE_FUNCTION Output column(const Tables& f, const Params& c, const Inp
   const Real qx = a.qv;
   const Real thvx = thx*(1.0_r+c.ep1*qx);
   const Real e1 = 0.6112_r*libm::exp(17.67_r*(a.tsk-273.15_r)/(a.tsk-29.65_r));
-  const Real qsfc = c.qsat_factor*(c.ep2*e1/(psfc-e1));
+  const Real qsfc = salty(c.ep2*e1/(psfc-e1), c.qsat_factor);
   o.cpm = c.cp*(1.0_r+0.8_r*qx);
   const Real za = 0.5_r*a.dz8w;
   const Real govrth = c.g/thx;
@@ -168,6 +172,7 @@ KOKKOS_INLINE_FUNCTION Output column(const Tables& f, const Params& c, const Inp
   Real z0t = 5.5e-5_r*pow_pos(restar, -0.60_r);
   z0t = Kokkos::fmin(z0t, 1.0e-4_r);
   z0t = Kokkos::fmax(z0t, 2.0e-9_r);
+  if (c.z0h > 0.0_r) z0t = c.z0h;
   auto psih_to = [&](Real z) {                  // psih between z0t and z + z0t
     if (zol == 0.0_r) return 0.0_r;
     const bool stable = zol > 0.0_r;

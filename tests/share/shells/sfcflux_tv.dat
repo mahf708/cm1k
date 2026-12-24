@@ -1,0 +1,6 @@
+Made-up surface fluxes for the unit tests (W/m2, positive upwards)
+3
+t shflx lhflx
+0.0 0.0 50.0
+40.0 200.0 450.0
+1000.0 -20.0 10.0

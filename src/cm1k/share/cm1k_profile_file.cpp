@@ -84,7 +84,7 @@ private:
   long m_line = 0;
 };
 
-double hash(std::initializer_list<const std::vector<double>*> all) {
+template <typename T> double hash(std::initializer_list<const std::vector<T>*> all) {
   std::uint64_t h = 1469598103934665603ull;       // FNV-1a over the numbers
   for (const auto* a : all)
     for (double x : *a) {
@@ -127,28 +127,31 @@ ProfileFile ProfileFile::read(const std::string& path, const std::vector<std::st
   return p;
 }
 
-SeriesFile SeriesFile::read(const std::string& path, const std::string& name) { return read_columns(path, {name})[0]; }
-
 std::vector<SeriesFile> SeriesFile::read_columns(const std::string& path, const std::vector<std::string>& names) {
   Reader r(path);
   std::vector<SeriesFile> s(names.size());
   r.text("the title");
   const int nt = r.counts("nt", 1)[0];
   if (nt < 2) r.fail("nt must be at least 2");
-  std::vector<std::string> all{"t"};
-  all.insert(all.end(), names.begin(), names.end());
-  r.names(all);
+  std::vector<std::string> header{"t"};
+  header.insert(header.end(), names.begin(), names.end());
+  r.names(header);
   for (int n = 0; n < nt; ++n) {
-    const auto v = r.numbers("row " + std::to_string(n + 1), names.size() + 1);
+    const auto v = r.numbers("row " + std::to_string(n + 1), 1 + names.size());
     if (n > 0 && !(v[0] > s[0].t.back())) r.fail("the times must increase");
-    for (std::size_t c = 0; c < names.size(); ++c) { s[c].t.push_back(v[0]); s[c].x.push_back(v[c + 1]); }
+    for (std::size_t c = 0; c < s.size(); ++c) { s[c].t.push_back(v[0]); s[c].x.push_back(v[c + 1]); }
   }
   r.end("row (nt = " + std::to_string(nt) + ")");
   return s;
 }
 
-double ProfileFile::checksum() const { return hash({&z, &t, &x}); }
-double SeriesFile::checksum() const { return hash({&t, &x}); }
+double ProfileFile::checksum() const { return hash<double>({&z, &t, &x}); }
+double checksum(std::initializer_list<const std::vector<Real>*> columns) { return hash<Real>(columns); }
+double SeriesFile::checksum() const { return hash<double>({&t, &x}); }
+double SeriesFile::at(double time, const std::string& what) const {
+  const auto [n, a] = time_interval(t, time, what);
+  return x[std::size_t(n)] + a*(x[std::size_t(n) + 1]-x[std::size_t(n)]);
+}
 
 double interpolate_height(const std::vector<double>& z, const double* p, double zt) {
   std::size_t j = 0;

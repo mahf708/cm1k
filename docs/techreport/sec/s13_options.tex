@@ -4,7 +4,8 @@ cm1k reads CM1's \fn{namelist.input} unchanged (\fn{share/cm1k_namelist.cpp}). E
 that changes what the model computes is checked in \fn{Config::from_namelist} or
 \fn{InitConfig::from_namelist}; a value that is not ported stops the run with
 ``\fn{cm1k: not ported: <option> = <value>}''. Options that only CM1's other code paths read are
-ignored. Table~\ref{tab:options} is the complete list of what is checked.
+ignored. A variable that cm1k needs and the namelist does not set stops the run, and so does one that CM1 does not know, also in \fn{--set}.
+Table~\ref{tab:options} lists what is checked, apart from the plainest conditions such as a positive grid spacing.
 
 \impl{share/cm1k_config.cpp}{Config::from_namelist, read_sgs, read_surface, read_radiation}
 \impl{init/cm1k_init.cpp}{InitConfig::from_namelist}
@@ -16,39 +17,53 @@ Option & Accepted & Notes\\
 \midrule\endfirsthead
 \toprule Option & Accepted & Notes\\ \midrule\endhead
 \multicolumn{3}{l}{\emph{Fixed by the scope}}\\
-\nl{psolver} & 3 & split-explicit compressible\\
 \nl{eqtset} & 2 & Bryan--Fritsch\\
 \nl{imoist} & 1 & \\
-\nl{idiff}, \nl{idiss}, \nl{rterm}, \nl{iptra} & 0 & no extra diffusion, dissipative heating, relaxation term, passive tracers\\
+\nl{idiff}, \nl{rterm}, \nl{iptra} & 0 & no extra diffusion, relaxation term, passive tracers\\
 \nl{hrdamp}, \nl{axisymm} & 0 & \\
 \nl{wbc}, \nl{ebc}, \nl{sbc}, \nl{nbc} & 1 & periodic\\
 \nl{stretch_x}, \nl{stretch_y} & 0 & uniform horizontal grid\\
-\nl{hadvordrs}, \nl{vadvordrs}, \nl{hadvordrv}, \nl{vadvordrv}, \nl{weno_order} & 5 & \\
+\nl{weno_order} & 5 & \\
 \nl{terrain_flag} & false & \\
 \nl{betaplane}, \nl{ipbl} & 0 & \\
-\nl{do_ib}, \nl{do_lsnudge}, \nl{do_recycle_*}, \nl{do_adapt_move} & false & \\
+\nl{do_ib}, \nl{do_recycle_*}, \nl{do_adapt_move} & false & \\
+\nl{do_lsforce}, \nl{do_qrfrc}, \nl{rad_fixed_sza}, \nl{rad_clearsky} & false & \\
+\nl{iconly} & 0 & \\
 \midrule
 \multicolumn{3}{l}{\emph{Dynamics and time}}\\
-\nl{cm1setup} & 0, 1 & 1: LES with the sub-grid scheme\\
-\nl{adapt_dt} & 0, 1 & 1 needs $n_x,n_y>3$ and is refused with \nl{doazimavg} or \nl{dohifrq}\\
+\nl{cm1setup} & 0, 1 & 1: LES with the sub-grid scheme; with a surface model it sets \nl{bbc=3}\\
+\nl{psolver} & 2, 3 & 3: vertically implicit acoustic steps; 2: explicit, needs \nl{stretch_z=0}, \S\ref{sec:time}\\
+\nl{adapt_dt} & 0, 1 & 1 needs $n_x,n_y>3$, \nl{viscosity} and \nl{pr_num}$\,>0$; refused with \nl{doazimavg}\\
+\nl{hadvordrs} = \nl{vadvordrs} & 4, 5, 6 & scalars and TKE; 4 and 6 are centred and need \nl{advwenos=0}, \S\ref{sec:faces}\\
+\nl{hadvordrv} = \nl{vadvordrv} & 4, 5, 6 & velocities; 4 and 6 need \nl{advwenov=0}\\
 \nl{advwenos}, \nl{advwenov} & 0, 1, 2 & \S\ref{sec:faces}\\
 \nl{apmasscon} & 0, 1 & \S\ref{sec:mass}\\
-\nl{irdamp} & 0, 1 & \S\ref{sec:forcing}; layer at most half the domain\\
-\nl{icor} & 0, 1 & \\
-\nl{lspgrad} & 0, 2 & 2: geostrophic wind\\
+\nl{irdamp} & 0, 1, 2 & \S\ref{sec:forcing}; 1 to the base state, 2 to the horizontal mean; layer at most half the domain. \nl{do_lsnudge_tv}, and \nl{do_lsnudge} of $u$, $v$ or $\theta$, turn 1 into 2\\
+\nl{icor} & 0, 1 & 0 sets \nl{fcor} to 0\\
+\nl{lspgrad} & 0, 1, 2 & 1: the base-state wind is geostrophic; 2: the wind of the case or file\\
+\nl{idiss} & 0, 1 & dissipative heating, \S\ref{sec:idiss}; 1 needs \nl{sgsmodel=1}\\
 \nl{imove} & 0, 1 & \nl{umove}, \nl{vmove} read only with 1\\
 \nl{kdiv}, \nl{alph}, \nl{fcor}, \nl{rdalpha}, \nl{zd} & any & \\
 \midrule
 \multicolumn{3}{l}{\emph{Case and initial state}}\\
-\nl{testcase} & 3, 7, 16 (initial state) & 4, 5, 10, 13, 14 refused outright; 16 needs \nl{isnd=16}\\
-\nl{isnd} & 16, 19, 20 & \fn{input\_sounding}; BOMEX, RICO soundings\\
-\nl{snd_thl_qt} & 0, 1 & 1 (sounding in $\theta_l$, $q_t$) only with \nl{isnd=16}, which implies it\\
-\nl{iwnd} & 9, 11 & BOMEX, RICO winds\\
+\nl{testcase} & 0, 3, 4, 5, 7, 16, 17, 20 & Table~\ref{tab:cases}. 4, 5: \nl{radopt=0}, \nl{ptype} 5 or 6. 20: \nl{sfcmodel=5}, \nl{isnd=7}. 0: \nl{lspgrad} other than 0 only with \nl{do_lsforce_tv}\\
+\nl{isnd} & 7, 15, 16, 19, 20 & 7, 16: \fn{input\_sounding} (7 with \nl{testcase} 0, 17, 20; 16 with 16, 17); 15: DYCOMS, only and always with \nl{testcase} 4, 5; 19: BOMEX; 20: RICO\\
+\nl{snd_thl_qt} & 0, 1 & 1: the file holds $\theta_l$, $q_t$. Implied by \nl{isnd=16}; with \nl{isnd=7} only for \nl{testcase=17} (\nl{testcase=0} with \nl{isnd=7} also needs \nl{radopt=0}). Needs \nl{ptype}$\,\ge1$\\
+\nl{iwnd} & 6, 9, 10, 11 & RF01 (only \nl{testcase=4}), BOMEX, RF02, RICO winds; not read with a sounding file\\
+\nl{pert_ztop}, \nl{pert_th_amp}, \nl{pert_qv_amp} & any & need \nl{irandp=1}; \nl{testcase=17} needs \nl{pert_ztop}, \S\ref{sec:init}\\
 \nl{iinit} & 0, 1 & 1: warm bubble\\
 \nl{irandp} & 0, 1 & \\
 \nl{iorigin} & 1, 2 & \\
 \nl{ibalance}, \nl{irst} & 0 & restarts use cm1k's own files (\S\ref{sec:io})\\
 \nl{stretch_z} & 0, 1, 3, 4 & \S\ref{sec:grid}\\
+\midrule
+\multicolumn{3}{l}{\emph{Forcing and nudging from files} (\S\ref{sec:tv}, \S\ref{sec:nudge})}\\
+\nl{do_lsforce_tv} & false, true & \fn{lsforce_tv.dat}; needs \nl{lspgrad=2}, \nl{icor=1}, \nl{testcase} 0 or 17\\
+\nl{do_lsnudge_tv} & false, true & \fn{lsnudge_tv.dat}, \fn{lsnudge_tv_rate.dat}\\
+\nl{do_sst_tv} & false, true & \fn{sst_tv.dat}, 250 to 320\,K; needs \nl{bbc=3}, not with \nl{testcase} 1, 2, 9, 11, 14, 16, 20\\
+\nl{do_sfcflux_tv} & false, true & cm1k only. \fn{sfcflux_tv.dat}, at most 2000\,W/m$^2$; needs \nl{isfcflx=1} and \nl{sfcmodel=5} or \nl{sfcmodel=1} with \nl{set_flx=1}, \nl{testcase} 0 or 17\\
+\nl{do_lsnudge}, \nl{do_lsnudge_u}, \nl{_v}, \nl{_th}, \nl{_qv} & false, true & one file, \fn{lsnudge_0001.dat}; not with the two options above that change the forcing or targets in time; $u$, $v$ need \nl{lspgrad=0}\\
+\nl{lsnudge_tau}, \nl{lsnudge_start}, \nl{lsnudge_end}, \nl{lsnudge_ramp_time} & any & s; $\tau>0$, ramp no longer than the nudging\\
 \midrule
 \multicolumn{3}{l}{\emph{Sub-grid turbulence}}\\
 \nl{sgsmodel} & 0, 1 & 1: TKE\\
@@ -60,35 +75,52 @@ Option & Accepted & Notes\\
 \nl{tbc} & 1 & \\
 \midrule
 \multicolumn{3}{l}{\emph{Surface} (\nl{bbc=3})}\\
-\nl{sfcmodel} & 1, 3 & \\
+\nl{sfcmodel} & 1, 3, 5 & 1: constant coefficients or fluxes, not with \nl{testcase} 1, 2, 9, 11, 14; 3: \S\ref{sec:surface}; 5: prescribed fluxes with \nl{testcase=20} or \nl{do_sfcflux_tv}, \S\ref{sec:most}, needs \nl{isfcflx=1}\\
 \nl{isfcflx}, \nl{set_znt} & 0, 1 & \\
 \nl{initsfc}, \nl{oceanmodel} & 1 & water of prescribed temperature\\
-\nl{lu0}, \nl{xland0}, \nl{pertflx} & 16, 2, 0 & \\
+\nl{lu0} & 16, 13 & 13 (forest, $z_0=0.5$\,m) only with \nl{sfcmodel=5} and \nl{radopt=0}\\
+\nl{xland0}, \nl{pertflx} & 2, 0 & \\
+\nl{lba_flx_const}, \nl{lba_shflx}, \nl{lba_lhflx} & any & \nl{testcase=20}: constant fluxes (default 161 and 343\,W/m$^2$) in place of the morning's; \nl{cnst_ust}$\,>0$ is required\\
 \nl{tsk0} & $\ge100$\,K & \\
 \nl{cecd} & 1, 2, 3 & \nl{sfcmodel=1}\\
-\nl{set_flx}, \nl{set_ust} & 0, 1 & \nl{sfcmodel=1}; refused with \nl{testcase} 1, 2, 9, 11, 14\\
+\nl{set_flx}, \nl{set_ust} & 0, 1 & \nl{sfcmodel=1}\\
 \nl{isftcflx} & 0 & \nl{sfcmodel=3}\\
 \midrule
 \multicolumn{3}{l}{\emph{Microphysics and radiation}}\\
-\nl{ptype} & 0, 1, 5 & 1 has no process and stops at start\\
+\nl{ptype} & 0, 1, 5, 6 & 1 has no process and stops at start; 6 (\S\ref{sec:satadj}) needs \nl{v_t=0}\\
 \nl{ihail}, \nl{irain} & 0, 1 & \nl{ptype=5}\\
 \nl{ndcnst} & $>0$ & cm$^{-3}$\\
 \nl{efall}, \nl{do_subcloud_homog} & 0, false & \\
 \nl{radopt} & 0, 2 & 2 needs \nl{ptype=5} and \nl{bbc=3}\\
 \nl{dtrad} & $>0$ & \\
 \midrule
+\multicolumn{3}{l}{\emph{Output that needs more than a switch}}\\
+\nl{iprcl} & 0, 1 & parcels, \S\ref{sec:parcels}; 1 needs \nl{prclfrq} = \nl{tapfrq} and the four \nl{prcl_*} values of the lattice\\
+\nl{output_sws} \dots\ \nl{output_shs} & 0, 1 & running extremes, \S\ref{sec:io}\\
+\midrule
 \multicolumn{3}{l}{\emph{cm1k only: group \fn{\&cm1k} or \fn{--set}; off by default unless marked (default 1)}}\\
 \nl{rad_full_sun} & 0, 1 & (default 1; \fn{\&param11} of cm1-ucla) light in the bands CM1 loses under a low top; \S\ref{sec:radiation}\\
-\nl{rad_index_seeds} & 0, 1 & McICA seeds from the column number\\
+\nl{rad_index_seeds} & 0, 1 & McICA seeds from the column number and the time step\\
 \nl{fix_swddni} & 0, 1 & retired: no effect (\fn{swddni} is bounded)\\
 \nl{tke_shear} & 0, 1 & shear production of TKE as in CM1 r21.1; \S\ref{sec:sgs}\\
 \nl{fix_wdiff} & 0, 1 & $w$ diffuses with $K_{mv}$ (\nl{tconfig=2}); \S\ref{sec:sgs}\\
 \nl{fix_free_slip} & 0, 1 & (default 1) zero stress at free-slip boundaries\\
 \nl{fix_calm_znt} & 0, 1 & (default 1) \nl{set_ust=1}: $z_0\le z_a$\\
-\nl{fix_cloud_start} & 0, 1 & (default 1) \nl{isnd=16}: the run starts with the cloud of the sounding\\
+\nl{fix_cloud_start} & 0, 1 & (default 1) sounding file in $\theta_l$, $q_t$: the run starts with its cloud\\
 \nl{fix_clip_water} & 0, 1 & (default 1) Morrison: negative condensate refilled from vapour, with its latent heat\\
-\nl{fix_top_subsidence} & 0, 1 & large-scale subsidence brings in air of the start profile at the top; CM1 has no inflow there, and vapour differences in the top level grow\\
 \nl{fix_bomex_cooling} & 0, 1 & \nl{testcase=3}: the radiative cooling falls to zero at 3000 m, as published, not at 2100 m\\
+\nl{fix_top_subsidence} & 0, 1, 2 & large-scale subsidence brings in air of the start profile at the top; CM1 has no inflow there, and vapour differences in the top level grow; 2: air of the nudging targets\\
+\nl{do_sun_tv}, \nl{do_rad_tv} & 0, 1 & position of the sun from \fn{sun\_tv.dat}; air above the model top, and ozone, from \fn{rad\_tv.dat}\\
+\nl{sfc_albedo}, \nl{sfc_emiss} & 0 to 1 & of the sea, for the radiation (default 0.08, 0.98)\\
+\nl{sfc_qsat_factor} & 0 to 1 & saturation specific humidity at the sea relative to fresh water (default 1)\\
+\nl{co2_ppm}, \nl{ch4_ppm}, \nl{n2o_ppm} & $\ge0$ & gases for RRTMG; default: its own values\\
+\nl{sfc_z0h} & 0 to 0.1\,m & \nl{sfcmodel=3}: roughness length for heat and moisture; 0: that of the scheme (\S\ref{sec:surface})\\
+\nl{lsnudge_zmin} & any & m; \nl{do_lsnudge} acts only above it (default 0)\\
+\nl{prcl_dxy}, \nl{prcl_dz}, \nl{prcl_z1}, \nl{prcl_z2}, \nl{prcl_start} & $>0$ & lattice (m) and start (s, default 0) of the parcels\\
+\nl{input_dir} & a path & directory of the case's input files, also \fn{--input-dir}; default: that of the namelist\\
+\nl{nodex} & $\ge0$ & ranks along $x$, a divisor of their number; 0 is CM1's choice\\
+\nl{rad_rcemip_ozone}, \nl{rad_no_cfc} & 0, 1 & ozone of RCEMIP (Wing et al.\ 2018); no CCl$_4$ and CFCs in the longwave\\
+\nl{sfc_min_wind} & 0 to 10\,m/s & \nl{sfcmodel=3}: least wind that makes the fluxes, gusts included (default 0.1)\\
 \nl{budgets} & 0, 1 & per-process budgets; changes no result\\
 \nl{output_maps} & 0, 1 & maps at \nl{map_z1}, \nl{map_z2}, \nl{map_z3}\\
 \bottomrule
@@ -97,13 +129,15 @@ Option & Accepted & Notes\\
 \subsection{The \texttt{cm1k\_run} command}
 
 \begin{verbatim}
-cm1k_run <namelist.input> [--out DIR] [--set name=value] [--steps N] [--dump]
-         [--restart DIR N | --restart-file F] [--io-hint K=V] [--checksum]
+cm1k_run <namelist.input> [--out DIR] [--set name=value] [--input-dir DIR]
+         [--steps N] [--dump] [--restart DIR N | --restart-file F]
+         [--io-hint K=V] [--checksum]
          [--member N] [--files N] [--restart-files N] [--background-io]
          [--stripes N] [--write-now] [--no-netcdf]
 \end{verbatim}
 \begin{description}[font=\normalfont\ttfamily]
 \item[--set name=value] overrides a namelist value (repeatable), e.g.\ \fn{--set nx=768}.
+\item[--input-dir DIR] where \fn{input_sounding}, \fn{input_grid_z}, \fn{lsforce_tv.dat} and the other input files are, if not beside the namelist.
 \item[--steps N] stops after step $N$ (default: \nl{timax}, or \nl{run_time} if positive).
 \item[--restart-file F] continues from a cm1k restart file; \fn{--restart DIR N} from a state
   dumped by the instrumented Fortran or by \fn{--dump}.

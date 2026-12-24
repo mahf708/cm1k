@@ -11,6 +11,7 @@
 #include "init/cm1k_init.hpp"
 #include "radiation/cm1k_radiation.hpp"
 #include "share/cm1k_profile_file.hpp"
+#include "surface/cm1k_sfclayrev.hpp"
 #include "surface/cm1k_surface.hpp"
 
 #include <cmath>
@@ -20,6 +21,7 @@
 #include <fstream>
 #include <functional>
 #include <limits>
+#include <sstream>
 
 using namespace cm1k;
 
@@ -343,11 +345,122 @@ TEST_CASE("Sea surface and trace gases: CM1's values unless set, and each option
     REQUIRE(salt > 0.8*fresh);
     REQUIRE(salt < 0.98*fresh);                      // the vapour of the air stays the same
   }
-  for (const auto& [k, v] : {std::pair<const char*, const char*>{"sfc_albedo", "6.0"}, {"sfc_emiss", "-0.1"}, {"sfc_qsat_factor", "98.0"}, {"co2_ppm", "-1.0"}}) {
+  const std::pair<const char*, const char*> bad[] = {{"sfc_albedo", "6.0"}, {"sfc_emiss", "-0.1"}, {"sfc_qsat_factor", "98.0"}, {"co2_ppm", "-1.0"}};
+  for (const auto& [k, v] : bad) {
     INFO(k);
     REQUIRE_THROWS(run({{k, v}}));
   }
   REQUIRE_THROWS(run({{"radopt", "0"}, {"co2_ppm", "414.0"}}));   // it would do nothing
+  // the factor acts on the specific humidity r/(1+r), not on the mixing ratio r: 0.024451 is not 0.98*0.025 = 0.0245
+  REQUIRE(sfclayrev::salty(0.025_r, 1.0_r) == 0.025_r);
+  const double salt = double(sfclayrev::salty(0.025_r, 0.98_r)), q = 0.98*0.025/1.025;
+  REQUIRE(salt == Approx(q/(1-q)).epsilon(10*tight));
+  REQUIRE(salt < 0.02449);
+}
+
+TEST_CASE("rad_tv.dat: the air above the model top and the ozone", "[config]") {
+  const auto d = testing::decomp(18, 16);
+  const Files f;
+  // 7 K/km to 16 km, 200 K above; vapour falls with height; ozone in a layer around 24 km. One block for each warming
+  auto file = [&](const std::vector<double>& warmer, const std::vector<double>& ozone, double lowest = 0) {
+    std::ostringstream s;
+    s.precision(9);
+    s << "made up\n61 " << warmer.size() << "\nz p t qv o3\n";
+    for (std::size_t n = 0; n < warmer.size(); ++n) {
+      s << 600.0*double(n) << "\n";
+      double p = 101500.0;
+      for (int k = 0; k <= 60; ++k) {
+        const double z = lowest+1000.0*k, t = std::max(300.0-0.007*z, 200.0);
+        if (k > 0) p *= std::exp(-9.81*1000.0/(287.0*std::max(300.0-0.007*(z-500.0), 200.0)));
+        s << z << " " << p << " " << t+warmer[n] << " " << std::max(0.015*std::exp(-z/2500.0), 3.0e-6) << " " << ozone[n]*(4.0e-8+1.0e-5*std::exp(-std::pow((z-26000.0)/8000.0, 2))) << "\n";
+      }
+    }
+    return s.str();
+  };
+  struct Out { std::uint64_t state; double gsw, glw; };
+  auto run = [&](const std::string& text, double until = 0) {
+    f.put("rad_tv.dat", text);
+    Namelist nl = testing::tv_case(18, 16);
+    nl.set("input_dir", f.dir);
+    if (!text.empty()) nl.set("do_rad_tv", ".true.");
+    nl.set("dtrad", "60.0");
+    Run r(nl, d);
+    while (r.m.mtime() < until) r.m.step();
+    auto at = [&](const char* n) { return double(r.m.fields().f2.at(n).to_host()(1, 1)); };
+    return Out{r.m.checksum(), at("gsw"), at("glw")};
+  };
+  const Out sounding = run(""), base = run(file({0}, {1}));
+  INFO(sounding.glw << " " << base.glw << " " << sounding.gsw << " " << base.gsw);
+  REQUIRE(base.glw == Approx(sounding.glw).epsilon(0.05));       // the sounding ends at 4 km, RRTMG's mean atmosphere follows
+  REQUIRE(base.gsw == Approx(sounding.gsw).epsilon(0.05));
+  const Out warm = run(file({5}, {1})), ozone = run(file({0}, {2}));
+  REQUIRE(warm.glw > base.glw+0.1);                              // little, below a moist 3.6 km
+  REQUIRE(ozone.gsw < 0.995*base.gsw);
+  // one block is constant in time; between two, linear: at the start only the first counts, later both
+  REQUIRE(run(file({0, 0}, {1, 1}), 70).state == run(file({0}, {1}), 70).state);
+  const Out first = run(file({0, 5}, {1, 2}));
+  REQUIRE(first.glw == base.glw);
+  REQUIRE(first.gsw == base.gsw);
+  REQUIRE(run(file({0, 5}, {1, 2}), 70).state != run(file({0}, {1}), 70).state);
+
+  REQUIRE_THROWS(run(file({200}, {1})));                          // too warm
+  REQUIRE_THROWS(run(file({0}, {100})));                          // ozone in other units
+  REQUIRE_THROWS(run(file({0}, {1}, 4000.0)));                    // starts above the model top
+  REQUIRE_THROWS(run("a\n2 1\nz p t qv o3\n0\n0 100000 300 0.01 0\n9000 100000 250 0.01 0\n"));    // the pressure does not fall
+  REQUIRE_THROWS(run("a\n2 1\nz p t qv o3\n0\n0 100000 300 0.01 0\n1000 90000 290 0.01 0\n"));     // too low
+  Namelist nl = testing::tv_case(18, 16);
+  nl.set("input_dir", f.dir); nl.set("do_rad_tv", ".true."); nl.set("radopt", "0");
+  REQUIRE_THROWS(Config::from_namelist(nl));                       // it would do nothing
+}
+
+TEST_CASE("fix_top_subsidence = 2: the air that comes in at the top is that of lsnudge_tv.dat, now", "[nudging]") {
+  const auto d = testing::decomp(18, 16);
+  const Files f;
+  f.put("lsnudge_tv_rate.dat", "made up\n2 1\nz rate_th rate_qv rate_u rate_v\n0.0\n0 0 0 0 0\n5000 0 0 0 0\n");
+  // the start profile, and shifts at 0 and 600 s
+  auto targets = [](double at0, double at600) {
+    std::ostringstream s;
+    s << "made up\n2 2\nz th qv u v\n";
+    for (const double x : {at0, at600})
+      s << (s.str().size() < 40 ? 0 : 600) << "\n0 " << 298+5*x << " " << 0.015+0.001*x << " " << -8+2*x << " " << -1-x
+        << "\n4000 " << 314+5*x << " " << 0.003+0.001*x << " " << -4+2*x << " " << -1-x << "\n";
+    return s.str();
+  };
+  auto top = [&](const char* fix, double at0, double at600) {     // the means of the top level after 4 steps of 3 s
+    f.put("lsnudge_tv.dat", targets(at0, at600));
+    Namelist nl = testing::tv_case(18, 16);
+    nl.set("input_dir", f.dir); nl.set("fix_top_subsidence", fix); nl.set("radopt", "0");
+    Run r(nl, d);
+    for (int n = 0; n < 4; ++n) r.m.step();
+    REQUIRE(r.m.mtime() == 12.0);
+    r.m.dyn().begin_tendencies();
+    const auto& m = r.m.dyn().means();
+    const std::size_t k = std::size_t(r.c.nz - 1);
+    return std::array<double, 4>{double(m.th_host[k]), double(m.qv_host[k]), double(m.u_host[k]), double(m.v_host[k])};
+  };
+  const Config c = Config::from_namelist(testing::tv_case(18, 16));
+  const double dz = double(c.dz), zf = dz*(c.nz - 1);
+  const double unit[4] = {5, 1.0e-3, 2, -1}, noise[4] = {1.0e-4, 1.0e-8, 1.0e-5, 1.0e-5};
+  const auto start = top("1", 0, 0), same = top("2", 0, 0), shifted = top("2", 1, 1), later = top("2", 0, 1), off = top("1", 1, 1);
+  double moved = 0, moved_later = 0;                              // subsidence, m, and the same times the shift at that time
+  for (double t : {0.0, 3.0, 6.0, 9.0}) {
+    const double w = 0.002*zf/1000*forcing_factor(t)*3.0;
+    moved += w; moved_later += w*t/600;
+  }
+  REQUIRE(off == start);                                           // 1 does not look at the targets
+  for (int q = 0; q < 4; ++q) {
+    INFO("quantity " << q);
+    REQUIRE(same[q] == Approx(start[q]).margin(q == 1 ? 1.0e-6 : noise[q]));   // the start interpolates relative humidity
+    REQUIRE(shifted[q]-same[q] == Approx(unit[q]*moved/dz).epsilon(0.1).margin(noise[q]));
+    if (q == 2 || q == 3) REQUIRE(later[q]-same[q] == Approx(unit[q]*moved_later/dz).margin(noise[q]));
+  }
+  Namelist nl = testing::tv_case(18, 16);
+  nl.set("fix_top_subsidence", "2");
+  REQUIRE_NOTHROW(Run(nl, d));
+  nl.set("do_lsnudge_tv", ".false.");
+  REQUIRE_THROWS(Config::from_namelist(nl));
+  nl.set("fix_top_subsidence", "3");
+  REQUIRE_THROWS(Config::from_namelist(nl));
 }
 
 TEST_CASE("testcase = 0 runs the files with radiation", "[config]") {
@@ -497,6 +610,41 @@ TEST_CASE("Any decomposition, and exact restart across the times of the files", 
   Model without(Config::from_namelist(off), d);
   without.add_default_processes();
   REQUIRE(contains(message([&] { without.load_restart(path); }), "cannot be switched off"));
+  MPI_Barrier(MPI_COMM_WORLD);
+  if (d.myid == 0) std::remove(path.c_str());
+}
+
+TEST_CASE("Exact restart with the sun, the air above and the inflow at the top from files", "[restart]") {
+  const Files f;
+  f.put("sun_tv.dat", "made up\n2\nt lat lon\n0 18.0 -61.5\n600 10.0 -46.5\n");
+  f.put("rad_tv.dat", "made up\n4 2\nz p t qv o3\n0\n0 101500 300 0.015 4e-8\n5000 55000 268 0.003 5e-8\n16000 10000 200 3e-6 2e-7\n30000 1200 225 3e-6 1e-5\n"
+                      "600\n0 101400 303 0.016 5e-8\n5000 55100 273 0.005 7e-8\n16000 10100 205 4e-6 4e-7\n30000 1210 230 3e-6 1.2e-5\n");
+  Namelist nl = testing::tv_case(18, 16);
+  nl.set("input_dir", f.dir); nl.set("dtrad", "12.0");
+  for (const char* k : {"do_sun_tv", "do_rad_tv"}) nl.set(k, ".true.");
+  nl.set("fix_top_subsidence", "2"); nl.set("sfc_qsat_factor", "0.98");
+  const Decomp d = testing::decomp(18, 16), s = Decomp::serial(18, 16);
+  Run m(nl, d), one(nl, s);
+  const std::string path = "time_varying_files_real" + std::to_string(sizeof(Real)) + "_np" + std::to_string(d.numprocs) + ".nc";
+  for (int n = 0; n < 6; ++n) { m.m.step(); one.m.step(); }      // between two calls of the radiation
+  m.m.write_restart(path);
+  for (int n = 0; n < 8; ++n) { m.m.step(); one.m.step(); }
+  const auto end = m.m.restart_checksums();
+  REQUIRE(end == one.m.restart_checksums());
+  for (const Decomp& to : {d, s}) {
+    Model again(m.c, to);
+    again.add_default_processes();
+    REQUIRE(again.load_restart(path).changed.empty());
+    for (int n = 0; n < 8; ++n) again.step();
+    REQUIRE(again.restart_checksums() == end);
+  }
+  Namelist other = nl;                                             // another file: the restart says so
+  f.put("rad_tv.dat", "made up\n2 1\nz p t qv o3\n0\n0 101500 300 0.015 4e-8\n30000 1200 225 3e-6 1e-5\n");
+  Model changed(Config::from_namelist(other), d);
+  changed.add_default_processes();
+  bool named = false;
+  for (const auto& c : changed.load_restart(path).changed) named = named || contains(c, "rad_tv");
+  REQUIRE(named);
   MPI_Barrier(MPI_COMM_WORLD);
   if (d.myid == 0) std::remove(path.c_str());
 }

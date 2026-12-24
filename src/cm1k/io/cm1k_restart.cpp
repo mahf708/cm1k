@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <set>
 #include <sstream>
@@ -151,12 +152,12 @@ Numbers options(const Config& c) {
   return {{"dx", c.dx}, {"dy", c.dy}, {"dz", c.dz}, {"ptype", c.ptype}, {"testcase", c.testcase}, {"cm1setup", c.cm1setup},
           {"dtl", c.dtl}, {"sgsmodel", c.sgsmodel}, {"radopt", c.radopt}, {"apmasscon", c.apmasscon}, {"irdamp", c.irdamp},
           {"icor", c.icor}, {"lspgrad", c.lspgrad}, {"bbc", c.bbc}, {"tbc", c.tbc}, {"advwenos", c.advwenos},
-          {"advwenov", c.advwenov}, {"fcor", c.fcor}, {"kdiv", c.kdiv}, {"alph", c.alph}, {"rdalpha", c.rdalpha}, {"zd", c.zd},
+          {"advwenov", c.advwenov}, {"advords", c.advords}, {"advordv", c.advordv}, {"fcor", c.fcor}, {"kdiv", c.kdiv}, {"alph", c.alph}, {"rdalpha", c.rdalpha}, {"zd", c.zd},
           {"imove", c.imove}, {"umove", c.umove}, {"vmove", c.vmove}, {"ihail", c.ihail}, {"irain", c.irain}, {"ndcnst", c.ndcnst},
           {"tconfig", t.tconfig}, {"ramp_sgs", t.ramp_sgs}, {"ramp_time", t.ramp_time}, {"sfcmodel", f.sfcmodel},
           {"isfcflx", f.isfcflx}, {"cecd", f.cecd}, {"set_flx", f.set_flx}, {"set_znt", f.set_znt}, {"set_ust", f.set_ust},
           {"cnstcd", f.cnstcd}, {"cnstce", f.cnstce}, {"cnst_shflx", f.cnst_shflx}, {"cnst_lhflx", f.cnst_lhflx},
-          {"cnst_znt", f.cnst_znt}, {"cnst_ust", f.cnst_ust}, {"tsk0", f.tsk0},
+          {"cnst_znt", f.cnst_znt}, {"sfc_z0h", f.z0h}, {"cnst_ust", f.cnst_ust}, {"tsk0", f.tsk0},
           {"viscosity", c.viscosity}, {"pr_num", c.pr_num}, {"output_rain", c.output_rain},
           {"adapt_dt", c.adapt_dt}, {"tapfrq", c.tapfrq}, {"rstfrq", c.rstfrq}, {"statfrq", c.statfrq}, {"diagfrq", c.diagfrq},
           {"dtrad", r.dtrad}, {"ctrlat", r.ctrlat}, {"ctrlon", r.ctrlon}, {"year", r.year}, {"month", r.month}, {"day", r.day},
@@ -164,10 +165,12 @@ Numbers options(const Config& c) {
           {"rad_index_seeds", r.index_seeds}, {"tke_shear", c.tke_shear}, {"fix_wdiff", c.fix_wdiff}, {"fix_free_slip", c.fix_free_slip}, {"fix_calm_znt", c.fix_calm_znt},
           {"input_sounding", c.sounding.checksum()}, {"sounding_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}, {"lsforce_tv", sum(c.lsforce_tv)}, {"lsnudge_tv", sum(c.lsnudge_tv)}, {"lsnudge_tv_rate", sum(c.lsnudge_rate)},
           {"sst_tv", sum(c.sst_tv)}, {"fix_cloud_start", c.fix_cloud_start}, {"fix_clip_water", c.fix_clip_water}, {"fix_top_subsidence", c.fix_top_subsidence},
-          {"sun_lat_tv", sum(r.lat_tv)}, {"sun_lon_tv", sum(r.lon_tv)}, {"sfc_albedo", r.albedo}, {"sfc_emiss", r.emiss}, {"co2_ppm", r.co2_ppm}, {"ch4_ppm", r.ch4_ppm},
+          {"rad_tv", sum(r.above_tv)}, {"sun_lat_tv", sum(r.lat_tv)}, {"sun_lon_tv", sum(r.lon_tv)}, {"sfc_albedo", r.albedo}, {"sfc_emiss", r.emiss}, {"co2_ppm", r.co2_ppm}, {"ch4_ppm", r.ch4_ppm},
           {"n2o_ppm", r.n2o_ppm}, {"sfc_qsat_factor", f.qsat_factor},
-          {"psolver", c.psolver}, {"idiss", c.idiss}, {"lsnudge_qv", c.nudging.on}, {"lsnudge_tau", c.nudging.tau}, {"lsnudge_zmin", c.nudging.zmin},
+          {"psolver", c.psolver}, {"idiss", c.idiss}, {"lsnudge_qv", c.nudging.do_qv}, {"lsnudge_tau", c.nudging.tau}, {"lsnudge_zmin", c.nudging.zmin},
           {"lsnudge_start", c.nudging.start}, {"lsnudge_end", c.nudging.end}, {"prcl_start", c.parcels.start},
+          {"lsnudge_ramp_time", c.nudging.ramp}, {"lsnudge_file", c.nudging.checksum}, {"lsnudge_u", c.nudging.do_u}, {"lsnudge_v", c.nudging.do_v}, {"lsnudge_th", c.nudging.do_th},
+          {"lu0", f.lu0}, {"lba_flx_const", f.lba_const}, {"lba_shflx", f.lba_shflx}, {"lba_lhflx", f.lba_lhflx}, {"shflx_tv", sum(c.shflx_tv)}, {"lhflx_tv", sum(c.lhflx_tv)},
           {"rad_fixed_sza", r.fixed_sza}, {"rad_sza_deg", r.sza_deg}, {"rad_fixed_solcon", r.fixed_solcon}, {"rad_rcemip_ozone", r.rcemip_ozone},
           {"rad_no_cfc", r.no_cfc}, {"sfc_min_wind", f.min_wind}, {"fix_bomex_cooling", c.fix_bomex_cooling}};
 }
@@ -655,11 +658,15 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
   if (checksum_of(numbers) != get_checksum(f, NcFile::global)) damaged("header");
   r->numbers.insert(numbers.begin(), numbers.end());
   const auto now = options(m_c);
+  // what a file without the name was run with: it is from before the option
+  const std::map<std::string, double> before_option = {{"fix_free_slip", 0}, {"fix_calm_znt", 0}, {"fix_clip_water", 0}, {"fix_top_subsidence", 0}, {"sfc_z0h", 0},
+                                                       {"advords", 5}, {"advordv", 5}, {"rad_tv", 0}, {"sun_lat_tv", 0}, {"sun_lon_tv", 0},
+                                                       {"sfc_albedo", double(8.0_r/100.0_r)}, {"sfc_emiss", double(0.98_r)}, {"co2_ppm", -1}, {"ch4_ppm", -1}, {"n2o_ppm", -1}, {"sfc_qsat_factor", 1}};
   for (std::size_t n = 0; n < now.size(); ++n) {
     const auto& [name, v] = now[n];
     auto old = r->numbers.find(name);
-    // corrections that are on by default now: a file without the name is from before the option, so without the correction
-    if (old == r->numbers.end() && (name == "fix_free_slip" || name == "fix_calm_znt" || name == "fix_clip_water")) old = r->numbers.emplace(name, 0.0).first;
+    if (const auto before = before_option.find(name); old == r->numbers.end() && before != before_option.end())
+      old = r->numbers.emplace(name, before->second).first;
     if (old != r->numbers.end() && old->second == v) continue;
     if (n < kRequired) throw std::runtime_error("cm1k restart: " + path + " was written with another " + name);
     if (old == r->numbers.end()) continue;     // an option that the old version did not have

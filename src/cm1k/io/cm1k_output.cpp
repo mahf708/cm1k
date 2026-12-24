@@ -25,7 +25,7 @@ namespace {
 
 const char* species_long_name(const std::string& q) {
   static const std::map<std::string, const char*> names{
-      {"qv", "water vapor mixing ratio"}, {"qc", "cloud water mixing ratio"}, {"qr", "rain water mixing ratio"},
+      {"qv", "water vapor mixing ratio"}, {"qc", "cloud water mixing ratio"}, {"ql", "liquid water mixing ratio"}, {"qr", "rain water mixing ratio"},
       {"qi", "cloud ice mixing ratio"}, {"qs", "snow mixing ratio"}, {"qg", "graupel/hail mixing ratio"},
       {"nci", "cloud ice number concentration"}, {"ncs", "snow number concentration"}, {"ncr", "rain number concentration"},
       {"ncg", "graupel/hail number concentration"}};
@@ -169,6 +169,7 @@ void Output::choose_variables() {
     const std::string f = s.field, sw = s.sw;
     if (!on(s.sw, s.level) || (!moist && sw == "output_rain") || (!radiation && sw == "output_radten")) continue;
     if (f.back() == '2' && m.config().imove != 1 && (f == "rain2" || f.size() == 4)) continue;      // translated with the ground
+    if ((f == "t2" || f == "q2") && m.config().surface.sfcmodel == 5) continue;      // cm1most does not compute them
     if (f == "cref") {
       const auto z = ReflectivityField::of(m);
       if (!z) { missing(s.name); continue; }
@@ -250,9 +251,10 @@ void Output::choose_variables() {
       return {1, 0};
     };
     const std::pair<int, int> none{1, 0}, ice = c.nqs1 > 0 ? std::pair<int, int>{c.nqs1, c.nqs2} : none, liquid = c.nql1 > 0 ? std::pair<int, int>{c.nql1, c.nql2} : none;
+    const std::pair<int, int> cloud = c.nqc > 0 ? std::pair<int, int>{c.nqc, c.nqc} : none;   // ptype = 6: "ql"
     if (on("output_wpaths")) {
-      path("cwp", "cloud water path (qc only)", number("qc"));
-      path("lwp", "liquid water path (qc+qr; differs from CF clwvi)", number("qc"), number("qr"));
+      path("cwp", "cloud water path (qc only)", cloud);
+      path("lwp", "liquid water path (qc+qr; differs from CF clwvi)", cloud, number("qr"));
       if (ice.second >= ice.first) path("fwp", "frozen water path (all ice species)", ice);
       if (on("output_wpaths", 2)) path("tcwp", "total condensate water path (all liquid + all ice)", liquid, ice);
       path("pwat", "water vapor path (qv only; CF: prw, precipitable water)", {c.nqv, c.nqv});
@@ -306,8 +308,7 @@ void Output::choose_variables() {
     if (moist) {
       const auto qv = species(st.qa, nqv);
       map("qv1", "water vapor mixing ratio at the lowest scalar level", "kg/kg", KOKKOS_LAMBDA(int i, int j, int) { return qv(i, j, 1); });
-      int nqc = 0;
-      for (int n = 1; n <= m.config().numq; ++n) if (m.config().qname[size_t(n - 1)] == "qc") nqc = n;
+      const int nqc = m.config().nqc;
       if (nqc > 0) {
         const auto qc = species(st.qa, nqc);
         map("ctop", "top of the highest layer with qc >= 1e-5 kg/kg (0: no cloud)", "m", KOKKOS_LAMBDA(int i, int j, int) {
@@ -410,10 +411,11 @@ void Output::put_config(NcFile& f) const {
   if (c.radopt == 2) f.att(G, "rad_full_sun", int(c.radiation.full_sun));
   // other settings that CM1 does not have, if on
   const std::pair<const char*, bool> settings[] = {{"rad_index_seeds", c.radiation.index_seeds}, {"budgets", c.budgets}, {"tke_shear", c.tke_shear == 1},
-      {"fix_wdiff", c.fix_wdiff}, {"fix_top_subsidence", c.fix_top_subsidence}, {"fix_bomex_cooling", c.fix_bomex_cooling},
+      {"fix_wdiff", c.fix_wdiff}, {"fix_bomex_cooling", c.fix_bomex_cooling},
       {"rad_fixed_sza", c.radiation.fixed_sza}, {"rad_rcemip_ozone", c.radiation.rcemip_ozone}, {"rad_no_cfc", c.radiation.no_cfc},
-      {"do_lsforce_tv", bool(c.lsforce_tv)}, {"do_lsnudge_tv", bool(c.lsnudge_tv)}, {"do_sst_tv", bool(c.sst_tv)}, {"do_sun_tv", bool(c.radiation.lat_tv)}, {"snd_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}};
+      {"do_lsforce_tv", bool(c.lsforce_tv)}, {"do_lsnudge_tv", bool(c.lsnudge_tv)}, {"do_sst_tv", bool(c.sst_tv)}, {"do_sun_tv", bool(c.radiation.lat_tv)}, {"do_rad_tv", bool(c.radiation.above_tv)}, {"do_sfcflux_tv", bool(c.shflx_tv)}, {"snd_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}};
   for (const auto& [n, on] : settings) if (on) f.att(G, n, 1);
+  if (c.fix_top_subsidence) f.att(G, "fix_top_subsidence", c.fix_top_subsidence);
   // on by default since cm1-ucla 1915afa: always written
   f.att(G, "fix_free_slip", int(c.fix_free_slip));
   f.att(G, "fix_calm_znt", int(c.fix_calm_znt));
@@ -432,7 +434,7 @@ void Output::put_config(NcFile& f) const {
       {"cgs1", g.cgs1}, {"cgs2", g.cgs2}, {"cgs3", g.cgs3}, {"cgt1", g.cgt1}, {"cgt2", g.cgt2}, {"cgt3", g.cgt3}, {"rd", k.rd}, {"rv", k.rv},
       {"cp", k.cp}, {"g", k.g}, {"p00", phys::p00}, {"lv1", k.lv1}, {"lv2", k.lv2}};
   for (const auto& [n, v] : reals) f.att(G, n, float(v));
-  for (const char* n : {"ctrlat", "ctrlon", "cnst_znt", "dtrad", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm", "sfc_qsat_factor", "sfc_min_wind", "rad_sza_deg", "rad_fixed_solcon"}) if (m_nl.has(n)) f.att(G, n, float(m_nl.getr(n)));
+  for (const char* n : {"ctrlat", "ctrlon", "cnst_znt", "dtrad", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm", "sfc_qsat_factor", "sfc_z0h", "sfc_min_wind", "rad_sza_deg", "rad_fixed_solcon"}) if (m_nl.has(n)) f.att(G, n, float(m_nl.getr(n)));
 }
 
 #ifdef CM1K_HAVE_MPI
