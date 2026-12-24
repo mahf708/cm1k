@@ -5,9 +5,9 @@ On 2 February 2020 the trade cumulus east of Barbados formed "flowers": stratifo
 ([14218605](https://doi.org/10.5281/zenodo.14218605)). This report runs their setup with cm1k and compares it with those four.
 
 **Verdict: cm1k makes flowers, but the first cloud event is weak and the second strong.** In the first event (hours 54 to 72) the liquid water path peaks at 15 g/m²,
-inside the 13 to 41 g/m² of the four LES, while the rain is at or below the least of them (0.06 and 0.15 mm/day in two members, 0.16 to 1.1 in the others). After hour 72 the clouds grow again and by hour 83 the largest is wider than MONC's. Total rain is inside their range.
+inside the 13 to 41 g/m² of the four LES, while the rain is at or below the least of them (0.06 and 0.15 mm/day in two members, 0.16 to 1.1 in the others). After hour 72 the clouds grow again; by hour 83 the largest is 27 km wide in one member and 39 km in the other, against 17 km in MONC. Total rain is inside their range.
 Moisture gathers in patches about five hours later than in MONC. We do not know why. MONC is ahead already at hour 48, and cm1k's motion near the sea is the weakest of all five models from hour 2; the WENO weights on momentum do that, but it is not shown that they also delay the patches.
-**Not done yet:** the last hours of the second member, a large run with other settings for momentum advection and mixing, and a larger domain.
+**Not done yet:** a large run with other settings for momentum advection and mixing, and a larger domain.
 
 ## Runs
 
@@ -60,7 +60,7 @@ The paper gives about 30 km for its LES and about 55 km for the observed flowers
 
 ## Is it chance?
 
-A second member of the full run, with other random numbers (to hour 72 here):
+A second member of the full run, with other random numbers. First event:
 
 | | First member | Second member | Seifert-Beheng from hour 48 | MONC |
 |---|---|---|---|---|
@@ -74,8 +74,19 @@ A second member of the full run, with other random numbers (to hour 72 here):
 | Largest rain, hours 54 to 72 (mm/day) | 0.06 | 0.15 | 0.15 | 0.46 |
 | Rain, hours 48 to 72 (mm) | 0.010 | 0.037 | 0.035 | 0.094 |
 
-**The slow build-up is not chance, the size of the clouds after it is.** Until hour 63 the two members agree within 5 to 12% in the spread of vapour, and MONC has two to four times as much from hour 54 on. Once it rains they part: at hour 72 the largest cloud is 4.7 km in one and 25.3 km in the other.
+**The slow build-up is not chance, the size of the clouds after it is.** Until hour 63 the two members agree within 12% in the spread of vapour, and MONC has two to four times as much from hour 54 on. Once it rains they part: at hour 72 the largest cloud is 4.7 km in one and 25.3 km in the other.
 Cloud size and rain after about hour 64 therefore say little about a model when there is one run, in the paper as here. The spread of vapour before that is the safer measure.
+
+Second event, hours 72 to 83:
+
+| | First member | Second member | MicroHH | SAM-UW | DALES | MONC |
+|---|---|---|---|---|---|---|
+| Largest LWP (g/m²) | 26.8 | 28.0 | 36.7 | 19.2 | 13.2 | 15.5 |
+| Largest rain (mm/day) | 0.64 | 0.58 | 0.98 | 0.32 | 0.14 | 0.26 |
+| Rain, whole run (mm) | 0.147 | 0.188 | 0.328 | 0.145 | 0.056 | 0.115 |
+| Largest cloud (km) | 27.5 | 39.2 | no maps | no maps | no maps | 17.4 |
+
+Both members have a strong second event, behind MicroHH only. The size of the clouds is again a matter of chance: the second member keeps its large clouds from the first event, the first member loses them.
 
 ## Why the first event is weak
 
@@ -199,8 +210,7 @@ The paper has no test of domain size, and its flowers are half as wide as the ob
 ## Open
 
 1. Momentum without WENO weights together with one mixing length in the large box, to hour 66 (submitted).
-2. The second member to hour 83.
-3. A larger domain.
+2. A larger domain.
 
 ## Scripts
 
