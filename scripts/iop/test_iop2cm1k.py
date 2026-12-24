@@ -115,7 +115,8 @@ with tempfile.TemporaryDirectory() as tmp:
         ("starts too early", {}, ("--start", "2013-07-20T23:00", "--hours", 2, "--top", 4000), "the run needs"),
         ("top too high", {}, ("--hours", 6, "--top", 30000), "below --top"),
         ("no omega", {"drop": ("omega",)}, ("--hours", 6, "--top", 4000), "no omega"),
-        ("no divT3d", {"drop": ("divT3d",)}, ("--hours", 6, "--top", 4000, "--advection", "total"), "no divT3d"),
+        ("no total advection", {"drop": ("divT3d",)}, ("--hours", 6, "--top", 4000, "--advection", "total"), "no vertdivT"),
+        ("steady, start outside", {}, ("--start", "2013-07-20T00:00", "--hours", 6, "--top", 4000, "--steady"), "which is outside"),
         ("one time", {"times": (0,)}, ("--top", 4000), "--hours"),
         ("bad Tg", {"Tg": -9999.0}, ("--hours", 6, "--top", 4000), "--sst"),
         ("missing wind", {"u": np.nan}, ("--hours", 6, "--top", 4000, "--nudge-uv", 3), "u is missing")):
@@ -130,16 +131,17 @@ with tempfile.TemporaryDirectory() as tmp:
     make(d/"iop.nc")
     run(d, "--hours", 6, "--top", 4000); pa = (o/"lsforce_tv.dat").read_text()
     make(d/"iop.nc", drop=("Tg",), lev=lev/100)
-    f = netcdf_file(d/"sst.nc", "w")
-    for n, s in (("time", 3), ("lat", 2), ("lon", 3)): f.createDimension(n, s)
-    for n, x in (("time", [201.0, 202.0, 365.0]), ("lat", [10.0, 27.0]), ("lon", [0.0, 224.0, 300.0])): f.createVariable(n, "d", (n,))[:] = x
-    f.variables["time"].units = "days since 2013-01-01 00:00:00"; f.variables["time"].calendar = "365_day"
-    x = np.full((3, 2, 3), 5.0); x[:, 1, 1] = [17.0, 21.0, 0.0]
-    f.createVariable("SST_cpl", "d", ("time", "lat", "lon"))[:] = x
-    f.close()
-    run(d, "--hours", 6, "--top", 4000, "--sst-file", d/"sst.nc")           # 21 July is day 201 after 1 January
-    w = (o/"sst_tv.dat").read_text().split("\n")
-    check("SST file", near(w[3].split(), [0, 290.15], 1e-4) and near(w[4].split(), [21600, 291.15], 1e-4))
+    for epoch, day in (("2013-01-01 00:00:00", 201.0), ("2013-01-01T12:00:00", 200.5), ("2013-01-01", 201.0)):
+      f = netcdf_file(d/"sst.nc", "w")
+      for n, s in (("time", 3), ("lat", 2), ("lon", 3)): f.createDimension(n, s)
+      for n, x in (("time", [day, day + 1, 365.0]), ("lat", [10.0, 27.0]), ("lon", [0.0, 224.0, 300.0])): f.createVariable(n, "d", (n,))[:] = x
+      f.variables["time"].units = "days since " + epoch; f.variables["time"].calendar = "365_day"
+      x = np.full((3, 2, 3), 5.0); x[:, 1, 1] = [17.0, 21.0, 0.0]
+      f.createVariable("SST_cpl", "d", ("time", "lat", "lon"))[:] = x
+      f.close()
+      run(d, "--hours", 6, "--top", 4000, "--sst-file", d/"sst.nc")           # 21 July is day 201 after 1 January
+      w = (o/"sst_tv.dat").read_text().split("\n")
+      check("SST file, " + epoch, near(w[3].split(), [0, 290.15], 1e-4) and near(w[4].split(), [21600, 291.15], 1e-4))
     check("levels in hPa", (o/"lsforce_tv.dat").read_text() == pa)
     make(d/"iop.nc", times=(0,))
     run(d, "--hours", 10, "--top", 4000)
