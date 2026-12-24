@@ -1,0 +1,52 @@
+columns: KE, Beff, VN, Beff+VN; members [0, 1, 2, 3, 4, 5]
+===== deep
+counts wet [3410, 2796, 2931, 3060, 3166, 3038] dry [2426, 2517, 4007, 2754, 2534, 3562]
+base                               peak: wet   5.30   3.32   2.63   5.94 | dry   6.51   3.65   3.83   7.48 | d-w   1.21   0.33   1.21   1.54   end: wet   0.40   1.74   0.14   1.89 | dry   0.45   1.73   1.03   2.75 | d-w   0.05  -0.02   0.88   0.86
+authors' w<0 and net 500 m         peak: wet   5.30   3.32   2.62   5.94 | dry   6.49   3.66   3.84   7.50 | d-w   1.20   0.34   1.22   1.56   end: wet   0.43   1.73   0.19   1.92 | dry   0.47   1.70   1.07   2.76 | d-w   0.04  -0.03   0.88   0.84
+whole descents only                peak: wet   5.64   3.47   2.83   6.31 | dry   6.91   3.83   4.03   7.87 | d-w   1.26   0.36   1.20   1.56   end: wet   0.32   1.76   0.07   1.83 | dry   0.34   1.78   0.85   2.63 | d-w   0.02   0.02   0.78   0.80
+forces shifted -30 s               peak: wet   5.30   4.27   4.82   9.09 | dry   6.51   4.90   6.95  11.84 | d-w   1.21   0.62   2.13   2.75   end: wet   0.40   4.04   5.82   9.86 | dry   0.45   4.59   8.61  13.20 | d-w   0.05   0.55   2.78   3.33
+forces shifted +30 s               peak: wet   5.30   1.87  -0.11   1.77 | dry   6.51   1.86   0.04   1.90 | d-w   1.21  -0.01   0.15   0.14   end: wet   0.40  -0.67  -6.42  -7.09 | dry   0.45  -1.18  -7.68  -8.86 | d-w   0.05  -0.51  -1.26  -1.77
+each cloud equal                   peak: wet   3.07   2.36   1.31   3.67 | dry   3.85   2.84   1.96   4.80 | d-w   0.78   0.48   0.66   1.14   end: wet   0.19   1.02   0.43   1.44 | dry   0.24   1.62   0.62   2.24 | d-w   0.05   0.60   0.19   0.79
+without the largest cloud          peak: wet   5.16   3.25   2.57   5.82 | dry   6.31   3.59   3.75   7.34 | d-w   1.15   0.34   1.18   1.52   end: wet   0.35   1.65   0.23   1.88 | dry   0.43   1.66   1.15   2.81 | d-w   0.08   0.01   0.91   0.93
+   quarter-domain pairs KE peak       mean  1.06 sd 1.02 95% -1.05 2.89 max 4.40
+   quarter-domain pairs Beff peak     mean  0.27 sd 0.61 95% -1.06 1.36 max 2.05
+   quarter-domain pairs VN peak       mean  1.09 sd 0.72 95% -0.38 2.40 max 4.03
+   quarter-domain pairs Beff+VN peak  mean  1.36 sd 1.20 95% -1.12 3.51 max 4.57
+   quarter-domain pairs Beff end      mean -0.12 sd 0.96 95% -2.14 1.61 max 3.21
+   quarter-domain pairs VN end        mean  0.86 sd 0.60 95% -0.31 2.05 max 3.19
+   sd of a pair of full runs       [0.42 0.24 0.36 0.56 0.3  0.2 ]
+   sd of a pair of quarters in run [0.92 0.56 0.63 1.07 0.89 0.58] (KE, Beff, VN, sum at the peak; Beff, VN at the end)
+   paper: share of quarter pairs at least as far from the mean, same side: [0.1138, 0.1415, 0.0005, 0.0607, 0.062, 0.0]
+   parcels per quarter 726.0 672.0
+pair 0: ours                       peak: wet   5.39   3.20   2.80   6.01 | dry   6.90   3.95   4.20   8.16 | d-w   1.51   0.75   1.40   2.15   end: wet   0.33   1.54   0.26   1.81 | dry   0.46   2.03   1.20   3.23 | d-w   0.12   0.49   0.93   1.43
+pair 0: y,z swapped                peak: wet   5.39   3.24   2.80   6.04 | dry   6.90   4.00   4.18   8.18 | d-w   1.51   0.76   1.37   2.14   end: wet   0.33   1.56   0.34   1.90 | dry   0.46   2.05   1.22   3.27 | d-w   0.12   0.49   0.88   1.37
+pair 0: centred, right place       peak: wet   5.39   3.24   2.80   6.04 | dry   6.90   4.01   4.15   8.16 | d-w   1.51   0.77   1.35   2.12   end: wet   0.33   1.57   0.45   2.02 | dry   0.46   2.07   1.27   3.34 | d-w   0.12   0.50   0.82   1.32
+pair 0: centred, 50 m off, both    peak: wet   5.39   3.18   2.79   5.97 | dry   6.90   4.07   4.11   8.18 | d-w   1.51   0.88   1.32   2.20   end: wet   0.33   1.30   0.61   1.92 | dry   0.46   1.94   1.34   3.28 | d-w   0.12   0.63   0.72   1.36
+pair 0: off in dry only            peak: wet   5.39   3.20   2.80   6.01 | dry   6.90   4.07   4.11   8.18 | d-w   1.51   0.86   1.31   2.17   end: wet   0.33   1.54   0.26   1.81 | dry   0.46   1.94   1.34   3.28 | d-w   0.12   0.39   1.08   1.47
+pair 0: as the notebook, trilinear peak: wet   5.39   3.24   2.80   6.04 | dry   6.90   4.09   4.10   8.19 | d-w   1.51   0.85   1.30   2.15   end: wet   0.33   1.56   0.34   1.90 | dry   0.46   1.93   1.50   3.43 | d-w   0.12   0.37   1.16   1.53
+pair 0: same + w<0, net 500 m      peak: wet   5.39   3.24   2.79   6.03 | dry   6.89   4.10   4.09   8.18 | d-w   1.50   0.86   1.29   2.15   end: wet   0.39   1.54   0.40   1.94 | dry   0.49   1.89   1.53   3.42 | d-w   0.10   0.35   1.13   1.48
+===== congestus
+counts wet [1219, 1274, 1083, 1142, 1214, 1150] dry [1432, 1486, 1347, 1593, 1449, 1371]
+base                               peak: wet   3.35   4.05   0.29   4.34 | dry   4.11   6.40  -0.20   6.20 | d-w   0.77   2.35  -0.49   1.86   end: wet   0.40   4.84  -1.84   3.01 | dry   0.64   8.29  -3.36   4.93 | d-w   0.24   3.44  -1.52   1.92
+authors' w<0 and net 500 m         peak: wet   3.34   4.18   0.26   4.44 | dry   4.11   6.46  -0.21   6.25 | d-w   0.78   2.28  -0.47   1.81   end: wet   0.43   4.83  -1.82   3.02 | dry   0.68   8.28  -3.31   4.96 | d-w   0.26   3.44  -1.50   1.95
+whole descents only                peak: wet   3.49   4.15   0.31   4.46 | dry   4.31   6.48  -0.10   6.38 | d-w   0.82   2.33  -0.42   1.91   end: wet   0.16   4.84  -2.09   2.75 | dry   0.30   8.30  -3.75   4.54 | d-w   0.15   3.45  -1.66   1.79
+forces shifted -30 s               peak: wet   3.35   4.44   1.77   6.20 | dry   4.11   6.80   1.91   8.71 | d-w   0.77   2.36   0.14   2.50   end: wet   0.40   5.92   1.45   7.36 | dry   0.64   9.28   1.40  10.69 | d-w   0.24   3.37  -0.04   3.32
+forces shifted +30 s               peak: wet   3.35   3.27  -1.10   2.17 | dry   4.11   5.50  -2.34   3.16 | d-w   0.77   2.22  -1.23   0.99   end: wet   0.40   3.49  -5.32  -1.83 | dry   0.64   6.82  -8.59  -1.76 | d-w   0.24   3.33  -3.27   0.06
+each cloud equal                   peak: wet   3.19   3.91   0.19   4.10 | dry   3.77   5.78  -0.13   5.65 | d-w   0.58   1.87  -0.32   1.55   end: wet   0.37   4.47  -1.63   2.84 | dry   0.55   7.61  -2.93   4.68 | d-w   0.18   3.14  -1.30   1.83
+without the largest cloud          peak: wet   3.35   4.05   0.30   4.35 | dry   4.10   6.40  -0.23   6.17 | d-w   0.76   2.35  -0.53   1.82   end: wet   0.40   4.83  -1.81   3.02 | dry   0.64   8.27  -3.38   4.89 | d-w   0.24   3.44  -1.57   1.87
+   quarter-domain pairs KE peak       mean  0.76 sd 0.32 95% 0.15 1.43 max 2.05
+   quarter-domain pairs Beff peak     mean  2.26 sd 0.55 95% 1.18 3.34 max 4.00
+   quarter-domain pairs VN peak       mean -0.50 sd 0.53 95% -1.58 0.53 max 1.47
+   quarter-domain pairs Beff+VN peak  mean  1.76 sd 0.67 95% 0.40 3.05 max 4.13
+   quarter-domain pairs Beff end      mean  3.44 sd 0.53 95% 2.50 4.52 max 5.28
+   quarter-domain pairs VN end        mean -1.51 sd 0.74 95% -2.94 0.01 max 1.00
+   sd of a pair of full runs       [0.2  0.42 0.29 0.3  0.34 0.36]
+   sd of a pair of quarters in run [0.26 0.45 0.47 0.62 0.42 0.66] (KE, Beff, VN, sum at the peak; Beff, VN at the end)
+   parcels per quarter 290.0 346.0
+pair 0: ours                       peak: wet   3.44   4.16   0.35   4.51 | dry   3.98   6.26  -0.10   6.17 | d-w   0.54   2.11  -0.45   1.66   end: wet   0.44   5.02  -1.83   3.19 | dry   0.68   7.90  -3.16   4.74 | d-w   0.24   2.88  -1.33   1.55
+pair 0: y,z swapped                peak: wet   3.44   4.20   0.53   4.73 | dry   3.98   6.31   0.07   6.39 | d-w   0.54   2.12  -0.46   1.65   end: wet   0.44   5.06  -1.52   3.54 | dry   0.68   7.96  -2.73   5.24 | d-w   0.24   2.90  -1.21   1.69
+pair 0: centred, right place       peak: wet   3.44   4.19   0.45   4.64 | dry   3.98   6.30   0.08   6.37 | d-w   0.54   2.11  -0.37   1.73   end: wet   0.44   5.06  -1.60   3.46 | dry   0.68   7.95  -2.71   5.24 | d-w   0.24   2.89  -1.11   1.78
+pair 0: centred, 50 m off, both    peak: wet   3.44   4.35   0.47   4.82 | dry   3.98   6.06  -0.28   5.78 | d-w   0.54   1.71  -0.75   0.96   end: wet   0.44   5.37  -1.44   3.93 | dry   0.68   7.62  -2.76   4.86 | d-w   0.24   2.25  -1.32   0.93
+pair 0: off in dry only            peak: wet   3.44   4.16   0.35   4.51 | dry   3.98   6.06  -0.28   5.78 | d-w   0.54   1.90  -0.63   1.27   end: wet   0.44   5.02  -1.83   3.19 | dry   0.68   7.62  -2.76   4.86 | d-w   0.24   2.59  -0.92   1.67
+pair 0: as the notebook, trilinear peak: wet   3.44   4.20   0.53   4.73 | dry   3.98   6.10  -0.36   5.74 | d-w   0.54   1.90  -0.89   1.00   end: wet   0.44   5.06  -1.52   3.54 | dry   0.68   7.66  -2.68   4.98 | d-w   0.24   2.60  -1.16   1.43
+pair 0: same + w<0, net 500 m      peak: wet   3.42   4.19   0.54   4.73 | dry   3.97   6.07  -0.37   5.70 | d-w   0.55   1.88  -0.92   0.97   end: wet   0.46   5.06  -1.48   3.58 | dry   0.72   7.66  -2.64   5.02 | d-w   0.25   2.60  -1.16   1.44
