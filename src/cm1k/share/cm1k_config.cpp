@@ -53,6 +53,11 @@ Config::Surface read_surface(const Config& c, const Namelist& nl) {
   if (nl.getr("xland0") != 2.0_r) unported("xland0 /= 2 (land)");
   s.qsat_factor = nl.getr("sfc_qsat_factor", 1.0_r);
   if (!(s.qsat_factor > 0.0_r && s.qsat_factor <= 1.0_r)) throw std::runtime_error("cm1k: sfc_qsat_factor must be above 0 and at most 1");
+  if (nl.has("sfc_min_wind")) {
+    s.min_wind = nl.getr("sfc_min_wind");
+    if (s.sfcmodel != 3) throw std::runtime_error("cm1k: sfc_min_wind needs sfcmodel = 3");
+    if (!(s.min_wind > 0.0_r && s.min_wind <= 10.0_r)) throw std::runtime_error("cm1k: sfc_min_wind must be above 0 and at most 10 m/s");
+  }
   if (s.tsk0 < 100.0_r) throw std::runtime_error("cm1k: tsk0 is less than 100 K");
   if (nl.has("sfc_z0h")) {
     s.z0h = nl.getr("sfc_z0h");
@@ -102,6 +107,13 @@ Config::Radiation read_radiation(const Config& c, const Namelist& nl) {
   r.full_sun = nl.geti("rad_full_sun", 1) == 1;     // cm1-ucla e640474 (item A11): on unless 0
   r.fix_swddni = nl.geti("fix_swddni", 0) != 0;
   r.index_seeds = nl.geti("rad_index_seeds", 0) != 0;
+  r.fixed_sza = nl.getb("rad_fixed_sza", false);
+  if (r.fixed_sza) {
+    r.sza_deg = nl.getr("rad_sza_deg");
+    r.fixed_solcon = nl.getr("rad_fixed_solcon", 0.0_r);
+    if (!(r.sza_deg >= 0.0_r && r.sza_deg < 90.0_r)) throw std::runtime_error("cm1k: rad_fixed_sza needs 0 <= rad_sza_deg < 90");
+  }
+  r.rcemip_ozone = nl.geti("rad_rcemip_ozone", 0) != 0; r.no_cfc = nl.geti("rad_no_cfc", 0) != 0;
   r.keep_cldfra = nl.geti("output_radten", 0) >= 1 && nl.geti("output_radten_cldfra", 0) >= 1;
   r.albedo = nl.getr("sfc_albedo", r.albedo); r.emiss = nl.getr("sfc_emiss", r.emiss);
   if (!(r.albedo >= 0.0_r && r.albedo <= 1.0_r && r.emiss >= 0.0_r && r.emiss <= 1.0_r)) throw std::runtime_error("cm1k: sfc_albedo and sfc_emiss must be 0 to 1");
@@ -112,6 +124,7 @@ Config::Radiation read_radiation(const Config& c, const Namelist& nl) {
     if (!(*x >= 0.0_r && *x <= 1.0e4_r)) throw std::runtime_error(std::string("cm1k: ") + name + " must be 0 to 10000 (parts per million by volume)");
   }
   if (nl.getb("do_rad_tv", false)) {
+    if (r.rcemip_ozone) throw std::runtime_error("cm1k: do_rad_tv and rad_rcemip_ozone both give the ozone, so only one of them can be set");
     const std::string path = nl.input_path("rad_tv.dat");
     const auto f = std::make_shared<ProfileFile>(ProfileFile::read(path, {"p", "t", "qv", "o3"}, 1));
     for (int n = 0; n < f->nt(); ++n)
@@ -123,6 +136,7 @@ Config::Radiation read_radiation(const Config& c, const Namelist& nl) {
     r.above_tv = f;
   }
   if (nl.getb("do_sun_tv", false)) {
+    if (r.fixed_sza) throw std::runtime_error("cm1k: do_sun_tv moves the sun and rad_fixed_sza holds it, so only one of them can be set");
     const std::string path = nl.input_path("sun_tv.dat");
     const auto s = SeriesFile::read_columns(path, {"lat", "lon"});
     for (std::size_t n = 0; n < s[0].t.size(); ++n) {
@@ -314,9 +328,10 @@ Config Config::from_namelist(const Namelist& nl) {
   // testcase_simple_phys.F: 10 nudges theta and qv with domain means, 14 has time-dependent forcing
   if (c.testcase == 10 || c.testcase == 14) unported("testcase = " + std::to_string(c.testcase));
   if (c.irdamp == 0) c.rdalpha = 0.0_r;   // param.F
-  for (const char* k : {"do_lsforce", "do_qrfrc", "rad_fixed_sza", "rad_clearsky"})
+  for (const char* k : {"do_lsforce", "do_qrfrc", "rad_clearsky"})
     if (nl.getb(k, false)) unported(std::string(k) + " = .true.");
   read_time_varying(c, nl);
+  if (c.radopt != 2 && nl.getb("rad_fixed_sza", false)) throw std::runtime_error("cm1k: rad_fixed_sza needs radopt = 2");
 
   // the drag and the surface fluxes enter through the sub-grid scheme
   if (c.bbc != 1 && !c.use_tke()) unported("bbc = " + std::to_string(c.bbc) + " without sgsmodel = 1");
@@ -386,11 +401,14 @@ Config Config::from_namelist(const Namelist& nl) {
   c.fix_top_subsidence = nl.geti("fix_top_subsidence", 0);
   if (c.fix_top_subsidence < 0 || c.fix_top_subsidence > 2) throw std::runtime_error("cm1k: fix_top_subsidence must be 0, 1 or 2");
   if (c.fix_top_subsidence == 2 && !c.lsnudge_tv) throw std::runtime_error("cm1k: fix_top_subsidence = 2 takes the air above the top from lsnudge_tv.dat: it needs do_lsnudge_tv (the rates may be 0)");
+  c.maps_frq = std::max(0.0, nl.getd("maps_frq", 0));
+  c.fix_bomex_cooling = nl.geti("fix_bomex_cooling", 0) != 0;
+  if (c.fix_bomex_cooling && c.testcase != 3) throw std::runtime_error("cm1k: fix_bomex_cooling needs testcase = 3");
   // param.F checks rad_full_sun whatever radopt is
   if (const int fs = nl.geti("rad_full_sun", 1); fs != 0 && fs != 1)
     throw std::runtime_error("cm1k: rad_full_sun must be 0 (stock RRTMG) or 1 (corrected), not " + std::to_string(fs));
   if (c.radopt != 0) c.radiation = read_radiation(c, nl);
-  else for (const char* k : {"do_sun_tv", "do_rad_tv", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm"})
+  else for (const char* k : {"do_sun_tv", "do_rad_tv", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm", "rad_rcemip_ozone", "rad_no_cfc"})
     if (std::string(k).rfind("do_", 0) == 0 ? nl.getb(k, false) : nl.has(k)) throw std::runtime_error(std::string("cm1k: ") + k + " needs radopt = 2");
   return c;
 }

@@ -136,6 +136,10 @@ Fortran names, no valid halo, kept in the restart file:
 stock RRTMG leaves dark under a model top below about 12 km get their sunlight (report 07). 0 gives stock CM1.
 The hour angle counts `minute` and `second` of the start, as cm1-ucla does since `e640474`.
 
+`rad_fixed_sza`, `rad_sza_deg`, `rad_fixed_solcon` (`&param11`, as in cm1-ucla `a80574e`): the sun stands still at this zenith angle (0 up to, not including, 90 degrees),
+with this solar constant if it is above 0 (W/m2).
+RRTMG needs a model top at 4.5 hPa or more. Its longwave part takes at least two layers above the top; CM1 would take one between 4.5 and 6 hPa, and divide by zero.
+
 `CM1K_RRTMG_DATA_DIR` is where `RRTMG_LW_DATA` and `RRTMG_SW_DATA` are, if not in the working directory;
 `CM1K_RRTMG_SCRATCH_GIB` limits the memory of a call.
 
@@ -156,6 +160,7 @@ and prints a line if it differs from the file's: set the old value to continue a
 | `fix_free_slip` | **on by default** (cm1-ucla `1915afa`): no stress at a free-slip boundary; 0 copies the stress of the next level (report 04) |
 | `fix_clip_water` | **on by default** since 23 Dec 2026 (cm1-ucla `c07c3ce`), Morrison only: negative condensate is refilled from the vapour of its point, with the latent heat, before CM1's clipping (`pdefq`) makes water; 0: CM1's clipping alone, as in all runs before that date ([issue 41](https://github.com/mahf708/cm1k/issues/41)) |
 | `fix_top_subsidence` | large-scale subsidence brings in air of the start profile, continued one level above the top; condensate comes in as 0. CM1 has no inflow at the lid and takes the flux below the top level from the mean of the top two levels: vapour there only drifts, and with wind shear its differences grow, at up to \|w\|/(2 dz). RICO gets patches of vapour and false cloud in the top level after a day or more. Matters if the subsidence is not 0 at the top. 2: the air comes from the targets of `lsnudge_tv.dat` at the time (needs `do_lsnudge_tv`; the rates may be 0), for cases whose air aloft changes |
+| `fix_bomex_cooling` | `testcase = 3` only: the radiative cooling, -2 K/day up to 1500 m, falls to 0 at 3000 m as in Siebesma et al. (2003, Table B1); CM1 has 2100 m, the height at which the subsidence ends |
 | `fix_calm_znt` | **on by default** (cm1-ucla `1915afa`): with `set_ust = 1`, the roughness is at most the height of the lowest level (report 04) |
 | `fix_cloud_start` | **on by default** (cm1-ucla `f18f4d5`), `isnd = 16` or `snd_thl_qt = 1` only: the run starts with the cloud of the sounding; 0: with no cloud water ([report 14](reports/14_ss11.md)) |
 | `lsnudge_zmin` | m: `do_lsnudge` acts only on levels centred above this height (CM1: everywhere). One file only; `do_lsnudge_u` and `_v` need `lspgrad = 0`, because CM1 then changes the geostrophic wind too |
@@ -168,6 +173,9 @@ and prints a line if it differs from the file's: set the old value to continue a
 | `do_rad_tv` | pressure (Pa), temperature (K), vapour and ozone (kg/kg) for the radiation from `rad_tv.dat` (format of `lsforce_tv.dat`, columns `z p t qv o3`; one block is constant in time): all four above the model top instead of `input_sounding`, ozone at all heights instead of RRTMG's annual mean |
 | `sfc_qsat_factor` | saturation specific humidity at the sea surface relative to fresh water (0.98 for salt water); 1 in CM1. Both surface schemes |
 | `co2_ppm`, `ch4_ppm`, `n2o_ppm` | parts per million by volume for RRTMG; CM1 takes CO2 from the year (414 in 2020) and 1.774 and 0.319 for the others |
+| `rad_rcemip_ozone` | 1: RRTMG takes the ozone of RCEMIP (Wing et al. 2018, their equation 1), a function of pressure alone, instead of the annual mean of CM1's table |
+| `rad_no_cfc` | 1: no CCl4 and CFCs in the longwave (RCEMIP) |
+| `sfc_min_wind` | m/s, `sfcmodel = 3` only: the wind that makes the fluxes, gusts included, is at least this (0.1 in CM1; 1 in RCEMIP) |
 | `budgets` | budgets of theta, vapour, wind, water and energy in the output ([report 06](reports/06_io.md)). Changes no results |
 
 `input_dir` (or `cm1k_run --input-dir DIR`): the directory of the input files of the case, if not that of the namelist ([MAGPIE.md](MAGPIE.md)).
@@ -175,6 +183,10 @@ and prints a line if it differs from the file's: set the old value to continue a
 `output_maps = 1` adds maps to the snapshots, for pictures and animations: cloud top and base (`ctop`, `cbase`: qc >= 1e-5 kg/kg, 0 without cloud), `th1` and `qv1`
 at the lowest level, and the vertical velocity `w_z1` to `w_z3` at the w levels nearest to `map_z1` to `map_z3` (m; 0: none). With the 3-d switches off, a
 snapshot of 2048 x 2048 columns is about 0.3 GB.
+
+`maps_frq` (s; 0: none) writes the 2-d fields of the snapshots alone, whether maps or CM1's own, to `cm1maps_NNNNNN.nc`, at the start and at the first step at
+or after each multiple of `maps_frq`. So a run can keep maps every 5 minutes and 3-d fields every hour. Unlike `tapfrq` it does not shorten the adaptive time
+step, so it changes no result; the file's `time` is the true time, up to a step late.
 
 ## Adding a component
 

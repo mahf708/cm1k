@@ -77,6 +77,7 @@ struct Longwave : LwTables {
 
   // Column amounts of CCl4, CFC-11, CFC-12 and CFC-22 (ix = 1..4)
   KOKKOS_FORCEINLINE_FUNCTION Real wx(int c, int ix, int lay) const {
+    if (prof.no_cfc) return 0.0_r;
     const Real vmr = ix == 1 ? 0.093e-9_r : ix == 2 ? 0.251e-9_r : ix == 3 ? 0.538e-9_r : 0.169e-9_r;
     return coldry(c, lay)*vmr*1.0e-20_r;
   }
@@ -481,7 +482,8 @@ void run_bands(const Longwave& f) {
 } // namespace lw_impl
 
 int lw_nlayers(int nk, Real p_top) {
-  return (nk + 1) + NINT(p_top*0.01_r/4.0_r) - 1;
+  // one layer down to 4 hPa and one above it, at least: with fewer (a top at less than 6 hPa) the Fortran divides by zero
+  return std::max((nk + 1) + NINT(p_top*0.01_r/4.0_r) - 1, nk + 2);
 }
 
 size_t LongwaveScheme::scratch_bytes(int ncol) const {

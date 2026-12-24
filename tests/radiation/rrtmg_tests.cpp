@@ -157,6 +157,39 @@ TEST_CASE("Missing and damaged tables are refused on every rank", "[rrtmg]") {
   if (d.myid == 0) std::filesystem::remove_all(dir);
 }
 
+TEST_CASE("The ozone of RCEMIP", "[rrtmg]") {
+  rrtmg::Profiles f;
+  f.rcemip_ozone = true;
+  auto ppm = [](double p) { return 3.6478*std::pow(p, 0.83209)*std::exp(-p/11.3515); };
+  // layer means against a fine sum, as volume mixing ratio, also in the layer that ends at p = 0
+  for (const auto& [p1, p2] : std::vector<std::pair<double, double>>{{1000.0, 990.0}, {100.0, 96.0}, {12.0, 8.0}, {8.0, 4.0}, {4.0, 0.0}}) {
+    double sum = 0;
+    for (int n = 0; n < 2000; ++n) sum += ppm(p2+(n+0.5)/2000*(p1-p2))/2000;
+    REQUIRE(double(f.ozone(Real(p1), Real(p2))*rrtmg::kAmdo)*1.0e6 == Approx(sum).epsilon(0.01));
+  }
+  // it reaches the fluxes: other ozone, other sunlight at the ground
+  testing::RrtmgCase a(golden("rico_day")), b(golden("rico_day"));
+  b.opt.rcemip_ozone = true;
+  a.run(a.make(kData)); b.run(b.make(kData));
+  const auto x = a.sw.swdnbc.to_host(), y = b.sw.swdnbc.to_host();
+  REQUIRE(x(1, 1) != y(1, 1));
+  REQUIRE(double(y(1, 1)) == Approx(double(x(1, 1))).epsilon(0.05));
+}
+
+TEST_CASE("Layers above a high model top", "[rrtmg]") {
+  REQUIRE(rrtmg::lw_nlayers(74, 1000.0_r) == 74 + 3);   // as the Fortran
+  REQUIRE(rrtmg::lw_nlayers(74, 607.0_r) == 74 + 2);    // RCEMIP, 33 km at 300 K: as the Fortran
+  REQUIRE(rrtmg::lw_nlayers(74, 560.0_r) == 74 + 2);    // the Fortran would have one and divide by zero
+  const Config c = Config::from_namelist(testing::rico_case(18, 16));
+  const Decomp d = testing::decomp(c.nx, c.ny);
+  rrtmg::Rrtmg::Options o;
+  o.ni = d.ni; o.nj = d.nj; o.nk = 74; o.g = 9.81_r; o.data_dir = kData;
+  o.p_top = 607.0_r;
+  REQUIRE_NOTHROW(rrtmg::Rrtmg(o, d));
+  o.p_top = 440.0_r;
+  REQUIRE_THROWS_WITH(rrtmg::Rrtmg(o, d), Catch::Contains("4.5 hPa"));
+}
+
 TEST_CASE("The sun", "[radiation]") {
   Config::Radiation o = Config::from_namelist(testing::rico_case(18, 16)).radiation;
   // 20 December, 18 N, 61.5 W: the sun is highest (48.6 degrees) at about 16:04 UTC and sets at about 21:37 UTC
@@ -180,6 +213,16 @@ TEST_CASE("The sun", "[radiation]") {
   late.minute += 30; late.second += 36;
   REQUIRE(sun_at(late, 7, 0.0, 0.0_r).coszen == Approx(sun_at(o, 7, 1836.0, 0.0_r).coszen).epsilon(1.0e-5));
   REQUIRE(sun_at(late, 7, 0.0, 0.0_r).coszen != sun_at(o, 7, 0.0, 0.0_r).coszen);
+  // rad_fixed_sza: the insolation of RCEMIP, 409.6 W/m2, at any time
+  Namelist rce = testing::rico_case(18, 16);
+  for (const auto& [k, v] : std::vector<std::pair<const char*, const char*>>{{"rad_fixed_sza", ".true."}, {"rad_sza_deg", "42.05"}, {"rad_fixed_solcon", "551.58"}}) rce.set(k, v);
+  for (const double t : {0.0, 40000.0}) {
+    const Sun s = sun_at(Config::from_namelist(rce).radiation, 7, t, 60.0_r);
+    REQUIRE(s.solcon == 551.58_r);
+    REQUIRE(s.solcon*s.coszen == Approx(409.6).epsilon(1.0e-4));
+  }
+  rce.set("rad_fixed_solcon", "0.0");                                             // the date's solar flux
+  REQUIRE(sun_at(Config::from_namelist(rce).radiation, 7, 0.0, 60.0_r).solcon == sun_at(o, 7, 0.0, 60.0_r).solcon);
   // all the sunlight unless rad_full_sun = 0
   REQUIRE(o.full_sun);
   Namelist stock = testing::rico_case(18, 16);
@@ -205,6 +248,11 @@ TEST_CASE("Options of the radiation that are not ported are refused", "[radiatio
   REQUIRE_FALSE(fails({}));
   REQUIRE(fails({{"radopt", "1"}}));
   REQUIRE(fails({{"dtrad", "0.0"}}));
+  REQUIRE(fails({{"rad_fixed_sza", ".true."}, {"rad_sza_deg", "90.0"}}));
+  REQUIRE(fails({{"rad_fixed_sza", ".true."}, {"rad_sza_deg", "-1.0"}}));
+  REQUIRE(fails({{"rad_fixed_sza", ".true."}, {"rad_sza_deg", "42.05"}, {"do_sun_tv", ".true."}}));
+  REQUIRE(fails({{"radopt", "0"}, {"rad_rcemip_ozone", "1"}}));
+  REQUIRE(fails({{"rad_clearsky", ".true."}}));
   REQUIRE(fails({{"month", "13"}}));
   REQUIRE(fails({{"bbc", "1"}, {"sfcmodel", "0"}}));
 }

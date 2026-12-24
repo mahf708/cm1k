@@ -6,6 +6,8 @@
 //
 //   cm1out_NNNNNN.nc   2-d and 3-d fields at one time, every tapfrq seconds;
 //                      number 1 is t = 0 (writeout.F, writeout_nc.F)
+//   cm1maps_NNNNNN.nc  the 2-d fields of a snapshot alone, at the first step at or
+//                      after each multiple of maps_frq (&cm1k, not in CM1)
 //   cm1out_stats.nc    domain extremes and integrals, every statfrq (statpack.F)
 //   cm1out_diag.nc     horizontal means and moments, every diagfrq (domaindiag.F)
 //
@@ -62,6 +64,10 @@ public:
   // writes on request) is named by its step, cm1out_step_NNNNNNNN.nc, so that
   // it does not replace a numbered one.
   std::string write_snapshot(bool scheduled = true);   // returns the file name
+  // The 2-d fields alone. maps_due(): has a multiple of maps_frq passed since the
+  // last maps, or since this object was made? The time step takes no notice of it.
+  std::string write_maps();
+  bool maps_due() const;
   void write_statistics();
   void write_profiles();
   void append(const std::string& file, const SeriesList& s);   // one more time in DIR/file
@@ -85,6 +91,8 @@ public:
 private:
   struct Var;
   void put_config(NcFile& f) const;
+  std::string write_fields(std::string file, const std::vector<const Var*>& vars);
+  int maps_interval() const;   // whole multiples of maps_frq so far
 #ifdef CM1K_HAVE_MPI
   void append_record(const std::string& file, const SeriesList& s, bool first, double now, int nstep, double dt, const Real* zh, const Real* zf) const;
   MPI_Comm m_band_io = MPI_COMM_NULL;   // of the band, for the jobs in the background
@@ -100,7 +108,8 @@ private:
   std::vector<std::string> m_missing;
   std::vector<std::string> m_started;   // statistics files this run has opened
   double m_start = 0;                   // model time when this object was made: a restart continues from here
-  double m_tapfrq = 0, m_seconds = 0;
+  double m_tapfrq = 0, m_seconds = 0, m_maps_frq = 0;
+  int m_maps_done = 0;
   std::atomic<double> m_bytes{0};       // on_snapshot may read it in the writer thread
 };
 

@@ -109,6 +109,7 @@ Option & Accepted & Notes\\
 \nl{fix_calm_znt} & 0, 1 & (default 1) \nl{set_ust=1}: $z_0\le z_a$\\
 \nl{fix_cloud_start} & 0, 1 & (default 1) sounding file in $\theta_l$, $q_t$: the run starts with its cloud\\
 \nl{fix_clip_water} & 0, 1 & (default 1) Morrison: negative condensate refilled from vapour, with its latent heat\\
+\nl{fix_bomex_cooling} & 0, 1 & \nl{testcase=3}: the radiative cooling falls to zero at 3000 m, as published, not at 2100 m\\
 \nl{fix_top_subsidence} & 0, 1, 2 & large-scale subsidence brings in air of the start profile at the top; CM1 has no inflow there, and vapour differences in the top level grow; 2: air of the nudging targets\\
 \nl{do_sun_tv}, \nl{do_rad_tv} & 0, 1 & position of the sun from \fn{sun\_tv.dat}; air above the model top, and ozone, from \fn{rad\_tv.dat}\\
 \nl{do_ps_tv} & 0, 1 & mean surface pressure from \fn{ps\_tv.dat}, by moving the dry mass that \nl{apmasscon=1} restores\\
@@ -120,8 +121,11 @@ Option & Accepted & Notes\\
 \nl{prcl_dxy}, \nl{prcl_dz}, \nl{prcl_z1}, \nl{prcl_z2}, \nl{prcl_start} & $>0$ & lattice (m) and start (s, default 0) of the parcels\\
 \nl{input_dir} & a path & directory of the case's input files, also \fn{--input-dir}; default: that of the namelist\\
 \nl{nodex} & $\ge0$ & ranks along $x$, a divisor of their number; 0 is CM1's choice\\
+\nl{rad_rcemip_ozone}, \nl{rad_no_cfc} & 0, 1 & ozone of RCEMIP (Wing et al.\ 2018); no CCl$_4$ and CFCs in the longwave\\
+\nl{sfc_min_wind} & 0 to 10\,m/s & \nl{sfcmodel=3}: least wind that makes the fluxes, gusts included (default 0.1)\\
 \nl{budgets} & 0, 1 & per-process budgets; changes no result\\
 \nl{output_maps} & 0, 1 & maps at \nl{map_z1}, \nl{map_z2}, \nl{map_z3}\\
+\nl{maps_frq} & $\ge0$ & s; the 2-d fields alone in files of their own; does not change the time step\\
 \bottomrule
 \end{longtable}
 
