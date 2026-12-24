@@ -336,6 +336,7 @@ void init_forcing(const Config& c, const Constants& cst, const Grid& g, Forcing&
       if (zf(k) <= z1) wprof(k) = 0.0_r+(wmin-0.0_r)*(zf(k)-0.0_r)/(z1-0.0_r);
       else if (zf(k) <= z2) wprof(k) = wmin+(0.0_r-wmin)*(zf(k)-z1)/(z2-z1);
       // radiative cooling
+      if (c.fix_bomex_cooling) z2 = 3000.0_r;
       if (zh(k) <= z1) thfrc(k) = radsfc;
       else if (zh(k) <= z2) thfrc(k) = radsfc+(0.0_r-radsfc)*(zh(k)-z1)/(z2-z1);
       // moisture advection

@@ -111,6 +111,34 @@ TEST_CASE("BOMEX dynamics: initial state and run do not depend on ranks; restart
   if (d.myid == 0) std::filesystem::remove_all(dir);
 }
 
+TEST_CASE("BOMEX cooling: to zero at 2100 m as in CM1, or at 3000 m as published", "[init]") {
+  struct Out { std::vector<double> z, cooling, subsidence, drying; };
+  auto forcing = [](const char* fix) {
+    Namelist nl = bomex(8, 8, 60);
+    nl.set("dz", "50.0"); nl.set("ztop", "3000.0"); nl.set("fix_bomex_cooling", fix);
+    const Config c = Config::from_namelist(nl);
+    Model m(c, testing::decomp(c.nx, c.ny));
+    initialize_case(m, InitConfig::from_namelist(nl, c));
+    const auto z = m.grid().zh.to_host(), th = m.forcing().thfrc.to_host(), w = m.forcing().wprof.to_host(), qv = m.forcing().qvfrc.to_host();
+    Out o;
+    for (int k = 1; k <= c.nz; ++k) { o.z.push_back(z(k)); o.cooling.push_back(86400.0*th(k)); o.subsidence.push_back(w(k)); o.drying.push_back(qv(k)); }
+    return o;
+  };
+  const Out cm1 = forcing("0"), paper = forcing("1");
+  REQUIRE(paper.z.back() > 2900.0);        // the sounding of BOMEX ends at 3000 m
+  for (std::size_t k = 0; k < cm1.z.size(); ++k) {
+    INFO(cm1.z[k]);
+    auto ramp = [&](double top) { return cm1.z[k] <= 1500.0 ? -2.0 : cm1.z[k] <= top ? -2.0*(top-cm1.z[k])/(top-1500.0) : 0.0; };
+    REQUIRE(cm1.cooling[k] == Approx(ramp(2100.0)).margin(1.0e-5));
+    REQUIRE(paper.cooling[k] == Approx(ramp(3000.0)).margin(1.0e-5));
+  }
+  REQUIRE(paper.subsidence == cm1.subsidence);
+  REQUIRE(paper.drying == cm1.drying);
+  Namelist other = testing::rico_case(8, 8);
+  other.set("fix_bomex_cooling", "1");
+  REQUIRE_THROWS(Config::from_namelist(other));
+}
+
 TEST_CASE("Adaptive time step: grows by 10%, lands on output times, restart is exact", "[init]") {
   Namelist nl = bomex(18, 16, 60);
   for (const auto& [k, v] : std::vector<std::pair<const char*, const char*>>{{"adapt_dt", "1"}, {"statfrq", "10.0"}, {"tapfrq", "25.0"}, {"rstfrq", "0.0"},
