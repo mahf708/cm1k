@@ -459,6 +459,7 @@ void Surface::mm5_revised(Model& m) {
   p.cp = c.cp; p.g = c.g; p.rovcp = c.rovcp; p.ep1 = c.rv/c.rd-1.0_r; p.ep2 = c.rd/c.rv;
   p.karman = phys::karman; p.p1000mb = 100000.0_r;
   p.vsgd = coarse_grid_gustiness(m.grid().dx, m.grid().dy);
+  p.z0h = m.config().surface.z0h;
   p.set_znt = m.config().surface.set_znt == 1;
   const Real dz = m.grid().dz;
   const auto th0 = m.grid().th0, pi0 = m.grid().pi0, rmh = m.grid().rmh;

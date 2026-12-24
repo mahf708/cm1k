@@ -109,6 +109,7 @@ Option & Accepted & Notes\\
 \nl{fix_cloud_start} & 0, 1 & (default 1) sounding file in $\theta_l$, $q_t$: the run starts with its cloud\\
 \nl{fix_clip_water} & 0, 1 & (default 1) Morrison: negative condensate refilled from vapour, with its latent heat\\
 \nl{fix_top_subsidence} & 0, 1 & large-scale subsidence brings in air of the start profile at the top; CM1 has no inflow there, and vapour differences in the top level grow\\
+\nl{sfc_z0h} & 0 to 0.1\,m & \nl{sfcmodel=3}: roughness length for heat and moisture; 0: that of the scheme (\S\ref{sec:surface})\\
 \nl{lsnudge_zmin} & any & m; \nl{do_lsnudge} acts only above it (default 0)\\
 \nl{prcl_dxy}, \nl{prcl_dz}, \nl{prcl_z1}, \nl{prcl_z2}, \nl{prcl_start} & $>0$ & lattice (m) and start (s, default 0) of the parcels\\
 \nl{input_dir} & a path & directory of the case's input files, also \fn{--input-dir}; default: that of the namelist\\
