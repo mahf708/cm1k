@@ -5,9 +5,9 @@ On 2 February 2020 the trade cumulus east of Barbados formed "flowers": stratifo
 ([14218605](https://doi.org/10.5281/zenodo.14218605)). This report runs their setup with cm1k and compares it with those four.
 
 **Verdict: cm1k makes flowers, but the first cloud event is weak and the second strong.** In the first event (hours 54 to 72) the liquid water path peaks at 15 g/m²,
-inside the 13 to 41 g/m² of the four LES, while the rain is below all of them. After hour 72 the clouds grow again and by hour 83 the largest is wider than MONC's. Total rain is inside their range.
+inside the 13 to 41 g/m² of the four LES, while the rain is at or below the least of them (0.06 and 0.15 mm/day in two members, 0.16 to 1.1 in the others). After hour 72 the clouds grow again and by hour 83 the largest is wider than MONC's. Total rain is inside their range.
 Moisture gathers in patches about five hours later than in MONC. We do not know why. MONC is ahead already at hour 48, and cm1k's motion near the sea is the weakest of all five models from hour 2; the WENO weights on momentum do that, but it is not shown that they also delay the patches.
-**Not done yet:** a second member, a large run with other settings for momentum advection and mixing, and a larger domain.
+**Not done yet:** the last hours of the second member, a large run with other settings for momentum advection and mixing, and a larger domain.
 
 ## Runs
 
@@ -15,7 +15,7 @@ Moisture gathers in patches about five hours later than in MONC. We do not know 
   hourly forcing, winds, sea temperature and surface pressure. `scripts/flowers/make_case.py` writes the case; the options it uses are in [STATE.md](../STATE.md)
   ([PR 60](https://github.com/mahf708/cm1k/pull/60), [PR 63](https://github.com/mahf708/cm1k/pull/63)). There is no Fortran twin.
 - Frontier, build ff26963, single precision, 8 nodes, about 14 node-hours. Restarts gave the same bits. There is no ice.
-- One run each for cm1k and for every LES of the paper, so differences between runs of one model are not known.
+- Two members of the large cm1k run, one run of every other model. Tables show the first member unless they say otherwise.
 - The archive's MicroHH run applies the temperature advection without the Exner factor (11 to 15% too weak below 7 km) and full saturation at the sea, not 98%.
   It is a reference for the spread, not a target. Its maps, and those of SAM-UW and DALES, are not in the archive: cloud sizes compare with MONC only.
 
@@ -58,6 +58,25 @@ The paper gives about 30 km for its LES and about 55 km for the observed flowers
 **Does the domain matter?** Mean largest cloud in the 38.4 km run, in 38.4 km parts of the large run, and in the whole large run: 2.3, 4.1 and 9.9 km at hours 60 to 66, and
 7.0, 7.0 and 22.5 km at hours 78 to 83. Most of the difference is therefore sampling: a small box holds few large clouds. The cut at the edges of the parts makes their clouds smaller, and there is only one small run.
 
+## Is it chance?
+
+A second member of the full run, with other random numbers (to hour 72 here):
+
+| | First member | Second member | Seifert-Beheng from hour 48 | MONC |
+|---|---|---|---|---|
+| Spread of column vapour, 9.6 km blocks, hour 48 (kg/m²) | 0.143 | 0.161 | same run as the first | 0.264 |
+| hour 54 | 0.249 | 0.279 | 0.246 | 0.649 |
+| hour 60 | 0.584 | 0.578 | 0.578 | 2.116 |
+| hour 66 | 0.868 | 1.018 | 0.901 | 2.166 |
+| hour 72 | 0.418 | 0.845 | 0.638 | 1.354 |
+| Largest cloud to hour 72 (km) | 12.6 | 25.3 | 19.0 | 20.2 |
+| Largest LWP, hours 54 to 72 (g/m²) | 15.1 | 15.2 | 15.9 | 19.3 |
+| Largest rain, hours 54 to 72 (mm/day) | 0.06 | 0.15 | 0.15 | 0.46 |
+| Rain, hours 48 to 72 (mm) | 0.010 | 0.037 | 0.035 | 0.094 |
+
+**The slow build-up is not chance, the size of the clouds after it is.** Until hour 63 the two members agree within 5 to 12% in the spread of vapour, and MONC has two to four times as much from hour 54 on. Once it rains they part: at hour 72 the largest cloud is 4.7 km in one and 25.3 km in the other.
+Cloud size and rain after about hour 64 therefore say little about a model when there is one run, in the paper as here. The spread of vapour before that is the safer measure.
+
 ## Why the first event is weak
 
 What it is not, as far as one run can say:
@@ -88,7 +107,7 @@ cm1k's patches run about five hours behind. Its updrafts are weaker as well: the
 
 - **Advection: not a clean test.** The 6th-order centred scheme has no diffusion, and above the clouds there is next to no subgrid mixing, so noise at the grid scale grows there: vertical motion above 3.5 km was the strongest in the domain in 53 of 288 records, up to 15 m/s,
   and never in the full run. By hour 54 that noise was gone, but it may have disturbed the clouds. They stayed small, thin and scattered; whether the scheme or the noise did it, this run cannot say. Our guess that the 5th-order upwind scheme damps the small eddies too much is neither shown nor refuted.
-- **Rain scheme.** It helps late: the largest cloud reaches 19 km, close to MONC's, and there is more rain, though still a third of MONC's. Before the rain nothing changes: the spread between 9.6 km blocks at hour 60 is 0.58 kg/m² in both runs, 2.12 in MONC.
+- **Rain scheme: no effect that one run can show.** Larger clouds late (19 km) and more rain, but a second member with the usual rain does as well (next table). Before the rain nothing changes.
 - MONC has nearly twice our spread at hour 48, before any rain in either model. The difference therefore starts in the first two days, where neither test looks. MONC is the only model with maps, so "late" is measured against one run.
 
 Centred advection from hour 0 in the small box, values at hour 23.5. The same noise appears for short times (up to 5 m/s), so the numbers are indications:
@@ -180,7 +199,7 @@ The paper has no test of domain size, and its flowers are half as wide as the ob
 ## Open
 
 1. Momentum without WENO weights together with one mixing length in the large box, to hour 66 (submitted).
-2. A second member, to know how much of the first event is chance.
+2. The second member to hour 83.
 3. A larger domain.
 
 ## Scripts
