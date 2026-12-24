@@ -48,7 +48,23 @@ void TimeVaryingForcing::initialize(Model& m) {
       m_target[q].resize(std::size_t(nk));
     }
     update_targets(m, start);
+    if (c.fix_top_subsidence == 2) {
+      const double above = double(zh(nk))+(double(zf(nk + 1))-double(zf(nk)));   // where the start profile is taken with 1
+      if (c.lsnudge_tv->z.back() < above) throw std::runtime_error("cm1k: fix_top_subsidence = 2 needs lsnudge_tv.dat up to " + std::to_string(above) + " m, one level above the top");
+      m_above.clear();
+      for (int n = 0; n < c.lsnudge_tv->nt(); ++n)
+        for (int q = 0; q < 4; ++q) m_above.push_back(interpolate_height(c.lsnudge_tv->z, c.lsnudge_tv->profile(q, n), above));
+      update_above(m, start);
+    }
   }
+}
+
+void TimeVaryingForcing::update_above(Model& m, double mtime) {
+  if (m_above.empty()) return;
+  const auto& c = m.config();
+  const auto [n, a] = time_interval(c.lsnudge_tv->t, mtime, "lsnudge_tv.dat");
+  const auto at = [&, n = std::size_t(n), a = a](std::size_t q) { return (1.0-a)*m_above[q + 4*n]+a*m_above[q + 4*(n + 1)]; };
+  m.dyn().set_above(Real(at(0)), Real(at(1)), Real(at(2)-double(c.umove)), Real(at(3)-double(c.vmove)));
 }
 
 void TimeVaryingForcing::update_forcing(Model& m, double mtime) {
@@ -82,7 +98,10 @@ void TimeVaryingForcing::update_targets(const Model& m, double mtime) {
     for (std::size_t k = 0; k < nk; ++k) m_target[q][k] = Real(b*p1[k + nk*q] + a*p2[k + nk*q]);
 }
 
-void TimeVaryingForcing::prepare(Model& m) { update_forcing(m, m.mtime()); }
+void TimeVaryingForcing::prepare(Model& m) {
+  update_forcing(m, m.mtime());
+  update_above(m, m.mtime());
+}
 
 void TimeVaryingForcing::add_tendencies(Model& m) {
   const auto& c = m.config();

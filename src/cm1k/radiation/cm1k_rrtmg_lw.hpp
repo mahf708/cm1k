@@ -22,8 +22,8 @@ struct LwOutput {
 class LongwaveScheme {
 public:
   // nlayers: the model's nk layers and layers of about 4 hPa above them
-  LongwaveScheme(const LwTables& t, const Profiles& p, int nk, int nlayers, Real co2)
-    : m_t(t), m_p(p), m_nk(nk), m_nl(nlayers), m_co2(co2) {}
+  LongwaveScheme(const LwTables& t, const Profiles& p, int nk, int nlayers, Real co2, Real ch4 = kCh4, Real n2o = kN2o)
+    : m_t(t), m_p(p), m_nk(nk), m_nl(nlayers), m_co2(co2), m_ch4(ch4), m_n2o(n2o) {}
   void set_profiles(const Profiles& p) { m_p = p; }
   size_t scratch_bytes(int ncol) const;
   // Returns 0 or an Error
@@ -33,7 +33,7 @@ private:
   LwTables m_t;
   Profiles m_p;
   int m_nk, m_nl;
-  Real m_co2;
+  Real m_co2, m_ch4, m_n2o;
 };
 
 // rrtmg_lwinit: nlayers for the pressure p_top [Pa] at the model top

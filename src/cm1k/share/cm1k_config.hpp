@@ -49,7 +49,7 @@ struct Config {
   bool fix_wdiff = false;             // vertical diffusion of w with the vertical viscosity (tconfig = 2)
   bool fix_free_slip = true;          // no stress at a free-slip boundary (cm1-ucla 1915afa); 0: that of the level next to it
   bool fix_clip_water = false;        // Morrison: negative condensate is refilled from the vapour of its point, energy kept (issue 41); on by default with ptype = 5 (cm1-ucla c07c3ce)
-  bool fix_top_subsidence = false;    // large-scale subsidence brings the start profile in at the top; CM1 has no inflow there, and differences at the top grow
+  int fix_top_subsidence = 0;         // 1: large-scale subsidence brings the start profile in at the top; CM1 has no inflow there, and differences at the top grow. 2: the targets of lsnudge_tv.dat come in
   bool fix_calm_znt = true;           // set_ust = 1: roughness at most the height of the lowest level (cm1-ucla 1915afa)
   bool fix_cloud_start = false;       // isnd = 16 only, there on by default (cm1-ucla f18f4d5): the first state has the cloud of the sounding; 0: none
 
@@ -102,6 +102,7 @@ struct Config {
     int isfcflx = 0, cecd = 0, set_flx = 0, set_znt = 0, set_ust = 0;
     Real cnstcd = 0, cnstce = 0, cnst_shflx = 0, cnst_lhflx = 0, cnst_znt = 0, cnst_ust = 0;
     Real tsk0 = 0;            // sea-surface temperature
+    Real qsat_factor = 1;     // sfc_qsat_factor: saturation specific humidity over the sea relative to fresh water (salt: 0.98)
     Real z0h = 0;             // sfc_z0h (&cm1k), sfcmodel = 3: roughness length for heat and moisture; 0: that of the scheme
   } surface;
   // RRTMG (radiation/cm1k_radiation.hpp); read if radopt = 2
@@ -110,6 +111,10 @@ struct Config {
     Real ctrlat = 0, ctrlon = 0;            // of the whole domain [degrees]
     int year = 2000, month = 1, day = 1, hour = 0, minute = 0, second = 0;   // UTC at t = 0
     // device memory for its work arrays; not a CM1 option (environment CM1K_RRTMG_SCRATCH_GIB)
+    std::shared_ptr<const SeriesFile> lat_tv, lon_tv;   // do_sun_tv: where the sun is seen from, instead of ctrlat and ctrlon
+    Real albedo = 8.0_r/100.0_r, emiss = 0.98_r;        // sfc_albedo, sfc_emiss: of the sea, LANDUSE.TBL category 16
+    std::shared_ptr<const ProfileFile> above_tv;        // do_rad_tv: p (Pa), t (K), qv, o3 (kg/kg) above the model top, ozone also below it
+    Real co2_ppm = -1, ch4_ppm = -1, n2o_ppm = -1;      // by volume; negative: CM1's (CO2 from the year)
     bool full_sun = true;        // rad_full_sun (&param11 of cm1-ucla, default 1; rrtmg::Rrtmg::Options)
     bool fix_swddni = false;     // retired 22 Dec 2026 (no effect but a warning): swddni is bounded
     bool index_seeds = false;    // rad_index_seeds = 1: cloud samples from the column's number, not from its pressure

@@ -52,8 +52,9 @@ const char* error_message(int e);
 struct Profiles {
   FA<1> retab;                   // ice effective radius against temperature
   FA<1> pprof, tprof, qprof;     // 60 levels of a mean atmosphere [hPa, K, g/kg]
-  FA<1> o3wrk, ppwrkh;           // annual-mean ozone in 31 layers and their 32 interfaces
+  FA<1> o3wrk, ppwrkh;           // annual-mean ozone in 31 layers and their 32 interfaces, or the caller's in no3
   FA<1> pbg, tbg, qbg;           // sounding the run started from [hPa, K, kg/kg]
+  int no3 = 31;                  // layers of o3wrk
   int nbg = 0;                   // its levels; 0: none
   static constexpr int nprof = 60;
 
@@ -115,7 +116,7 @@ struct Profiles {
   KOKKOS_FUNCTION Real ozone(Real p1, Real p2) const {
     auto above = [](Real p, Real h) { return -(p - h) >= 0.0_r ? 0.0_r : p - h; };
     Real o3 = 0.0_r;
-    for (int jj = 1; jj <= 31; ++jj) {
+    for (int jj = 1; jj <= no3; ++jj) {
       const Real pb1 = above(p1, ppwrkh(jj)), pb2 = above(p1, ppwrkh(jj + 1));
       const Real pt1 = above(p2, ppwrkh(jj)), pt2 = above(p2, ppwrkh(jj + 1));
       o3 = o3 + (pb2 - pb1 - pt2 + pt1)*o3wrk(jj);
