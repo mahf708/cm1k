@@ -226,3 +226,41 @@ TEST_CASE("Negative cloud water in a clear column is filled from the vapour", "[
     }
   }
 }
+
+TEST_CASE("Rain falls with the speed that rain_fall selects", "[morrison]") {
+  // rain in the lowest level only, in nearly saturated air: what reaches the ground is speed*rho*qr
+  struct Case { const char* irain; const char* fall; double dv, speed; };
+  const double c = std::sqrt(1.225 / 1.15);
+  for (const Case& x : {Case{"0", "0", 80, 0}, Case{"0", "1", 80, 0.28}, Case{"0", "1", 300, 1.6}, Case{"0", "1", 30, 0.001},
+                        Case{"1", "1", 80, c * (9.65 - 10.3 * std::pow(1 + 0.048 / 1.8171206, -4))},
+                        Case{"1", "1", 500, c * (9.65 - 10.3 * std::pow(1 + 0.3 / 1.8171206, -4))}}) {
+    Namelist nl = moist_case();
+    nl.set("irain", x.irain);
+    nl.set("rain_fall", x.fall);
+    const Config cfg = Config::from_namelist(nl);
+    Model m(cfg, testing::decomp(cfg.nx, cfg.ny));
+    const auto& b = m.grid().b;
+    const auto pi0 = m.grid().pi0, th0 = m.grid().th0, rmh = m.grid().rmh;
+    const auto th3d = m.state().th3d, pp3d = m.state().pp3d, rho = m.state().rho, prs = m.state().prs;
+    const auto q3d = m.state().q3d;
+    const Real qr = 1.0e-4_r, mass = Real(3.14159265 / 6 * 997 * std::pow(x.dv * 1e-6, 3));
+    const Real t = 295.0_r, p = 1.15_r * 287.04_r * 295.0_r;
+    const Real es = 611.2_r * std::exp(17.67_r * (t - 273.15_r) / (t - 29.65_r)), qv = 0.999_r * 0.62197_r * es / (p - es);
+    Kokkos::parallel_for(Kokkos::RangePolicy<ExeSpace>(b.kb, b.ke + 1), KOKKOS_LAMBDA(int k) { rmh(k) = 1.0_r; th0(k) = t; pi0(k) = 1.0_r; });
+    Kokkos::parallel_for(box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+      for (int n = 1; n <= numq; ++n) q3d(i, j, k, n) = 0.0_r;
+      q3d(i, j, k, nqv) = qv;
+      if (k == 1) { q3d(i, j, k, nqr) = qr; q3d(i, j, k, nncr) = qr / mass; }
+      prs(i, j, k) = p;
+      rho(i, j, k) = 1.15_r;
+      th3d(i, j, k) = pp3d(i, j, k) = 0.0_r;
+    });
+    MorrisonProcess proc;
+    proc.initialize(m);
+    proc.adjust(m);
+    const double speed = m.fields().f2.at("prate").to_host()(1, 1) / (1.15 * qr);
+    INFO("irain " << x.irain << " rain_fall " << x.fall << " diameter " << x.dv << " speed " << speed);
+    if (x.speed == 0) REQUIRE(speed > 0.7);                        // Morrison's 842*D**0.8
+    else REQUIRE(speed == Approx(x.speed).epsilon(0.05));       // drops collect each other in the step
+  }
+}
