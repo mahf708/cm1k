@@ -35,6 +35,7 @@ What each part computes, equation by equation with the function that does it, an
 | No forcing of its own: a sounding file, and forcing from files if wanted | 0 | your own; [MAGPIE.md](docs/MAGPIE.md) has the file formats | |
 | Subsiding shells of Mulhern et al. (2026) | 0 | `scripts/shells/` | |
 | MAGIC Leg 15A, and other cases of E3SM's library (IOP files) | 17, with the files of the case | `scripts/magic/make_case.sh`; `scripts/iop/iop2cm1k.py`, [IOP.md](docs/IOP.md) | |
+| ASTEX (GASS/EUCLIPSE), drizzling stratocumulus to cumulus over 40 h | 17, with the files of the case | `scripts/astex/make_case.py` | [21](docs/reports/21_astex.md) |
 
 MAGPIE has the Fortran's bits on a CPU; on GPUs it ran with made-up inputs only.
 
