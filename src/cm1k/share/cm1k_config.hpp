@@ -57,6 +57,7 @@ struct Config {
   // 0 Khairoutdinov-Kogan, 1 Seifert-Beheng; droplet number (cm-3)
   int ihail = 1, irain = 0;
   bool subcloud_homog = false;        // do_subcloud_homog: rain evaporation and its cooling spread evenly over each level below cloud base
+  bool fix_homog_means = false;       // cm1k option, do_subcloud_homog: the level means are added without loss by rounding
   bool homog_vapour = true;           // cm1k option: 0 spreads only the cooling, and the vapour stays where the rain evaporated
   Real ndcnst = 0;
 

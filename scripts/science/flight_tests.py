@@ -123,6 +123,8 @@ def load(path, drop_top):
         if "th" in f.variables: th = g("th")
         else:
             th = g("tha"); th0 = g("th0")
+            if th0.ndim == 1 and len(th0) == nk + 2:      # restart files keep a level below the ground and one above the top
+                th0 = th0[1:]
             th = th + (th0 if th0.ndim == 3 else th0[:nk, None, None])
         F["t"] = th * (F["p"] / 1e5)**(RD / CP)
     k = nk - drop_top

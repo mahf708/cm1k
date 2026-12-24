@@ -3,6 +3,8 @@
 
 #include "share/cm1k_farray.hpp"
 
+#include <vector>
+
 namespace cm1k { struct Decomp; }
 
 namespace cm1k::morrison {
@@ -80,7 +82,8 @@ struct Output {
 struct SubcloudHomog {
   const Decomp* decomp = nullptr;             // for the horizontal means
   FArray1 zh;                                 // heights of the scalar levels (m)
-  bool vapour = true;                         // false (cm1k option homog_vapour = 0): only the cooling is spread
+  bool vapour = true;                         // false (cm1k option homog_vapour = 0): only the cooling is spread, with direct_means
+  bool direct_means = false;                  // cm1k option fix_homog_means: the means are added without loss by rounding; not the Fortran's bits
 };
 
 class Morrison {
@@ -107,7 +110,10 @@ public:
   // internal; public because CUDA does not allow a kernel in a private member
   int subcloud_top(const SubcloudHomog& h, const FArray1& pi0, const FArray1& th0, const FArray3& rho, const FArray3& prs,
                    const FArray3& pp3d, const FArray3& th3d, const FArray4& q3d) const;
-  void homogenize(const Decomp& d, int kzcb, Real dt, const FArray4& q3d, bool vapour = true) const;
+  // with means, it only takes the local evaporation and cooling back and returns the means (kg/kg/s and K/s per level) for add_means()
+  void homogenize(const Decomp& d, int kzcb, Real dt, const FArray4& q3d, bool vapour = true, std::vector<double>* means = nullptr) const;
+  void add_means(const std::vector<double>& means, int kzcb, Real dt, bool vapour, const FArray1& pi0, const FArray1& th0, const FArray3& rho,
+                 const FArray3& prs, const FArray3& pp3d, const FArray3& th3d, const FArray4& q3d) const;
   template <typename Column> void run(const char* name, Column col) const;
 
 private:

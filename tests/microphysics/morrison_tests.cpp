@@ -178,6 +178,57 @@ TEST_CASE("do_subcloud_homog spreads the rain evaporation of a level evenly", "[
   }
 }
 
+TEST_CASE("The cooling of weak showers is not lost when it is spread", "[morrison]") {
+  // light rain in one column of 96 below saturation: a mean cooling of about 1e-5 K per step
+  for (const char* vapour : {"1", "0"}) {
+    double sum[2][2];          // change of theta and vapour, summed over level 1, with local and with even evaporation
+    int cooled = 0, points = 0;
+    for (int run = 0; run < 2; ++run) {
+      Namelist nl = moist_case();
+      nl.set("fix_clip_water", "0");
+      if (run == 1) { nl.set("do_subcloud_homog", ".true."); nl.set("fix_homog_means", "1"); nl.set("homog_vapour", vapour); }
+      const Config cfg = Config::from_namelist(nl);
+      Model m(cfg, testing::decomp(cfg.nx, cfg.ny));
+      const auto& g = m.grid();
+      const auto& s = m.state();
+      const auto& b = g.b;
+      const auto pi0 = g.pi0, th0 = g.th0, rmh = g.rmh, zh = g.zh;
+      const auto th3d = s.th3d, pp3d = s.pp3d, rho = s.rho, prs = s.prs;
+      const auto q3d = s.q3d;
+      const Real rd = 287.04_r, rv = 461.5_r, cp = 1005.7_r, dz = g.dz;
+      const int i1 = m.decomp().myi1, j1 = m.decomp().myj1;
+      Kokkos::parallel_for(Kokkos::RangePolicy<ExeSpace>(b.kb, b.ke + 1), KOKKOS_LAMBDA(int k) {
+        rmh(k) = 1.0_r; zh(k) = (Real(k) - 0.5_r)*dz; th0(k) = 300.0_r; pi0(k) = 1.0_r - 9.81_r*(Real(k) - 0.5_r)*dz/(cp*300.0_r);
+      });
+      Kokkos::parallel_for(box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+        for (int n = 1; n <= numq; ++n) q3d(i, j, k, n) = 0.0_r;
+        th3d(i, j, k) = 0.0_r; pp3d(i, j, k) = 0.0_r; prs(i, j, k) = 1.0e5_r*Kokkos::pow(pi0(k), cp/rd);
+        q3d(i, j, k, nqv) = k <= 5 ? 0.012_r : 0.0_r;
+        rho(i, j, k) = prs(i, j, k)/(th0(k)*pi0(k)*(rd + rv*q3d(i, j, k, nqv)));
+        if (i + i1 == 2 && j + j1 == 2 && k == 1) { q3d(i, j, k, nqr) = 2.0e-5_r; q3d(i, j, k, nncr) = 1.0e3_r; }
+      });
+      MorrisonProcess process;
+      process.initialize(m);
+      process.adjust(m);
+      const auto th = th3d.to_host();
+      const auto q = q3d.to_host();
+      sum[run][0] = sum[run][1] = 0.0;
+      for (int j = 1; j <= b.nj; ++j)
+        for (int i = 1; i <= b.ni; ++i) {
+          sum[run][0] += th(i, j, 1); sum[run][1] += double(q(i, j, 1, nqv)) - 0.012;
+          if (run == 1) cooled += th(i, j, 1) < 0.0_r;
+        }
+      points = b.ni * b.nj;
+    }
+    INFO("homog_vapour " << vapour << ": theta " << sum[0][0] << ", " << sum[1][0] << "; vapour " << sum[0][1] << ", " << sum[1][1] << "; mean " << sum[1][0] / points);
+    REQUIRE(sum[0][0] < 0.0);
+    REQUIRE(cooled == points);                                   // the dry columns too
+    REQUIRE(sum[1][0] == Approx(sum[0][0]).epsilon(0.05));
+    // the vapour itself is stored to half a digit of 0.012, about a twelfth of the increment in single precision
+    REQUIRE(std::fabs(sum[1][1] - sum[0][1]) <= 0.05 * sum[0][1] + 0.5 * points * 0.012 * std::numeric_limits<Real>::epsilon());
+  }
+}
+
 TEST_CASE("The process condenses, rains and conserves water and the equation of state", "[morrison]") {
   const Config cfg = Config::from_namelist(moist_case());
   Model m(cfg, testing::decomp(cfg.nx, cfg.ny));

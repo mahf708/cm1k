@@ -346,6 +346,7 @@ Config Config::from_namelist(const Namelist& nl) {
   c.fix_clip_water = c.ptype == 5 && nl.geti("fix_clip_water", 1) != 0;   // Morrison only; on since cm1-ucla c07c3ce (23 Dec 2026)
   c.fix_top_subsidence = nl.geti("fix_top_subsidence", 0) != 0;
   c.homog_vapour = nl.geti("homog_vapour", 1) != 0;
+  c.fix_homog_means = nl.geti("fix_homog_means", 0) != 0;
   if (!c.homog_vapour && !c.subcloud_homog) throw std::runtime_error("cm1k: homog_vapour = 0 needs do_subcloud_homog = .true.");
   // param.F checks rad_full_sun whatever radopt is
   if (const int fs = nl.geti("rad_full_sun", 1); fs != 0 && fs != 1)

@@ -1898,7 +1898,7 @@ int Morrison::subcloud_top(const SubcloudHomog& h, const FArray1& pi0, const FAr
 
 // The end of MP_GRAUPEL: takes back the evaporation and cooling of each point and applies the mean of the level.
 // Rain has evaporated where it fell. The sums do not depend on the ranks.
-void Morrison::homogenize(const Decomp& d, int kzcb, Real dt, const FArray4& q3d, bool vapour) const {
+void Morrison::homogenize(const Decomp& d, int kzcb, Real dt, const FArray4& q3d, bool vapour, std::vector<double>* means) const {
   const int ni = m_ni, nj = m_nj;
   const auto hom = m_hom;
   ExactSum::check_terms(std::int64_t(ni) * nj);
@@ -1915,10 +1915,40 @@ void Morrison::homogenize(const Decomp& d, int kzcb, Real dt, const FArray4& q3d
   allreduce(d, s);
   const double points = double(d.nx) * double(d.ny);
   for (int k = 1; k <= kzcb; ++k) {
-    const Real pre = Real(s[size_t(2 * (k - 1))].value() / scale[0] / points), tpre = Real(s[size_t(2 * (k - 1) + 1)].value() / scale[1] / points);
+    const double mean[2] = {s[size_t(2 * (k - 1))].value() / scale[0] / points, s[size_t(2 * (k - 1) + 1)].value() / scale[1] / points};
+    if (means) { means->push_back(mean[0]); means->push_back(mean[1]); }
+    const Real pre = means ? Real(0.0) : Real(mean[0]), tpre = means ? Real(0.0) : Real(mean[1]);
     Kokkos::parallel_for("morrison_homog", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) {
       if (vapour) q3d(i, j, k, nqv) = q3d(i, j, k, nqv) + (hom(i, j, k, H_PRE) - pre) * dt;
       hom(i, j, k, H_T) = hom(i, j, k, H_T) + (tpre - hom(i, j, k, H_TPRE)) * dt;
+    });
+  }
+}
+
+// cm1k option fix_homog_means: the mean evaporation and cooling of the level, added to theta', pi' and vapour as small changes at
+// constant density. Through the temperature, as in the Fortran, a good part of them is lost in single precision: a step has 1e-5 to
+// 1e-4 K, the last digit of 290 K is 3e-5 K, and finish() passes over changes below tsmall = 1e-4 K where the vapour is as before.
+void Morrison::add_means(const std::vector<double>& means, int kzcb, Real dt, bool vapour, const FArray1& pi0, const FArray1& th0,
+                         const FArray3& rho, const FArray3& prs, const FArray3& pp3d, const FArray3& th3d, const FArray4& q3d) const {
+  const Real rd = m_o.rd, rv = m_p.rv, rovcp = m_o.rd / m_o.cp;
+  const bool full = m_o.eqtset == 2;
+  for (int k = 1; k <= kzcb; ++k) {
+    const Real dq = vapour ? Real(-means[size_t(2 * (k - 1))] * double(dt)) : Real(0.0);
+    const Real dtk = Real(means[size_t(2 * (k - 1) + 1)] * double(dt));
+    if (dq == Real(0.0) && dtk == Real(0.0)) continue;
+    Kokkos::parallel_for("morrison_homog_means", box2(1, m_ni, 1, m_nj), KOKKOS_LAMBDA(int i, int j) {
+      const Real pi = pi0(k) + pp3d(i, j, k), t = (th0(k) + th3d(i, j, k)) * pi;
+      const Real dlnt = dtk / t, dlnr = rv * dq / (rd + rv * q3d(i, j, k, nqv));
+      if (full) {
+        const Real dlnp = dlnt + dlnr;
+        prs(i, j, k) = prs(i, j, k) + prs(i, j, k) * dlnp;
+        pp3d(i, j, k) = pp3d(i, j, k) + rovcp * pi * dlnp;
+        th3d(i, j, k) = th3d(i, j, k) + (dtk - t * rovcp * dlnp) / pi;
+      } else {
+        rho(i, j, k) = rho(i, j, k) - rho(i, j, k) * (dlnt + dlnr);
+        th3d(i, j, k) = th3d(i, j, k) + dtk / pi;
+      }
+      q3d(i, j, k, nqv) = q3d(i, j, k, nqv) + dq;
     });
   }
 }
@@ -1962,10 +1992,13 @@ void Morrison::driver(Real dt, const FArray1& pi0, const FArray1& th0, const FAr
   }
   check(nerr);
   if (homog) {
-    homogenize(*homog->decomp, c.khom, dt, q3d, homog->vapour);
+    const bool direct = homog->direct_means || !homog->vapour;
+    std::vector<double> means;
+    homogenize(*homog->decomp, c.khom, dt, q3d, homog->vapour, direct ? &means : nullptr);
     Kokkos::parallel_for("morrison_homog_finish", box3(1, ni, 1, m_nj, 1, c.khom), KOKKOS_LAMBDA(int i, int j, int k) {
       c.finish(i, j, k, c.hom(i, j, k, H_T), c.hom(i, j, k, H_TOLD), c.hom(i, j, k, H_QVOLD));
     });
+    if (direct) add_means(means, c.khom, dt, homog->vapour, pi0, th0, rho, prs, pp3d, th3d, q3d);
   }
 }
 

@@ -78,7 +78,7 @@ void MorrisonProcess::restart_fields(RestartFields& r) {
 
 void MorrisonProcess::adjust(Model& m) {
   const auto& s = m.state();
-  const morrison::SubcloudHomog homog{&m.decomp(), m.grid().zh, m.config().homog_vapour};
+  const morrison::SubcloudHomog homog{&m.decomp(), m.grid().zh, m.config().homog_vapour, m.config().fix_homog_means};
   m_scheme->driver(m.dt(), m.grid().pi0, m.grid().th0, m_dzq, s.rho, s.prs, s.pp3d, s.th3d, s.q3d, m_out,
                    m.config().subcloud_homog ? &homog : nullptr);
   if (m_mover.active()) m_mover.move(m, {m_out.rain2});   // solve3.F
