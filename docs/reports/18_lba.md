@@ -37,20 +37,26 @@ last steps. `lba_tests`, `shells_tests`, `time_varying_tests` and `sgs_tests` pa
 ## Fluxes from a file: `do_sfcflux_tv`, not in CM1
 
 `sfcflux_tv.dat` gives the sensible and latent heat flux in time ([MAGPIE.md](../MAGPIE.md)). With `sfcmodel = 5` the friction velocity is the solution of
-u* = k U/(ln(z/z0) - psi_m(z/L)), found by bisection. In stable air the equation has two solutions, and the larger one is taken; if there is none, the
-smallest u* for which the wind profile exists. LBA in the Fortran has a constant friction velocity (0.25 m/s) instead.
+u* = k U/(ln(z/z0) - psi_m(z/L)), found by bisection (`surface/cm1k_similarity.hpp`). In stable air the equation has two solutions, and the larger one is taken; if there
+is none, the smallest u* for which the wind profile exists. That air then has more drag than its wind gives. LBA in the Fortran has a constant friction velocity (0.25 m/s) instead.
 
 ## Tests
 
 `tests/driver/lba_tests.cpp`, 1 to 4 ranks, single and double: options that are read or refused, the flux formulas, fluxes at the surface, similarity theory with
 the fluxes of a file, nudging tendencies against the formula, the same bits on any number of ranks and after a restart.
 
+Review by codex and agy (24 December, on the diff alone, without the private Fortran): no error that affects LBA. Found and repaired in `do_sfcflux_tv`: a friction velocity
+too small in light wind over a warm surface, an air-surface difference of hundreds of kelvin in light wind and stable air, a roughness length above the lowest level,
+`isfcflx = 0` accepted; elsewhere: LBA without a surface model accepted, theta nudging with `irdamp = 1` (CM1 makes it 2), and the nudging file missing among the settings
+that a restart compares. The Frontier tests above are from before these repairs; the LBA code path is unchanged.
+
 ## Differences and open points
 
-1. Nudging of u or v is refused with `irdamp = 1` or `lspgrad /= 0`: CM1 then moves the reference winds as well (solve3.F), which cm1k does not.
+1. Nudging of u or v is refused with `lspgrad /= 0`: CM1 then moves the geostrophic wind as well (solve3.F), which cm1k does not.
 2. Radiation is refused with `lu0 = 13`: cm1k's radiation has the albedo and emissivity of water. `les_LBA` has no radiation.
 3. Grabowski et al. and Khairoutdinov and Randall prescribe a radiative cooling; `les_LBA` has none, and nudges the wind.
-4. The Fortran itself stops at its restart file in double precision ("Write exceeds length of DIRECT access record"), after the last dump. No effect on the comparison.
+4. `cm1most` computes no temperature and vapour at 2 m: `t2`, `qv2` and `th2` are left out of the files with `sfcmodel = 5`.
+5. The Fortran itself stops at its restart file in double precision ("Write exceeds length of DIRECT access record"), after the last dump. No effect on the comparison.
 
 GoAmazon (Tian and Zhang 2025) was looked at for the same port and dropped: the public forcing of its double-pulse case has no large-scale moisture tendency, because the
 table was printed with six decimals.

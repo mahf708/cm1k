@@ -169,6 +169,7 @@ void Output::choose_variables() {
     const std::string f = s.field, sw = s.sw;
     if (!on(s.sw, s.level) || (!moist && sw == "output_rain") || (!radiation && sw == "output_radten")) continue;
     if (f.back() == '2' && m.config().imove != 1 && (f == "rain2" || f.size() == 4)) continue;      // translated with the ground
+    if ((f == "t2" || f == "q2") && m.config().surface.sfcmodel == 5) continue;      // cm1most does not compute them
     if (f == "cref") {
       const auto z = ReflectivityField::of(m);
       if (!z) { missing(s.name); continue; }

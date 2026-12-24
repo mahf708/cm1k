@@ -77,6 +77,7 @@ Config::Surface read_surface(const Config& c, const Namelist& nl) {
     require(nl, "isftcflx", 0);
   }
   if (c.testcase == 20 && s.sfcmodel != 5) throw std::runtime_error("cm1k: testcase = 20 (LBA) needs sfcmodel = 5, as in CM1");
+  if (c.shflx_tv && s.isfcflx != 1) throw std::runtime_error("cm1k: do_sfcflux_tv needs isfcflx = 1");
   if (c.shflx_tv && !(s.sfcmodel == 5 || (s.sfcmodel == 1 && s.set_flx == 1))) throw std::runtime_error("cm1k: do_sfcflux_tv needs sfcmodel = 5, or sfcmodel = 1 with set_flx = 1");
   if (c.shflx_tv && c.testcase >= 1 && c.testcase != 17) throw std::runtime_error("cm1k: do_sfcflux_tv needs a testcase without surface fluxes of its own (0 or 17)");
   return s;
@@ -132,6 +133,7 @@ Config::Nudging read_nudging(const Namelist& nl) {
   }
   if (n.z.size() < 3) throw std::runtime_error("cm1k: " + path + " needs at least three levels");
   if (time2 < n.end) throw std::runtime_error("cm1k: " + path + " ends before lsnudge_end");
+  n.checksum = checksum({&n.z, &n.th, &n.qv, &n.u, &n.v});
   return n;
 }
 
@@ -252,8 +254,8 @@ Config Config::from_namelist(const Namelist& nl) {
   if (c.icor < 0 || c.icor > 1) unported("icor = " + std::to_string(c.icor));
   if (c.irdamp < 0 || c.irdamp > 2) unported("irdamp = " + std::to_string(c.irdamp));
   if (c.lspgrad != 0 && c.lspgrad != 2) unported("lspgrad = " + std::to_string(c.lspgrad));
-  if ((c.nudging.do_u || c.nudging.do_v) && (c.irdamp == 1 || c.lspgrad != 0))   // solve3.F changes u0, v0, ug, vg in time
-    unported("do_lsnudge_u or do_lsnudge_v with irdamp = 1 or lspgrad /= 0");
+  if ((c.nudging.do_u || c.nudging.do_v || c.nudging.do_th) && c.irdamp == 1) c.irdamp = 2;   // param.F
+  if ((c.nudging.do_u || c.nudging.do_v) && c.lspgrad != 0) unported("do_lsnudge_u or do_lsnudge_v with lspgrad /= 0");   // solve3.F changes ug, vg in time
   if (c.apmasscon < 0 || c.apmasscon > 1) unported("apmasscon = " + std::to_string(c.apmasscon));
   for (int v : {c.advwenos, c.advwenov})
     if (v < 0 || v > 2) unported("advwenos/advwenov = " + std::to_string(v));
@@ -270,6 +272,7 @@ Config Config::from_namelist(const Namelist& nl) {
   if (c.tbc != 1 && !c.use_tke()) unported("tbc = " + std::to_string(c.tbc) + " without sgsmodel = 1");
   if (c.testcase == 13) unported("testcase = 13 (roughness that varies in x)");
   if (c.use_tke()) c.sgs = read_sgs(c, nl);
+  if (c.testcase == 20 && c.bbc != 3) throw std::runtime_error("cm1k: testcase = 20 (LBA) needs a surface model (sfcmodel = 5)");
   if (c.bbc == 3) c.surface = read_surface(c, nl);
 
   c.dolsw = (c.testcase >= 3 && c.testcase <= 7) || c.testcase == 16 || c.lsforce_tv;

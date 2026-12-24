@@ -84,7 +84,7 @@ private:
   long m_line = 0;
 };
 
-double hash(std::initializer_list<const std::vector<double>*> all) {
+template <typename T> double hash(std::initializer_list<const std::vector<T>*> all) {
   std::uint64_t h = 1469598103934665603ull;       // FNV-1a over the numbers
   for (const auto* a : all)
     for (double x : *a) {
@@ -145,8 +145,9 @@ std::vector<SeriesFile> SeriesFile::read_columns(const std::string& path, const 
   return s;
 }
 
-double ProfileFile::checksum() const { return hash({&z, &t, &x}); }
-double SeriesFile::checksum() const { return hash({&t, &x}); }
+double ProfileFile::checksum() const { return hash<double>({&z, &t, &x}); }
+double checksum(std::initializer_list<const std::vector<Real>*> columns) { return hash<Real>(columns); }
+double SeriesFile::checksum() const { return hash<double>({&t, &x}); }
 double SeriesFile::at(double time, const std::string& what) const {
   const auto [n, a] = time_interval(t, time, what);
   return x[std::size_t(n)] + a*(x[std::size_t(n) + 1]-x[std::size_t(n)]);

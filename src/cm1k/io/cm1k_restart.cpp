@@ -166,7 +166,7 @@ Numbers options(const Config& c) {
           {"sst_tv", sum(c.sst_tv)}, {"fix_cloud_start", c.fix_cloud_start}, {"fix_clip_water", c.fix_clip_water}, {"fix_top_subsidence", c.fix_top_subsidence},
           {"psolver", c.psolver}, {"idiss", c.idiss}, {"lsnudge_qv", c.nudging.do_qv}, {"lsnudge_tau", c.nudging.tau}, {"lsnudge_zmin", c.nudging.zmin},
           {"lsnudge_start", c.nudging.start}, {"lsnudge_end", c.nudging.end}, {"prcl_start", c.parcels.start},
-          {"lsnudge_u", c.nudging.do_u}, {"lsnudge_v", c.nudging.do_v}, {"lsnudge_th", c.nudging.do_th},
+          {"lsnudge_ramp_time", c.nudging.ramp}, {"lsnudge_file", c.nudging.checksum}, {"lsnudge_u", c.nudging.do_u}, {"lsnudge_v", c.nudging.do_v}, {"lsnudge_th", c.nudging.do_th},
           {"lu0", f.lu0}, {"lba_flx_const", f.lba_const}, {"lba_shflx", f.lba_shflx}, {"lba_lhflx", f.lba_lhflx}, {"shflx_tv", sum(c.shflx_tv)}, {"lhflx_tv", sum(c.lhflx_tv)}};
 }
 

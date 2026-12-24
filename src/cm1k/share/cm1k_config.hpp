@@ -83,6 +83,7 @@ struct Config {
     Real tau = 0, start = 0, end = 0, ramp = 0, time1 = 0;
     Real zmin = 0;            // lsnudge_zmin (&cm1k): only levels with their centre above this height; CM1: all
     std::vector<Real> z, th, qv, u, v;  // of the file, qv in kg/kg, wind relative to the ground
+    double checksum = 0;      // of these numbers
   } nudging;
   // Lagrangian parcels (driver/cm1k_parcels.hpp). Where and when they start is not in CM1's namelist: group &cm1k
   struct Parcels {

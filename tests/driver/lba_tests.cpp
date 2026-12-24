@@ -8,6 +8,7 @@
 #include "driver/cm1k_model.hpp"
 #include "driver/cm1k_nudging.hpp"
 #include "init/cm1k_init.hpp"
+#include "surface/cm1k_similarity.hpp"
 #include "surface/cm1k_surface.hpp"
 
 #include <cmath>
@@ -78,7 +79,7 @@ TEST_CASE("Options of the LBA case are read", "[lba]") {
   const Config c = Config::from_namelist(nl);
   REQUIRE((c.surface.sfcmodel == 5 && c.surface.lu0 == 13 && !c.surface.lba_const));
   REQUIRE((c.nudging.do_u && c.nudging.do_v && !c.nudging.do_th && !c.nudging.do_qv));
-  const std::pair<const char*, const char*> bad[] = {{"sfcmodel", "1"}, {"lu0", "7"}, {"isnd", "4"}, {"irdamp", "1"}, {"cnst_ust", "0.0"},
+  const std::pair<const char*, const char*> bad[] = {{"sfcmodel", "1"}, {"lu0", "7"}, {"isnd", "4"}, {"lspgrad", "2"}, {"cnst_ust", "0.0"},
     {"isfcflx", "0"}, {"radopt", "2"}, {"do_sfcflux_tv", ".true."}, {"testcase", "0"}};
   for (const auto& [k, v] : bad) {
     Namelist m = nl;
@@ -86,6 +87,20 @@ TEST_CASE("Options of the LBA case are read", "[lba]") {
     INFO(k << " = " << v);
     REQUIRE_THROWS(Config::from_namelist(m));
   }
+  Namelist none = nl;                        // no surface model at all
+  none.set("sfcmodel", "0"); none.set("isfcflx", "0");
+  REQUIRE_THROWS(Config::from_namelist(none));
+  Namelist damped = nl;
+  damped.set("irdamp", "1");
+  REQUIRE(Config::from_namelist(damped).irdamp == 2);      // as param.F
+  Namelist off = file_case(12, 12);
+  off.set("sfcmodel", "1"); off.set("lu0", "16"); off.set("set_flx", "1");
+  REQUIRE_NOTHROW(Config::from_namelist(off));
+  off.set("isfcflx", "0");
+  REQUIRE_THROWS(Config::from_namelist(off));
+  Namelist rough = file_case(12, 12);
+  rough.set("set_znt", "1"); rough.set("cnst_znt", "10.0");
+  REQUIRE_THROWS(start(rough, testing::decomp(12, 12)));
   Namelist long_run = file_case(12, 12);
   REQUIRE_NOTHROW(start(long_run, testing::decomp(12, 12)));
   long_run.set("timax", "2000.0");         // the file ends at 1000 s
@@ -147,6 +162,22 @@ TEST_CASE("Fluxes from a file: linear in time, friction velocity from similarity
       }
   }
   REQUIRE(m->nonfinite().empty());
+}
+
+TEST_CASE("Friction velocity: a solution, in light wind and in stable air too", "[lba]") {
+  const double za = 25, lnz = std::log(za/0.5);
+  for (double wspd : {0.05, 0.5, 2.0, 10.0})
+    for (double b : {-0.2, -0.025, -0.001, 0.0, 0.001, 0.1, 0.4}) {      // buoyancy flux (K m/s)
+      INFO("wind " << wspd << " flux " << b);
+      const double flux = 0.4*9.81/300*b;
+      const double u = double(friction_velocity(Real(wspd), Real(lnz), Real(za), Real(flux)));
+      auto wanted = [&](double x) { return wspd*0.4/(lnz-std::min(double(stability(Real(-za*flux/(x*x*x))).m), 0.99*lnz)); };
+      const double least = b < 0 ? std::cbrt(-9.6*za*flux/lnz) : 0.0, neutral = 0.4*wspd/lnz;
+      if (neutral < 1.5*least) REQUIRE(u == Approx(least).epsilon(1.0e-4));       // no solution
+      else REQUIRE(u == Approx(wanted(u)).epsilon(1.0e-3));
+      REQUIRE((b < 0 ? u >= 0.999*least : u >= 0.999*neutral));
+      if (b < 0 && wspd < 1) REQUIRE(-b/u/0.4*(lnz+7.8*za*0.4*9.81/300*-b/(u*u*u)) < 30.0);   // air less surface temperature (K)
+    }
 }
 
 TEST_CASE("Friction velocity in stable air: the solution on the turbulent branch", "[lba]") {

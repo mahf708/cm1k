@@ -1,5 +1,7 @@
 #include "surface/cm1k_surface.hpp"
 
+#include "surface/cm1k_similarity.hpp"
+
 #include "driver/cm1k_model.hpp"
 #include "dynamics/cm1k_flux.hpp"
 #include "share/cm1k_saturation.hpp"
@@ -57,6 +59,12 @@ void Surface::initialize(Model& m) {
     if (o.sfcmodel == 3 && m.config().imove == 1) m_mover = SurfaceMover(m, {0.0001_r, 1.0_r, 200.0_r});
   }
   m_start = m.mtime();
+  if (o.sfcmodel == 5) {
+    const Real z0 = o.set_znt == 1 ? o.cnst_znt : 0.0_r, za = m.grid().zh.to_host()(1);
+    if (o.set_znt == 1 && !(z0 > 0.0_r)) throw std::runtime_error("cm1k: sfcmodel = 5 needs cnst_znt > 0");
+    if (!(std::fmax(z0, o.lu0 == 13 && o.set_znt != 1 ? 0.5_r : 0.0_r) < 0.5_r*std::fmin(za, 10.0_r)))
+      throw std::runtime_error("cm1k: sfcmodel = 5: the roughness length must be below half the lowest level and below 5 m");
+  }
   if (const auto& s = m.config().sst_tv) require_times(s->t, m_start, m.config().end_time(m_start), "sst_tv.dat");
   if (const auto& s = m.config().shflx_tv) require_times(s->t, m_start, m.config().end_time(m_start), "sfcflux_tv.dat");
   if (m.restoring()) return;   // the model fills the fields (restart_fields)
@@ -341,21 +349,8 @@ void Surface::bulk(Model& m) {
   if (failed > 0) throw std::runtime_error("cm1k: the drag coefficient did not converge (getcecd)");
 }
 
-namespace {
-// stabil_funcs (sfcphys.F), Hogstrom (1988): integrated stability functions of momentum and heat at zeta = z/L
-struct Psi { Real m, h; };
-KOKKOS_INLINE_FUNCTION Psi stability(Real zeta) {
-  if (zeta < -1.0e-6_r) {
-    const Real x = Kokkos::sqrt(Kokkos::sqrt(1.0_r-19.3_r*zeta)), y = Kokkos::sqrt(1.0_r-12.0_r*zeta);
-    return {2.0_r*libm::log(0.5_r*(1.0_r+x)) + libm::log(0.5_r*(1.0_r+x*x)) - 2.0_r*libm::atan(x) + 1.570796327_r, 2.0_r*libm::log(0.5_r*(1.0_r+y))};
-  }
-  if (zeta > 1.0e-6_r) return {-4.8_r*zeta, -7.8_r*zeta};
-  return {0.0_r, 0.0_r};
-}
-} // namespace
-
 // Similarity theory with prescribed fluxes. testcase = 20 has cm1most's own iteration, with ust = cnst_ust.
-// do_sfcflux_tv is not in CM1: the largest ust that satisfies ust = k wspd/(ln(z/z0)-psi_m(z/L)), by bisection. cm1most's
+// do_sfcflux_tv is not in CM1 and has friction_velocity (cm1k_similarity.hpp). cm1most's
 // iteration for such fluxes (testcase = 14) does not converge in light wind over rough land.
 void Surface::most(Model& m) {
   const auto& b = m.grid().b;
@@ -407,21 +402,7 @@ void Surface::most(Model& m) {
     } else {
       const Real x = Kokkos::fabs(gt*buoy*2.0_r*za);
       wspd = Kokkos::fmax( s1, Kokkos::fmax( 1.0e-4_r, 0.07_r*( x > 0.0_r ? libm::pow(x, 0.33333333_r) : 0.0_r ) ) );
-      auto wanted = [&](Real u) {
-        const Real p = stability(-za*kgt*buoy/(u*u*u)).m;
-        return wspd*karman/(lnz-Kokkos::fmin( p, 0.99_r*lnz ));
-      };
-      const Real neutral = wspd*karman/lnz;
-      Real lo = ustmin, hi = buoy > 0.0_r ? wspd : neutral;      // stable air: at most the neutral value
-      if (buoy < 0.0_r) {
-        // the larger of two solutions, above the minimum of u (lnz + a/u3) at u = (2 a/lnz)^(1/3); if there is none, that minimum
-        lo = Kokkos::fmin( neutral, libm::pow(-9.6_r*za*kgt*buoy/lnz, 0.33333333_r) );
-      }
-      for (int n = 0; n < 40; ++n) {
-        const Real mid = 0.5_r*(lo+hi);
-        if (wanted(mid) >= mid) lo = mid; else hi = mid;
-      }
-      ust = Kokkos::fmax( 0.5_r*(lo+hi), ustmin );
+      ust = friction_velocity(wspd, lnz, za, kgt*buoy);
       rmol = -kgt*buoy/(ust*ust*ust);
       zeta = za*rmol;
       psi = stability(zeta);
@@ -438,9 +419,13 @@ void Surface::most(Model& m) {
     f.psih(i, j) = psi.h;
     f.mol(i, j) = Kokkos::fabs(rmol) <= smeps ? (rmol < 0.0_r ? -1.0e10_r : 1.0e10_r) : 1.0_r/rmol;    // here the Obukhov length (m)
     // at 10 m
-    const Psi p10 = stability(10.0_r*rmol);
+    Psi p10 = stability(10.0_r*rmol);
     rznt = 1.0_r/znt;
     const Real ln10 = libm::log(10.0_r*rznt);
+    if (!lba) {                                                   // cm1most has no limit here
+      p10.m = Kokkos::fmin( p10.m, 0.99_r*ln10 );
+      p10.h = Kokkos::fmin( p10.h, 0.99_r*ln10 );
+    }
     const Real var = (ln10-p10.m)/(lnz-psi.m);
     f.u10(i, j) = u1*var;
     f.v10(i, j) = v1*var;
