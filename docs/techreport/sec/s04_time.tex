@@ -27,9 +27,12 @@ so that communication overlaps computation (\S\ref{sec:parallel}).
 \subsection{Acoustic sub-steps}\label{sec:sound}
 
 \paragraph{Number and length.} The number of acoustic steps per $\Delta t$ follows from a sound
-speed of 360\,m/s and a horizontal Courant number of 0.6:
+speed of 360\,m/s and a Courant number of 0.6 (horizontal) or, with the explicit solver, 0.5:
 \begin{equation}
-\Delta t_s^{\max} = 0.6\,\frac{\min(\Delta x,\Delta y)}{360},\quad
+\Delta t_s^{\max} = 0.6\,\frac{\min(\Delta x,\Delta y)}{360}\ (\nl{psolver=3}),\qquad
+\Delta t_s^{\max} = 0.5\,\frac{\min(\Delta x,\Delta y,\Delta z)}{360}\ (\nl{psolver=2}),
+\end{equation}
+\begin{equation}
 n_s = \max\big(\mathrm{round}(\Delta t/\Delta t_s^{\max}),4\big),
 \end{equation}
 made even, and increased by 2 if still $\Delta t/n_s > \Delta t_s^{\max}$. $n_s\le192$; with a
@@ -49,13 +52,13 @@ and likewise for $v$. $\tilde\pi$ is $\pi'$ with divergence damping:
 \begin{equation}
 \tilde\pi^{\tau} = \pi'^{\tau} + k_\mathrm{div}\,\big(\pi'^{\tau}-\pi'^{\tau-1}\big), \label{eq:divdamp}
 \end{equation}
-($k_\mathrm{div}$ = \nl{kdiv}). The first sub-step of every stage uses the damped pressure saved at
-the end of the previous time step (array \fn{ppx}). The damping acts on the horizontal pressure
-gradient only.
+($k_\mathrm{div}$ = \nl{kdiv}). The first sub-step of every stage uses the array \fn{ppx} from the previous time step: its final $\pi'$, after the microphysics and the mass correction, plus the damping
+increment $k_\mathrm{div}(\pi'^{N}-\pi'^{N-1})$ of its last sub-step (zero at the start of a run). With \nl{psolver=3} the damping acts on the
+horizontal pressure gradient only.
 
 \impl{dynamics/cm1k_sound.cpp}{Sound::run (kernel "sound_uv")}
 
-\paragraph{Vertical momentum and pressure (implicit in $z$).} With forward weight $\alpha$
+\paragraph{Vertical momentum and pressure, implicit in $z$ (\nl{psolver=3}).} With forward weight $\alpha$
 (\nl{alph}) and $\beta=1-\alpha$,
 \begin{align}
 w^{\tau+1}_k &= w^\tau_k + \Delta t_s\,w_{t,k} - m_k\Big[\beta\,\big(\pi'^{\tau}_k-\pi'^{\tau}_{k-1}\big) + \alpha\,\big(\pi'^{\tau+1}_k-\pi'^{\tau+1}_{k-1}\big)\Big], \label{eq:wimp}\\
@@ -63,7 +66,7 @@ w^{\tau+1}_k &= w^\tau_k + \Delta t_s\,w_{t,k} - m_k\Big[\beta\,\big(\pi'^{\tau}
 \end{align}
 where $m_k = \Delta t_s\,c_p\,m_f(k)\,\overline{\thr}(k)/\Delta z$ (array \fn{mm}), and the explicit part
 \begin{multline}
-f_k = \Delta t_s\big[\dot\pi_\mathrm d - \texttt{ppterm}\,(\delta_x u^{\tau+1} + \delta_y v^{\tau+1})\big]
+f_k = \Delta t_s\big[\dot\pi_\mathrm d - \texttt{ppterm}\,\big(\tfrac{\delta_x u^{\tau+1}}{\Delta x} + \tfrac{\delta_y v^{\tau+1}}{\Delta y}\big)\big]
  - \frac{\Delta t_s}{2\Delta x}\big[u_{i}(\pi_i-\pi_{i-1}) + u_{i+1}(\pi_{i+1}-\pi_i)\big]\\
  - \frac{\Delta t_s}{2\Delta y}\big[v_{j}(\pi_j-\pi_{j-1}) + v_{j+1}(\pi_{j+1}-\pi_j)\big]
  + \beta\big(L_k w^\tau_k + U_k w^\tau_{k+1}\big)
@@ -97,6 +100,19 @@ averages (\fn{sound_down}). Values with $|x|<$\,\fn{smeps} are set to zero, as i
 
 \impl{dynamics/cm1k_sound.cpp}{Sound::run (kernels "sound_matrix", "sound_up", "sound_down")}
 
+\paragraph{Explicit solver (\nl{psolver=2}).} Each sub-step is forward--backward (\for{sounde.F}): $u$ and $v$
+as above, $w$ in the same way from the damped pressure, then $\pi'$ from the three new velocities:
+\begin{align}
+w^{\tau+1}_k &= w^\tau_k + \Delta t_s\Big[w_{t,k} - c_p\,\overline{\thr}(k)\,\frac{m_f(k)}{\Delta z}\big(\tilde\pi^\tau_k-\tilde\pi^\tau_{k-1}\big)\Big],\\
+\pi'^{\tau+1}_k &= \pi'^\tau_k + \Delta t_s\big[\dot\pi_\mathrm d - \texttt{ppterm}\,\big(\tfrac{\delta_xu}{\Delta x}+\tfrac{\delta_yv}{\Delta y}+\tfrac{m_h}{\Delta z}\delta_zw\big)^{\tau+1}\big]
+ - \Delta t_s\,(\mathbf u^{\tau+1}\!\cdot\nabla\pi)_k ,
+\end{align}
+where the advection of $\pi$ has the horizontal terms of $f_k$ and the vertical weights $p^{(1)}$, $p^{(2)}$ above. The divergence
+damping therefore acts on $w$ too, and \nl{alph} is not used. Because $\Delta t_s$ is bound to the smallest of the three
+spacings, this solver is meant for grids of nearly equal spacing; it needs \nl{stretch_z=0}.
+
+\impl{dynamics/cm1k_sound.cpp}{Sound::run_explicit (kernels "sounde_w", "sounde_p")}
+
 \paragraph{Averaged velocities.} For the transport of scalars the stage uses
 \begin{equation}
 \bar u = \frac1N\sum_{\tau=1}^{N} u^\tau,\qquad
@@ -104,10 +120,20 @@ averages (\fn{sound_down}). Values with $|x|<$\,\fn{smeps} are set to zero, as i
 \end{equation}
 (arrays \fn{rru}, \fn{rrv}, \fn{rrw}; struct \fn{MassFlux}). The $\beta,\alpha$ weights make
 $\bar w$ the vertical velocity that the off-centred $\pi'$ equation actually used, so that the
-scalar transport is consistent with the mass budget of the acoustic steps.
+scalar transport is consistent with the mass budget of the acoustic steps. With \nl{psolver=2}
+$\bar w$ is the plain mean of $w^1..w^N$, like $\bar u$.
 
 \paragraph{Boundary conditions.} $w=0$ at the surface and at the top (\fn{Dyncore::w_boundaries});
 the lateral boundaries are periodic through the halos.
+
+\subsection{Levels without water}\label{sec:levels}
+
+Cloud, rain and ice occupy a part of the levels, often none. At the start of the step cm1k finds for each species
+the range of levels where it is not zero or its slow tendency times $\Delta t$ is at least $\tfrac12\,$\fn{smeps} in magnitude. Transport moves a
+field by at most three levels per stage, so in stage $r$ the advection, the limiter and the halo messages of that species
+cover this range widened by $3r$ levels. Vapour is never skipped. The result has the same bits as without this step.
+
+\impl{dynamics/cm1k_dyncore.cpp}{Dyncore::occupied_levels, Dyncore::refresh_levels}
 
 \subsection{Microphysics hold-over}\label{sec:holdover}
 
@@ -124,6 +150,7 @@ previous step's microphysical changes divided by $\Delta t$ (arrays \fn{qpten}, 
 \item the microphysics process adjusts the state (\S\ref{sec:micro});
 \item \fn{Dyncore::finish} sets each tendency to (after $-$ before)$/\Delta t$.
 \end{enumerate}
+The dry-mass correction of \S\ref{sec:mass} comes between items 2 and 3, so $\dot\pi_\mu$ holds its uniform change of $\pi'$ as well.
 The dynamics therefore sees latent heating and the associated pressure change as a smooth forcing
 during the step, while the microphysics itself always starts from the state the dynamics alone
 produced. This is CM1's treatment with \nl{eqtset=2}.
@@ -141,15 +168,15 @@ after which $p$ and $\rho$ are recomputed. $M_1$ is computed at the start of the
 (\fn{Dyncore::initialize}, \fn{Dyncore::dry_mass}) and saved in restart files. Both sums are
 exact: each term is split into two 64-bit integers (resolution $2^{-60}$), so the result does not
 depend on the order of summation or on the number of ranks (\fn{ExactSum},
-\S\ref{sec:parallel}). The point count is formed in floating point; the Fortran's default-integer
-product $n_xn_yn_z$ overflows above $2^{31}$ points.
+\S\ref{sec:parallel}). The point count is formed in floating point, as in cm1-ucla since \fn{e640474}; the default-integer
+product $n_xn_yn_z$ of stock CM1 r21.0 overflows from $2^{31}$ points on.
 
 \impl{dynamics/cm1k_dyncore.cpp}{Dyncore::conserve_mass}
 
 \subsection{End of the step}
 
 \fn{Dyncore::finish} completes the halo exchanges of $u,v,w,\pi',\theta',q,\rho$, saves
-$\tilde\pi$ for the next step (\fn{ppx}), copies the new state into the ``a'' arrays, and forms
+$\pi'$ with its damping increment for the next step (\fn{ppx}), copies the new state into the ``a'' arrays, and forms
 $1/\rho$ (\fn{rr}) and $\rho$ at $w$ levels (\fn{rf}, with the extrapolation weights at the
 surface and the top) for the sub-grid scheme (\fn{Dyncore::specific_volume}).
 
@@ -166,14 +193,15 @@ $b=K_{\max}\Delta t/\Delta y^2$ with $K_{\max}=\max(K_{mh},K_{hh},K_{mv})$, give
 (\fn{misclibs.F}, \fn{getnewdt}):
 \begin{itemize}
 \item $\Delta t \leftarrow \Delta t/C$ if $C>1$, else $\Delta t\min(1.1, 1/C)$;
-\item if \nl{cm1setup}$\,\ge1$ and $K_s$ would exceed 0.09, $\Delta t\leftarrow\Delta t\cdot0.09/K_s$;
+\item if \nl{cm1setup}$\,\ge1$ and $K_s$ would exceed 0.09 with this new step, the new step is at most $0.09/K_s$ times the step just taken;
 \item $\Delta t \le 2\,$\nl{dtl};
 \item shortened so that the run lands on the next output, restart, statistics and diagnostics
   time: if that time is 2--3 steps away the steps become a third of the interval, 1--2 steps away
   a half, less than a step away the remainder;
 \item then $n_s$ is recomputed (\fn{acoustic_steps}).
 \end{itemize}
-A NaN anywhere makes $C$ infinite; the next step is then zero and the run stops with a message.
+The first step follows the same rules, from \nl{dtl}, the starting wind and the constant values \nl{viscosity} and \nl{viscosity}/\nl{pr_num} for the diffusivities, but not the rule for
+output times; a calm start begins with $1.1\,$\nl{dtl}. A NaN in a velocity makes $C$ infinite, one in a diffusivity $K_s$; the next step is then zero and the run stops with a message.
 
 \impl{driver/cm1k_time_control.cpp}{TimeControl::new_dt}
 \impl{dynamics/cm1k_dyncore.cpp}{Dyncore::courant}

@@ -8,7 +8,7 @@
 | [03](03_driver.md) Initial state, driver, many GPUs | Does a namelist run from its own start? | yes, with the Fortran's bits |
 | [04](04_turbulence_surface.md) Turbulence, surface, moving grid | Same bits? | yes |
 | [05](05_restart.md) Restart files | Same bits after a restart on other ranks? | yes |
-| [06](06_io.md) netCDF output | CM1's files? | yes, without budgets, CAPE and reflectivity |
+| [06](06_io.md) netCDF output | CM1's files? | yes, apart from a list of variables; budgets by process are cm1k's own |
 | [07](07_rrtmg.md) RRTMG radiation | Same bits? | yes; CM1 loses 7.2% of the sunlight under a low model top |
 | [08](08_bomex_rico.md) Full BOMEX and RICO | Statistics like the Fortran's? | yes |
 | [09](09_frontier.md) Frontier | AMD GPUs? | same bits in single precision |

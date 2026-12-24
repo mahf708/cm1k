@@ -2,11 +2,19 @@
 
 With \nl{bbc=3} the process \fn{Surface} computes, at the end of every step, the friction
 velocity $u_*$, the roughness length $z_0$ and the kinematic fluxes $F_\theta$ (\fn{thflux}, K\,m/s)
-and $F_{q_v}$ (\fn{qvflux}, m/s) over a sea surface of temperature $T_s$ (\fn{tsk}, from
-\nl{tsk0}). The sub-grid scheme turns them into the surface stress and the lowest-level
+and $F_{q_v}$ (\fn{qvflux}, m/s) over a surface of temperature $T_s$ (\fn{tsk}). The sub-grid scheme turns them into the surface stress and the lowest-level
 scalar fluxes (\S\ref{sec:sgs}).
 
 \impl{surface/cm1k_surface.cpp}{Surface::diagnose}
+
+\paragraph{Surface temperature.} $T_s$ is \nl{tsk0} for the whole run, with three exceptions. SS11 (\nl{testcase=16}) follows
+the 14 values of the case, every 6\,h from 293.75\,K to 299.53\,K at 78\,h, linear in time and constant afterwards (\fn{ss11_sst}).
+\nl{do_sst_tv} takes it from a file (\S\ref{sec:tv}). With \nl{sfcmodel=5} and no such file it is diagnosed from the fluxes
+(\S\ref{sec:most}). Both prescribed series are evaluated at the end of the step. CM1 calls the radiation before the surface scheme;
+in the cases where cm1k changes $T_s$ as part of its surface scheme (SS11, and \nl{sfcmodel=5} without a file) the radiation reads the
+value from before the change (\fn{tsk_rad}), as in the Fortran.
+
+\impl{surface/cm1k_surface.cpp}{ss11_sst, sst_at, Surface::prescribed_sst}
 
 \paragraph{Lowest-level values.} From the state at the new time,
 \begin{equation}
@@ -27,7 +35,8 @@ velocity scale of the bulk scheme's diagnostics.
 \subsection{Bulk scheme, \texorpdfstring{\nl{sfcmodel=1}}{sfcmodel=1}}
 
 This is CM1's neutral bulk scheme (\fn{getcecd}, \fn{sfcflux}, \fn{sfcdiags} of
-\fn{sfcphys.F}). The 10-m wind is $s_{10}=s_1\ln[(10+z_0)/z_0]/\ln[(z_a+z_0)/z_0]$.
+\fn{sfcphys.F}). The 10-m wind is $s_{10}=s_1\ln[(10+z_0)/z_0]/\ln[(z_a+z_0)/z_0]$,
+and with \nl{set_znt=1} $s_1\ln(10/z_0)/\ln(z_a/z_0)$.
 
 \begin{center}\small
 \begin{tabular}{L{3cm}L{11.3cm}}
@@ -36,14 +45,14 @@ Option & Drag coefficient, roughness, $u_*$\\
 \midrule
 \nl{set_znt=1} & $z_0=$\,\nl{cnst_znt}; $C_d=[\kappa/\ln(10/z_0)]^2$; $u_*=\max(\kappa s_1/\ln(z_a/z_0),10^{-6})$\\
 \nl{set_ust=1} & $u_*=$\,\nl{cnst_ust}; $z_0=z_a/\max(1,e^{\kappa s_1/u_*}-1)\le z_a$ (cm1-ucla \fn{1915afa}); \nl{fix_calm_znt=0}: without the $\max$, as in CM1\\
-\nl{cecd=1} & $C_d=$\,\nl{cnstcd}; $z_0=10/(e^{\kappa/\sqrt{C_d}}-1)$\\
+\nl{cecd=1} & $C_d=$\,\nl{cnstcd}; $z_0=10/(e^{\kappa/\sqrt{C_d}}-1)$; $u_*$ as below\\
 \nl{cecd=2} & Deacon: $C_d = 1.1\times10^{-3}+4\times10^{-5}s_{10}$, iterated with $z_0$ and $s_{10}$\\
 \nl{cecd=3} & Fairall et al.\ (2003), Donelan et al.\ (2004): $C_d$ linear in $s_{10}$ from $10^{-3}$ at 5\,m/s to $2.4\times10^{-3}$ at 25\,m/s, clipped; iterated\\
 \bottomrule
 \end{tabular}
 \end{center}
 The iteration for \nl{cecd} 2 and 3 starts from the last step's $z_0$ and stops when $s_{10}$ changes
-by less than 0.001\,m/s; more than 20 iterations stop the run. Then
+by less than 0.001\,m/s; more than 20 iterations stop the run. With each \nl{cecd},
 $u_*=\max(\kappa s_1/\ln[(z_a+z_0)/z_0],10^{-6})$.
 
 With \nl{isfcflx=1} the fluxes are
@@ -52,7 +61,7 @@ F_\theta = C_e\,s_{10}\,(\theta_s-\theta_1),\qquad F_{q_v} = C_e\,s_{10}\,(q_s-q
 \end{equation}
 with $C_e=$\,\nl{cnstce} (\nl{cecd=1}), $1.1\times10^{-3}+4\times10^{-5}s_{10}$ (2) or
 $1.2\times10^{-3}$ (3); with \nl{set_flx=1} they are the constants \nl{cnst_shflx},
-\nl{cnst_lhflx} (BOMEX). RICO (\nl{testcase=7}) overrides them with the case's formulas,
+\nl{cnst_lhflx} (BOMEX; K\,m/s and m/s), or with \nl{do_sfcflux_tv} the fluxes of the file, converted as in (\ref{eq:wm2}). RICO (\nl{testcase=7}) overrides them with the case's formulas,
 $F_\theta = 0.001094\,s_1(\theta_s-\theta_1)$ and $F_{q_v}=0.001133\,s_1(q_s-q_{v1})$, and its
 surface stress is set in the sub-grid scheme (\S\ref{sec:sgs}). The diagnostics (2-m $\theta$,
 $T$, $q$, the bulk Richardson number, $H = \rho c_pF_\theta$, $E=\rho F_{q_v}$) follow
@@ -66,22 +75,94 @@ This is WRF's SFCLAYREV (Jim\'enez et al.\ 2012) as CM1 calls it over water, one
 time:
 \begin{enumerate}
 \item bulk Richardson number $Ri_b = \frac{g}{\theta_1}\,z_a\,(\theta_{v1}-\theta_{vs})/W^2$ with
-  $W^2 = s_1^2 + \max(0,\theta_{vs}-\theta_{v1}) + w_g^2$, $W\ge0.1$\,m/s, where $w_g$ is a gustiness
-  that is zero below 5\,km grid spacing; $Ri_b\le0$ if the previous $\theta_*<0$;
-\item $z/L$ from $Ri_b$ by the secant method (\fn{zolri}, \fn{zolri2}), $|Ri_b|\le250$;
-\item the integrated stability functions $\psi_m$, $\psi_h$ (when unstable, the log-profile form
-  blended with a free-convection form), from tables at intervals of 0.01 in $z/L$ up to 10 and from
+  $W^2 = s_1^2 + \max(0,\theta_{vs}-\theta_{v1}) + w_g^2$, $W\ge0.1$\,m/s, where $w_g=0.32\,[\sqrt{\Delta x^2+\Delta y^2}/5000\,\mathrm m-1]^{0.33}$ is a gustiness
+  for coarse grids, zero where the bracket is negative ($\Delta x=\Delta y$ below 3.5\,km); $Ri_b\le0$ if the previous $\theta_*<0$;
+\item $\zeta=z_a/L$ from
+  \begin{equation}
+  Ri_b = \zeta\,\frac{\ln[(z_a+z_0)/z_0]-\psi_h}{\big(\ln[(z_a+z_0)/z_0]-\psi_m\big)^2}
+  \end{equation}
+  (here both $\psi$ with $z_0$) by the secant method, started from $[-5,0]$ or $[0,5]$ and stopped when the two ends are within 0.01 (\fn{zolri}, \fn{zolri2}), $|Ri_b|\le250$. If $Ri_b<0$ and the old $u_*<0.001$\,m/s,
+  $\zeta=Ri_b\ln[(z_a+z_0)/z_0]$ without iteration;
+\item the integrated stability functions are differences between the two ends of the layer,
+  \begin{equation}
+  \psi_m=\Psi_m\Big(\zeta\frac{z_a+z_0}{z_a}\Big)-\Psi_m\Big(\zeta\frac{z_0}{z_a}\Big),\qquad
+  \psi_h=\Psi_h\Big(\zeta\frac{z_a+z_{0t}}{z_a}\Big)-\Psi_h\Big(\zeta\frac{z_{0t}}{z_a}\Big),
+  \end{equation}
+  with, when stable, $\Psi_m=-6.1\ln[\zeta+(1+\zeta^{2.5})^{1/2.5}]$ and $\Psi_h=-5.3\ln[\zeta+(1+\zeta^{1.1})^{1/1.1}]$, and when unstable a blend of the log-profile form $\Psi^K$ and a
+  free-convection form $\Psi^C$,
+  \begin{gather}
+  \Psi=\frac{\Psi^K+\zeta^2\Psi^C}{1+\zeta^2},\qquad
+  \Psi^C=\tfrac32\ln\frac{y^2+y+1}{3}-\sqrt3\,\arctan\frac{2y+1}{\sqrt3}+\frac{\pi}{\sqrt3},\\
+  \Psi^K_m=2\ln\frac{1+x}{2}+\ln\frac{1+x^2}{2}-2\arctan x+\frac\pi2,\qquad \Psi^K_h=2\ln\frac{1+x^2}{2},
+  \end{gather}
+  $x=(1-16\zeta)^{1/4}$, $y=(1-10\zeta)^{0.33}$ for momentum and $(1-34\zeta)^{0.33}$ for heat. They come from tables at intervals of 0.01 in $\zeta$ up to 10 and from
   the formulas beyond; unstable $\psi_m$ is capped at 0.9 of the log term;
-\item thermal roughness $z_{0t} = 5.5\times10^{-5}Re_*^{-0.6}$, $Re_*=u_*z_0/\nu$, clipped to
+\item thermal roughness $z_{0t} = 5.5\times10^{-5}Re_*^{-0.6}$, $Re_*=u_*z_0/\nu$ with the old $u_*$ and $z_0$ and $\nu=[1.32+0.009(T_1-273.15)]\times10^{-5}$\,m$^2$/s, clipped to
   $[2\times10^{-9},10^{-4}]$\,m, also used for moisture;
 \item $u_* \leftarrow \tfrac12 u_* + \tfrac12\kappa W/(\ln[(z_a+z_0)/z_0]-\psi_m)$ (averaged with the
-  old value), $\theta_* = \kappa(\theta_1-\theta_s)/(\ln[(z_a+z_{0t})/z_{0t}]-\psi_h)$;
+  old value), $\theta_* = \kappa(\theta_1-\theta_s)/\psi_t$ with $\psi_t=\ln[(z_a+z_{0t})/z_{0t}]-\psi_h$;
 \item Charnock roughness unless \nl{set_znt=1}: $z_0 = 0.0185\,u_*^2/g + 0.11\cdot1.5\times10^{-5}/u_*$,
   at most $2.85\times10^{-3}$\,m;
-\item fluxes $E = \max\!\big(0, \rho\kappa u_*(q_s-q_{v1})/\psi_t\big)$ and
-  $H = -c_{pm}\rho u_*\theta_*$ (zero when $|\theta_1-\theta_s|\le10^{-5}$\,K), with $q_s$ from
+\item fluxes, with the new $u_*$ and $\rho=\rho_f(1)$, $E = \max\!\big(0, \rho\kappa u_*(q_s-q_{v1})/\psi_t\big)$ and
+  $H = -c_{pm}\rho u_*\theta_*$ with $c_{pm}=c_p(1+0.8q_{v1})$ in this scheme (zero when $|\theta_1-\theta_s|\le10^{-5}$\,K), with $q_s$ from
   Bolton's formula at $T_s$; $F_\theta = H/(c_{pm}\rho_f)$, $F_{q_v}=E/\rho_f$.
 \end{enumerate}
 
 \impl{surface/cm1k_sfclayrev.hpp}{sfclayrev::column, Tables::zolri}
 \impl{surface/cm1k_surface.cpp}{Surface::mm5_revised}
+
+\subsection{Prescribed fluxes with similarity theory, \texorpdfstring{\nl{sfcmodel=5}}{sfcmodel=5}}\label{sec:most}
+
+This is CM1's \fn{cm1most} (\fn{sfcphys.F}) restricted to prescribed heat fluxes: LBA (\nl{testcase=20}) and, not in CM1,
+\nl{do_sfcflux_tv}. A sensible heat flux $H$ and a latent heat flux $E$ in W/m$^2$, uniform over the domain, become
+\begin{equation}
+\rho_s = \frac{p_s}{\theta_1\,(p_s/p_{00})^{R_d/c_p}\,(R_d+R_vq_{v1})},\qquad F_\theta=\frac{H}{c_p\rho_s},\qquad F_{q_v}=\frac{E}{L_v\rho_s},
+\label{eq:wm2}
+\end{equation}
+with the buoyancy flux and the Obukhov length
+\begin{equation}
+\mathcal B = F_\theta + \Big(\frac{R_v}{R_d}-1\Big)\theta_{v0}(1)\,F_{q_v},\qquad
+\frac1L = -\frac{\kappa g}{\theta_{v0}(1)}\,\frac{\mathcal B}{u_*^3}.
+\end{equation}
+
+\paragraph{Fluxes of LBA.} With $h$ the time since the start in hours,
+\begin{equation}
+f = \max\!\Big[0,\cos\Big(\frac\pi2\,\frac{5.25-h}{5.25}\Big)\Big],\qquad H = 270\,f^{1.5},\qquad E=554\,f^{1.3}\ \ \mathrm{W/m^2},
+\end{equation}
+and zero from 10.5\,h on (Grabowski et al.\ 2006). \nl{lba_flx_const=.true.} takes the constants \nl{lba_shflx} (161) and \nl{lba_lhflx} (343) instead.
+
+\impl{surface/cm1k_surface.cpp}{lba_fluxes, Surface::prescribed_fluxes}
+
+\paragraph{Stability functions} (H\"ogstr\"om 1988), with $\zeta=z/L$, $x=(1-19.3\zeta)^{1/4}$ and $y=(1-12\zeta)^{1/2}$:
+\begin{equation}
+\begin{aligned}
+\zeta<0:&\quad \psi_m = 2\ln\frac{1+x}2+\ln\frac{1+x^2}2-2\arctan x+\frac\pi2,\quad \psi_h=2\ln\frac{1+y}2;\\
+\zeta>0:&\quad \psi_m=-4.8\,\zeta,\quad \psi_h=-7.8\,\zeta;
+\end{aligned}
+\end{equation}
+zero for $|\zeta|\le10^{-6}$, and at the lowest level at most $0.99\ln(z_a/z_0)$.
+
+\impl{surface/cm1k_similarity.hpp}{stability}
+
+\paragraph{Friction velocity.} In LBA $u_*$ is the constant \nl{cnst_ust}. With \nl{do_sfcflux_tv} it solves
+\begin{equation}
+u_* = \frac{\kappa\,W}{\ln(z_a/z_0)-\psi_m(z_a/L(u_*))},\qquad
+W = \max\!\Big[s_1,\ 10^{-4},\ 0.07\,\Big|\frac{2 z_a g}{\theta_{v0}(1)}\,\mathcal B\Big|^{1/3}\Big]
+\label{eq:ustar}
+\end{equation}
+by 40 bisections. In stable air ($\mathcal B<0$) this has two solutions or none; the larger is taken, and if there is none, the
+smallest $u_*$ for which the profile exists at any wind, $u_*^3=-9.6\,\kappa g z_a\mathcal B/[\theta_{v0}(1)\ln(z_a/z_0)]$. The iteration of the Fortran for a
+similar case (\nl{testcase=14}) does not converge in light wind over rough ground, which is why cm1k has its own. $z_0$ is
+\nl{cnst_znt} (\nl{set_znt=1}) or that of the land-use class: 0.01\,cm for water (\nl{lu0=16}), 50\,cm for evergreen broadleaf forest (\nl{lu0=13}).
+It must be below half the lowest scalar level and below 5\,m.
+
+\impl{surface/cm1k_similarity.hpp}{friction_velocity}
+
+\paragraph{Diagnosed surface values.} The surface temperature and vapour are those that fit the fluxes,
+\begin{equation}
+T_s = \Big[\theta_1 + \frac{F_\theta}{\kappa u_*}\Big(\ln\frac{z_a}{z_0}-\psi_h\Big)\Big]\Big(\frac{p_s}{p_{00}}\Big)^{R_d/c_p},\qquad
+q_s = q_{v1} + \frac{F_{q_v}}{\kappa u_*}\Big(\ln\frac{z_a}{z_0}-\psi_h\Big),
+\end{equation}
+except that \nl{do_sst_tv} gives $T_s$. The 10-m wind and the exchange coefficients follow from the same profiles; 2-m values are not computed and are left out of the output.
+
+\impl{surface/cm1k_surface.cpp}{Surface::most (kernel "cm1most")}

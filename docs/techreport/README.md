@@ -7,7 +7,7 @@ loop. It also lists the namelist options that are accepted and refused, the
 `cm1k_run` options, and how decomposition, output and restart work. Validation
 and performance are short appendices that point to `docs/reports/`.
 
-Written against `main` at 16b4aa2 (20 Dec 2026) and updated for the audit fixes (PR 18).
+Written against `main` at 77b3e2e (24 Dec 2026). The title page has the commit it was last checked against.
 
 ## Build and check
 
