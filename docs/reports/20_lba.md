@@ -69,7 +69,41 @@ with cloud over at least 0.1% of the area. The paper gives no threshold for clou
 - `boeing` rains from 09:36 and reaches 11.9 km at 15:30. It was not compared with Böing et al.
 
 There are no non-finite values in the statistics of the three runs (3-D snapshots not scanned), and the error in dry mass is at most 8e-8 of the total.
-Tables every 30 minutes and the figure: `scripts/deepening/lba_analysis.py`. Restart files and snapshots are kept on Frontier (`F/deepening/runs`).
+Tables every 30 minutes and the figure: `scripts/deepening/lba_analysis.py`. Statistics and the last restart file of each run are kept on Frontier (`F/deepening/runs`); the 3-D snapshots, with the 2-D maps in them, were deleted on 24 December.
+
+## Why are the clouds later than in the paper?
+
+Frontier job 6226684 (build `54ac3c9`, single precision), eight runs of 6 h at 100 m. Each differs from `kr06` in one setting. 35 minutes on 36 nodes, 20.9 node-hours, no restarts. `s_` runs have 512 x 512 columns (51 km) instead of 1536 x 1536.
+
+| Run | Change | Rain above 0.1 mm/h | Highest cloud (km) at 11:30, 12:30, 13:30 | Cloud top (km) at 12:30, 13:30 | Rain by 13:30 (mm) |
+|---|---|---|---|---|---|
+| Paper | | about 11:30, in words | 4 to 5, 12, 12 | | |
+| `kr06` | | 11:54 | 6.0, 8.1, 12.0 | 6.5, 9.5 | 0.63 |
+| `kr06_seed2` | other noise | 11:55 | 6.1, 8.1, 10.3 | 6.6, 9.2 | 0.61 |
+| `kr06_cool` | the radiative cooling of the case | 11:44 | 5.9, 8.4, 10.5 | 6.8, 9.5 | 0.71 |
+| `kr06_nonudge` | no nudging of the wind | 11:55 | 6.0, 8.1, 11.5 | 6.5, 9.9 | 0.65 |
+| `kr06_lowdrag` | friction velocity 0.01 instead of 0.25 m/s | 11:54 | 5.9, 7.8, 10.3 | 6.6, 9.4 | 0.65 |
+| `s_ctl` | 51 km | 11:53 | 5.0, 7.1, 9.7 | 6.5, 9.3 | 0.66 |
+| `s_seed2` | 51 km, other noise | 11:56 | 5.5, 6.9, 10.4 | 6.6, 10.0 | 0.62 |
+| `s_cool` | 51 km, cooling | 11:50 | 5.3, 6.9, 8.7 | 6.3, 8.2 | 0.69 |
+| `s_nonudge` | 51 km, no nudging | 11:57 | 5.3, 7.2, 9.4 | 6.1, 8.7 | 0.63 |
+
+- **None of the changes gives deep clouds at 12:30.** The five large runs have their highest cloud between 7.8 and 8.4 km then, against 12 km.
+- **The height at 13:30 is partly chance.** Two runs that differ only in the noise end at 12.0 and 10.3 km. In `kr06` 432 columns, 0.02% of the area in two groups, reach within 1 km of the highest cloud.
+  With two realizations, differences of 1 to 2 km at that time say nothing about a setting.
+- **The cooling brings the rain forward by about 10 minutes** and gives 0.71 mm by 13:30 against 0.61 and 0.63 mm. At 51 km the shift is 3 to 6 minutes and the gain is hardly above the difference between two realizations. It explains a small part of the delay in the rain.
+- **The small domain has the same mean rain and nearly the same cloud top, but a lower highest cloud**, up to 13:00 and mostly at 13:30 too: it has a ninth of the area to find its tallest cloud in. Comparisons with the paper's maximum need the full domain.
+- **The threshold for cloud does not matter:** with 1e-4 instead of 1e-5 kg/kg, or with rain, snow and graupel counted, the highest cloud of `kr06` changes by 0.05 km at most.
+
+What is left: microphysics, sub-grid mixing and numerics, the vertical grid (the paper has 100 m in most of the troposphere, we have 50 m), and the noise, which the
+[case description](https://www2.mmm.ucar.edu/gcss-wg4/gcss/case4.html) repeats every 15 minutes and adds to the surface fluxes. That 250 m gives 11.1 km at 12:30 points to entrainment, which
+depends on the grid and the mixing; this is a guess, not a test. The paper's numbers were read through a text extraction of the PDF, not measured from its figures.
+
+**The cooling** is a new option, `do_radheat_tv` ([STATE.md](../STATE.md)), not in CM1: a tendency of temperature from a file, divided by the Exner function of the base state. `scripts/deepening/radheat.py` writes the
+file from the table of the case description (`lba_radiation.txt`, every 10 minutes, up to 22.7 km). The description does not say whether the table is for temperature or potential temperature; we take temperature.
+In the statistics it counts as large-scale forcing, not as radiation. Tests: the profile in time, the tendency it adds, any number of ranks, restart; in single and double precision on a CPU,
+and `lba_tests`, `shells_tests` and `time_varying_tests` on 1 to 4 GPUs of Frontier (before the test of the added tendency was written). Reviewed by codex: nothing that affects these runs. In `s_cool` the air at 11 and 12 km, above most clouds,
+is 0.17 and 0.14 K colder than in `s_ctl` at the end, as prescribed.
 
 ## Why are the clouds later than in the paper?
 

@@ -19,10 +19,14 @@ paper: mean ± one standard deviation of six LES.
 | Cloud cover | 1 / 1 | 0.9997 / 0.9994 ± 0.0004 | 0.999 / 0.996 ± 0.005 | 0.98 / 0.8 ± 0.2 |
 | Inversion (m) | 757 / 770 ± 20 | 1013 / 1060 ± 50 | **1421** / 1480 ± 50 | **1690** / 1770 ± 60 |
 | Entrainment (cm/s) | 0.97 / 1.1 ± 0.2 | 1.14 / 1.21 ± 0.08 | 1.46 / 1.49 ± 0.04 | 0.66 / 0.71 ± 0.08 |
-| Sensible heat (W/m2) | **8.8** / 7 ± 1 | 13.9 / 14 ± 1 | **4.3** / 5.6 ± 0.8 | **1.3** / 2.1 ± 0.2 |
+| Sensible heat (W/m2) | **8.4** / 7 ± 1 | 13.9 / 14 ± 1 | **4.3** / 5.6 ± 0.8 | **1.3** / 2.1 ± 0.2 |
 | Latent heat (W/m2) | 57 / 60 ± 10 | 98 / 100 ± 10 | 91 / 94 ± 7 | 58 / 56 ± 6 |
 
 Bold: outside one standard deviation.
+
+![Five of the runs against the six LES](img/21_astex.png)
+
+*Hourly means of five runs; grey: mean and one standard deviation of the six LES over each period.*
 
 Liquid water path (g/m2) of all runs. The first set lets the surface pressure drift, the second holds it. SB: rain of Seifert and Beheng.
 
@@ -37,15 +41,15 @@ Liquid water path (g/m2) of all runs. The first set lets the surface pressure dr
 | `ref_ps` | second set | 254 | 156 | 92 | 32 |
 | `n50` | 50 droplets per cm3 | 212 | 128 | 103 | 49 |
 | `n150` | 150 droplets per cm3 | 260 | 171 | 81 | 22 |
-| `sb2` | SB, other start noise | 255 | 151 | 95 | 30 |
+| `sb2` | SB, other start noise | 255 | 150 | 95 | 30 |
 | `sbwide` | SB, 9 km | 254 | 151 | 109 | 41 |
 
 - **First night.** Rain scheme, domain, surface pressure, roughness for heat and start noise move the 254 g/m2 by 2% or less. Only 50 droplets per cm3 come to the paper's value, through three times the
   surface rain (0.68 against 0.24 mm/day), but then the inversion (741 m) and the entrainment (0.84 cm/s) are too low. Too little drizzle, as in [RF02](19_dycoms.md), is a guess. Not tested: resolution,
   advection scheme, radiation.
-- **Droplet number.** Its order turns round: more droplets hold more water in the first 21 h and less after. No single number fits both nights.
+- **Droplet number.** Its order turns round: more droplets hold more water in the first 16 h and less from hour 18. No single number fits both nights.
 - **Domain.** 9 km has 15 to 16% more liquid water than 4.5 km in hours 22 to 30, in both pairs (`wide` and `ref`, `sbwide` and `sb2`), and about a third more in hours 31 to 40; the lead is gone by hour 40.
-  `ref` and `ref2` differ by 3% or less. `sbwide` rains up to 1.9 mm/day at hours 32 to 34 and its partners hardly at all: one run, so perhaps chance.
+  `ref` and `ref2` differ by about 3% or less. `sbwide` rains up to 1.9 mm/day at hours 32 to 34 and its partners hardly at all: one run, so perhaps chance.
 - **Surface pressure.** Left free, it is 3.6 hPa too high at hour 18, which takes about a fifth of the liquid water (`ref` 53, `ref_ps` 68 g/m2 at hour 18). It comes back by hour 30.
 - **Roughness.** With the scheme's own length the latent heat flux of hours 7 to 21 is 85 W/m2, outside the paper's 100 ± 10, and the inversion is 80 to 130 m too low from there on.
 - **Noise.** The inversion of `ref` and `ref2` differs by 42 m in the last period, so differences of that size between single runs mean little.
@@ -76,7 +80,7 @@ Liquid water path (g/m2) of all runs. The first set lets the surface pressure dr
 ## What differs from the paper
 
 - In the first set of runs, started before `do_ps_tv` existed, the surface pressure drifts, because the closed top keeps the mass: 1028.3 hPa at hour 8, 1032.6 at hour 18, 1029.6 at hour 30, 1030.1 at
-  hour 40. The second set holds it, within 0.03 hPa over the first 8 h.
+  hour 40. The second set holds it, within 0.09 hPa over the 40 h.
 - Albedo of the sea 0.08 (paper: from the height of the sun, 0.024 with the sun overhead); ozone of RRTMG's table, not that of the file.
 - The air that subsidence brings in at the model top stays that of the start (`fix_top_subsidence = 1`). Air sinks by 0.7 km in 40 h, so late in the run it should be drier there.
 - `sfcmodel = 3` adds a gustiness to the wind in its flux formulas, the square root of the difference in virtual potential temperature (m/s, K).
