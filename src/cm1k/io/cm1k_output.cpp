@@ -421,6 +421,7 @@ void Output::put_config(NcFile& f) const {
   const std::pair<const char*, bool> settings[] = {{"rad_index_seeds", c.radiation.index_seeds}, {"budgets", c.budgets}, {"tke_shear", c.tke_shear == 1}, {"rain_fall", c.rain_fall == 1},
       {"fix_bomex_cooling", c.fix_bomex_cooling}, {"rad_fixed_sza", c.radiation.fixed_sza}, {"rad_rcemip_ozone", c.radiation.rcemip_ozone}, {"rad_no_cfc", c.radiation.no_cfc},
       {"fix_wdiff", c.fix_wdiff},
+      {"do_subcloud_homog", c.subcloud_homog}, {"homog_cooling_only", !c.homog_vapour}, {"fix_homog_means", c.fix_homog_means},
       {"do_lsforce_tv", bool(c.lsforce_tv)}, {"do_lsnudge_tv", bool(c.lsnudge_tv)}, {"do_sst_tv", bool(c.sst_tv)}, {"do_ps_tv", bool(c.ps_tv)}, {"do_sun_tv", bool(c.radiation.lat_tv)}, {"do_rad_tv", bool(c.radiation.above_tv)}, {"do_sfcflux_tv", bool(c.shflx_tv)}, {"snd_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}};
   for (const auto& [n, on] : settings) if (on) f.att(G, n, 1);
   if (c.rain_fall != 0) { f.att(G, "rain_fall", c.rain_fall); f.att(G, "irain", c.irain); }

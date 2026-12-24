@@ -90,7 +90,10 @@ Option & Accepted & Notes\\
 \nl{ptype} & 0, 1, 5, 6 & 1 has no process and stops at start; 6 (\S\ref{sec:satadj}) needs \nl{v_t=0}\\
 \nl{ihail}, \nl{irain} & 0, 1 & \nl{ptype=5}\\
 \nl{ndcnst} & $>0$ & cm$^{-3}$\\
-\nl{efall}, \nl{do_subcloud_homog} & 0, false & \\
+\nl{efall} & 0 & \\
+\nl{do_subcloud_homog} & false, true & \nl{ptype=5}: below cloud base, rain evaporation and its cooling are spread evenly over each level\\
+\nl{homog_vapour} & 0, 1 & \nl{\&cm1k}, default 1; 0: only the cooling is spread\\
+\nl{fix_homog_means} & 0, 1 & \nl{\&cm1k}: the level means are added to $\theta$, $\pi$ and vapour directly; always so with \nl{homog_vapour=0}\\
 \nl{radopt} & 0, 2 & 2 needs \nl{ptype=5} and \nl{bbc=3}\\
 \nl{dtrad} & $>0$ & \\
 \nl{rad_fixed_sza} & false, true & the sun stands at \nl{rad_sza_deg} (0 to below 90) with \nl{rad_fixed_solcon} (W/m$^2$; 0: that of the date); needs \nl{radopt=2}\\

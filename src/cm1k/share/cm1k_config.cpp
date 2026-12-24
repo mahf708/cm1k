@@ -374,7 +374,7 @@ Config Config::from_namelist(const Namelist& nl) {
       c.irain = nl.geti("irain", 0);
       c.ndcnst = nl.getr("ndcnst");
       if (nl.geti("efall") != 0) unported("efall = 1");
-      if (nl.getb("do_subcloud_homog", false)) unported("do_subcloud_homog = .true.");
+      c.subcloud_homog = nl.getb("do_subcloud_homog", false);
       break;
     case 6:   // saturation adjustment; the liquid does not fall
       c.numq = 2; c.nqc = 2; c.nql1 = 2; c.nql2 = 2;
@@ -404,6 +404,9 @@ Config Config::from_namelist(const Namelist& nl) {
   c.maps_frq = std::max(0.0, nl.getd("maps_frq", 0));
   c.fix_bomex_cooling = nl.geti("fix_bomex_cooling", 0) != 0;
   if (c.fix_bomex_cooling && c.testcase != 3) throw std::runtime_error("cm1k: fix_bomex_cooling needs testcase = 3");
+  c.homog_vapour = nl.geti("homog_vapour", 1) != 0;
+  c.fix_homog_means = nl.geti("fix_homog_means", 0) != 0 || !c.homog_vapour;   // the cooling alone is always added directly
+  if (!c.homog_vapour && !c.subcloud_homog) throw std::runtime_error("cm1k: homog_vapour = 0 needs do_subcloud_homog = .true.");
   // param.F checks rad_full_sun whatever radopt is
   if (const int fs = nl.geti("rad_full_sun", 1); fs != 0 && fs != 1)
     throw std::runtime_error("cm1k: rad_full_sun must be 0 (stock RRTMG) or 1 (corrected), not " + std::to_string(fs));
