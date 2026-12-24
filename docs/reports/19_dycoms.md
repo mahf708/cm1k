@@ -2,7 +2,7 @@
 
 Nocturnal stratocumulus off California: RF01 without drizzle ([Stevens et al. 2005](https://pure.mpg.de/pubman/item/item_994900_5/component/file_994899/MWR_133-1443.pdf)),
 RF02 with it ([Ackerman et al. 2009](https://pure.mpg.de/pubman/item/item_993972_7/component/file_1626192/2008MWR2582.pdf)). The Fortran has both; its namelists are
-`les_StratoCuNoPrecip` (96 x 96 x 225, 35 m x 5 m) and `les_StratoCuDrizzle` (128 x 128 x 96, 50 m x 5 m at cloud top), 6 h each. cm1k runs them unchanged.
+`les_StratoCuNoPrecip` (96 x 96 x 225, 35 m x 5 m) and `les_StratoCuDrizzle` (128 x 128 x 96, 50 m x 5 m at cloud top), 6 h each. cm1k takes them unchanged; the full six hours have not run yet.
 
 ## What was added
 
@@ -43,7 +43,7 @@ Not changed in cm1k. Found by us, codex and agy.
 | RF01 total water below the inversion | 9.0 g/kg used as a mixing ratio; the 1.5 g/kg above is converted from a specific humidity | "total-water specific humidity" for both | 57 against 66 g/m2 of cloud water at the start (computed) |
 | RF01 damping layer | from 1000 m | the 2005 models had sponges of 250 m or less where stated | not tested |
 | RF01 surface stress | fixed u* = 0.25 m/s | drag coefficient 0.0011, which gives 0.30 m/s at 9 m/s | not tested |
-| Heating rate | flux divergence over 1.12 kg/m3, added to theta without the Exner function | 1.13 kg/m3, meant for Boussinesq models | about 1% at cloud top, where the two errors nearly cancel |
+| Heating rate | flux divergence over 1.12 kg/m3, added to theta without the Exner function | 1.13 kg/m3, meant for Boussinesq models | cooling 1.7% too weak at cloud top, where the two nearly cancel (computed from the first state) |
 
 The Fortran also reads outside its column when no level, or the top level, holds more than 8 g/kg of water. cm1k then puts the inversion at 0 or at the lid.
 
