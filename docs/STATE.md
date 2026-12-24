@@ -182,6 +182,10 @@ and prints a line if it differs from the file's: set the old value to continue a
 at the lowest level, and the vertical velocity `w_z1` to `w_z3` at the w levels nearest to `map_z1` to `map_z3` (m; 0: none). With the 3-d switches off, a
 snapshot of 2048 x 2048 columns is about 0.3 GB.
 
+`maps_frq` (s; 0: none) writes the 2-d fields of the snapshots alone, whether maps or CM1's own, to `cm1maps_NNNNNN.nc`, at the start and at the first step at
+or after each multiple of `maps_frq`. So a run can keep maps every 5 minutes and 3-d fields every hour. Unlike `tapfrq` it does not shorten the adaptive time
+step, so it changes no result; the file's `time` is the true time, up to a step late.
+
 ## Adding a component
 
 1. Derive from `Process`. `role()` is `"microphysics"`, `"sgs"`, `"surface"` or

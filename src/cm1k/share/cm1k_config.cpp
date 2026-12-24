@@ -392,6 +392,7 @@ Config Config::from_namelist(const Namelist& nl) {
   c.fix_top_subsidence = nl.geti("fix_top_subsidence", 0);
   if (c.fix_top_subsidence < 0 || c.fix_top_subsidence > 2) throw std::runtime_error("cm1k: fix_top_subsidence must be 0, 1 or 2");
   if (c.fix_top_subsidence == 2 && !c.lsnudge_tv) throw std::runtime_error("cm1k: fix_top_subsidence = 2 takes the air above the top from lsnudge_tv.dat: it needs do_lsnudge_tv (the rates may be 0)");
+  c.maps_frq = std::max(0.0, nl.getd("maps_frq", 0));
   c.fix_bomex_cooling = nl.geti("fix_bomex_cooling", 0) != 0;
   if (c.fix_bomex_cooling && c.testcase != 3) throw std::runtime_error("cm1k: fix_bomex_cooling needs testcase = 3");
   // param.F checks rad_full_sun whatever radopt is
