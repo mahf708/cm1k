@@ -25,28 +25,32 @@ def fail(what):
 
 
 class File:
-    """The variables of a netCDF file as float arrays; missing values are NaN."""
+    """The variables of a netCDF file as float arrays, read when asked for; missing values are NaN."""
     def __init__(self, path):
         self.path = path
         try:
             from netCDF4 import Dataset
-            with Dataset(path) as f:
-                f.set_auto_maskandscale(False)
-                self.v = {n: (x.dimensions, np.array(x[:]), {a: x.getncattr(a) for a in x.ncattrs()}) for n, x in f.variables.items() if x.dtype != str}
+            self.f = Dataset(path)
+            self.f.set_auto_maskandscale(False)
+            self.att = lambda x: {a: x.getncattr(a) for a in x.ncattrs()}
         except ImportError:
             from scipy.io import netcdf_file          # classic format only
-            with netcdf_file(path, mmap=False) as f:
-                self.v = {n: (x.dimensions, np.array(x.data), dict(x._attributes)) for n, x in f.variables.items()}
+            self.f = netcdf_file(path, mmap=False)
+            self.att = lambda x: dict(x._attributes)
 
-    def __contains__(self, name): return name in self.v
+    def __contains__(self, name): return name in self.f.variables
 
-    def get(self, name):
-        dims, x, att = self.v[name]
-        x = x.astype(float)
+    def text(self, name, attribute):
+        a = self.att(self.f.variables[name]).get(attribute, "")
+        return a.decode() if isinstance(a, bytes) else str(a)
+
+    def get(self, name, index=Ellipsis):
+        v = self.f.variables[name]
+        x, att = np.array(v[index] if v.shape else v[...], dtype=float), self.att(v)
         for a in ("_FillValue", "missing_value"):
             if a in att: x[x == float(np.ravel(att[a])[0])] = np.nan
         x[np.abs(x) > 1e30] = np.nan
-        return dims, x * float(np.ravel(att.get("scale_factor", 1))[0]) + float(np.ravel(att.get("add_offset", 0))[0])
+        return v.dimensions, x*float(np.ravel(att.get("scale_factor", 1))[0]) + float(np.ravel(att.get("add_offset", 0))[0])
 
 
 class Iop:
@@ -57,13 +61,13 @@ class Iop:
             if n not in f: fail(f"{path} has no variable {n}")
         tname = next((n for n in ("tsec", "time") if n in f), None)
         if not tname: fail(f"{path} has no tsec")
-        date = int(np.ravel(f.v["bdate"][1])[0])
+        date = int(np.ravel(f.get("bdate")[1])[0])
         if date < 1000000: date += 19000000 if date >= 500000 else 20000000       # yymmdd
         self.base = dt.datetime(date // 10000, date // 100 % 100, date % 100)
         self.t = np.atleast_1d(f.get(tname)[1]).ravel() - (0.0 if start is None else (start - self.base).total_seconds())
         if len(self.t) > 1 and not (np.diff(self.t) > 0).all(): fail(f"the times of {path} do not increase")
         p = f.get("lev")[1].ravel()
-        if p.max() < 2000.0: fail(f"lev of {path} must be in Pa")
+        if p.max() < 2000.0: p = 100.0*p                                          # GATEIII has hPa
         self.order = np.argsort(-p)
         self.p = p[self.order]
         self.lat, self.lon = (float(np.ravel(f.get(n)[1])[0]) if n in f else None for n in ("lat", "lon"))
@@ -166,14 +170,17 @@ def write_series(path, title, names, t, columns):
         for row in zip(t, *columns): f.write(f"{row[0]:.3f} " + " ".join(f"{x:.8g}" for x in row[1:]) + "\n")
 
 
+def leap_days(base, start):
+    """29 Februaries between the two dates, which a calendar of 365 days leaves out"""
+    return sum(1 for y in range(base.year, start.year + 1) if y % 4 == 0 and (y % 100 != 0 or y % 400 == 0) and base < dt.datetime(y, 2, 29) < start)
+
+
 def sst_from_file(path, lat, lon, start):
     """Series at the nearest point of an SST file (E3SM's docn: SST_cpl or SST [time, lat, lon], time in days since a date)"""
     f = File(path)
     name = next((n for n in ("SST_cpl", "SST", "sst") if n in f), None)
     if not name: fail(f"{path} has no SST_cpl, SST or sst")
-    dims, x = f.get(name)
-    att = f.v["time"][2].get("units", "")
-    att = att.decode() if isinstance(att, bytes) else str(att)
+    att = f.text("time", "units")
     w = att.split()
     if len(w) < 3 or w[1] != "since" or w[0] not in ("days", "hours", "seconds"): fail(f"{path}: cannot read the time units '{att}'")
     y, m, d = (int(s) for s in w[2].split("T")[0].split("-"))
@@ -182,9 +189,12 @@ def sst_from_file(path, lat, lon, start):
     t = (base - start).total_seconds() + f.get("time")[1].ravel()*{"days": 86400.0, "hours": 3600.0, "seconds": 1.0}[w[0]]
     la, lo = f.get("lat")[1].ravel(), f.get("lon")[1].ravel()
     j, i = int(np.argmin(np.abs(la - lat))), int(np.argmin(np.abs((lo - lon + 180) % 360 - 180)))
-    x = x.reshape(len(t), len(la), len(lo))[:, j, i]
+    if f.f.variables[name].shape != (len(t), len(la), len(lo)): fail(f"{path}: {name} is not [time, lat, lon]")
+    x = f.get(name, (slice(None), j, i))[1]                                      # one point: these files can have gigabytes
+    if "365" in f.text("time", "calendar") or "noleap" in f.text("time", "calendar"):
+        t = t + 86400.0*leap_days(base, start)
     print(f"SST from {path} at {la[j]:.2f} N, {lo[i]:.2f} E")
-    return t, np.where(x < 100, x + 273.15, x)
+    return t, x + 273.15 if np.nanmax(x) < 100 else x
 
 
 def parse(argv):
