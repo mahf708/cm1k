@@ -15,6 +15,7 @@ PAPER = {"lwp": [(210, 20), (130, 20), (80, 20), (30, 10)], "cover": [(1, 0), (.
          "zi": [(770, 20), (1060, 50), (1480, 50), (1770, 60)], "we": [(1.1, .2), (1.21, .08), (1.49, .04), (.71, .08)],
          "shf": [(7, 1), (14, 1), (5.6, .8), (2.1, .2)], "lhf": [(60, 10), (100, 10), (94, 7), (56, 6)]}
 NAMES = ("lwp", "rwp", "cover", "zi", "we", "shf", "lhf", "rain")
+COLORS = ("#1f3a5f", "#6f8fb3", "#c8553d", "#2a9d8f", "#b08900", "#7a5195")
 
 
 def hourly(path):
@@ -36,6 +37,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("runs", nargs="+", type=pathlib.Path); ap.add_argument("--csv"); ap.add_argument("--plot")
     a = ap.parse_args()
+    if a.plot and len(a.runs) > len(COLORS): ap.error(f"--plot draws at most {len(COLORS)} runs")
     data = {r.name: hourly(r) for r in a.runs}
     if a.csv:
         with open(a.csv, "w", newline="") as f:
@@ -53,11 +55,10 @@ def main():
         import matplotlib.pyplot as plt
         label = {"lwp": "Liquid water path (g/m²)", "cover": "Cloud cover", "zi": "Inversion height (m)", "lhf": "Latent heat flux (W/m²)", "rain": "Surface rain (mm/day)"}
         fig, ax = plt.subplots(len(label), 1, figsize=(8, 12), sharex=True)
-        colors = ("#1f3a5f", "#6f8fb3", "#c8553d", "#2a9d8f", "#b08900", "#7a5195")
         for p, n in zip(ax, label):
             for i, ((b, e), (m, s)) in enumerate(zip(PERIODS.values(), PAPER.get(n, ()))):
                 p.fill_between([b, e], m - s, m + s, color="#8d8d8d", alpha=.35, lw=0, label="six LES, mean ± 1 s.d." if i == 0 else None); p.plot([b, e], [m, m], color="#555555", lw=1)
-            for c, (r, (h, x)) in zip(colors, data.items()): p.plot(h - .5, x[n], color=c, lw=1.6, label=r)
+            for c, (r, (h, x)) in zip(COLORS, data.items()): p.plot(h - .5, x[n], color=c, lw=1.6, label=r)
             p.set_ylabel(label[n]); p.set_ylim(0); [p.spines[s].set_visible(False) for s in ("top", "right")]
         ax[0].legend(frameon=False, fontsize=8); ax[-1].set_xlabel("Hours from 13 June 1992, 00 UTC"); ax[-1].set_xlim(0, 40); ax[-1].set_xticks(range(0, 41, 4))
         fig.tight_layout(); fig.savefig(a.plot, dpi=160)
