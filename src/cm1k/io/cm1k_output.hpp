@@ -89,6 +89,7 @@ public:
   double seconds() const { return m_seconds; }
   double bytes() const { return m_bytes; }
 
+  double cold_pool_height();   // zref_cp
   void choose_slabs();
   void choose_variables();   // for the constructor only; public because nvcc wants that around device lambdas
 
@@ -96,7 +97,6 @@ private:
   struct Var;
   void put_config(NcFile& f) const;
   std::string write_fields(std::string file, const std::vector<const Var*>& vars, bool hf = false);
-  double cold_pool_height();   // zref_cp
   int maps_interval() const;   // whole multiples of maps_frq so far
 #ifdef CM1K_HAVE_MPI
   void append_record(const std::string& file, const SeriesList& s, bool first, double now, int nstep, double dt, const Real* zh, const Real* zf) const;
