@@ -1,5 +1,6 @@
 #include "cm1k_config.hpp"
 
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
@@ -39,14 +40,15 @@ Config::Sgs read_sgs(const Config& c, const Namelist& nl) {
 Config::Surface read_surface(const Config& c, const Namelist& nl) {
   Config::Surface s;
   s.sfcmodel = nl.geti("sfcmodel");
-  if (s.sfcmodel != 1 && s.sfcmodel != 3) unported("sfcmodel = " + std::to_string(s.sfcmodel));
+  if (s.sfcmodel != 1 && s.sfcmodel != 3 && s.sfcmodel != 5) unported("sfcmodel = " + std::to_string(s.sfcmodel));
   s.isfcflx = nl.geti("isfcflx"); s.set_znt = nl.geti("set_znt"); s.cnst_znt = nl.getr("cnst_znt");
   s.tsk0 = nl.getr("tsk0");
   require_01("isfcflx", s.isfcflx); require_01("set_znt", s.set_znt);
-  // uniform water with a prescribed temperature: no land, slab or ocean model
+  // a uniform surface with a prescribed temperature or prescribed fluxes: no slab or ocean model
   require(nl, "initsfc", 1);
   require(nl, "oceanmodel", 1);
-  require(nl, "lu0", 16);
+  s.lu0 = nl.geti("lu0");
+  if (s.lu0 != 16 && !(s.lu0 == 13 && s.sfcmodel == 5)) unported("lu0 = " + std::to_string(s.lu0) + " (only 16, and 13 with sfcmodel = 5)");
   require(nl, "pertflx", 0);
   if (nl.getr("xland0") != 2.0_r) unported("xland0 /= 2 (land)");
   if (s.tsk0 < 100.0_r) throw std::runtime_error("cm1k: tsk0 is less than 100 K");
@@ -60,9 +62,24 @@ Config::Surface read_surface(const Config& c, const Namelist& nl) {
     // param.F: use_avg_sfc, fluxes from domain-mean winds
     for (int t : {1, 2, 9, 11, 14})
       if (c.testcase == t) unported("sfcmodel = 1 with testcase = " + std::to_string(t));
+  } else if (s.sfcmodel == 5) {
+    if (s.isfcflx != 1) unported("sfcmodel = 5 with isfcflx = 0");
+    if (s.lu0 != 16 && c.radopt != 0) unported("radiation with lu0 = 13 (the albedo and emissivity are those of water)");
+    if (c.testcase == 20) {
+      s.cnst_ust = nl.getr("cnst_ust");
+      if (!(s.cnst_ust > 0.0_r)) throw std::runtime_error("cm1k: testcase = 20 needs cnst_ust > 0, the friction velocity");
+      s.lba_const = nl.getb("lba_flx_const", false);
+      s.lba_shflx = nl.getr("lba_shflx", 161.0_r); s.lba_lhflx = nl.getr("lba_lhflx", 343.0_r);
+    } else if (!c.shflx_tv) {
+      unported("sfcmodel = 5 without prescribed fluxes (testcase = 20 or do_sfcflux_tv)");
+    }
   } else {
     require(nl, "isftcflx", 0);
   }
+  if (c.testcase == 20 && s.sfcmodel != 5) throw std::runtime_error("cm1k: testcase = 20 (LBA) needs sfcmodel = 5, as in CM1");
+  if (c.shflx_tv && s.isfcflx != 1) throw std::runtime_error("cm1k: do_sfcflux_tv needs isfcflx = 1");
+  if (c.shflx_tv && !(s.sfcmodel == 5 || (s.sfcmodel == 1 && s.set_flx == 1))) throw std::runtime_error("cm1k: do_sfcflux_tv needs sfcmodel = 5, or sfcmodel = 1 with set_flx = 1");
+  if (c.shflx_tv && c.testcase >= 1 && c.testcase != 17) throw std::runtime_error("cm1k: do_sfcflux_tv needs a testcase without surface fluxes of its own (0 or 17)");
   return s;
 }
 
@@ -91,9 +108,9 @@ Config::Radiation read_radiation(const Config& c, const Namelist& nl) {
 Config::Nudging read_nudging(const Namelist& nl) {
   Config::Nudging n;
   n.on = true;
-  for (const char* k : {"do_lsnudge_u", "do_lsnudge_v", "do_lsnudge_th"})
-    if (nl.getb(k, false)) unported(std::string(k) + " = .true.");
-  if (!nl.getb("do_lsnudge_qv", false)) throw std::runtime_error("cm1k: do_lsnudge = .true. without a variable to nudge");
+  n.do_u = nl.getb("do_lsnudge_u", false); n.do_v = nl.getb("do_lsnudge_v", false);
+  n.do_th = nl.getb("do_lsnudge_th", false); n.do_qv = nl.getb("do_lsnudge_qv", false);
+  if (!(n.do_u || n.do_v || n.do_th || n.do_qv)) throw std::runtime_error("cm1k: do_lsnudge = .true. without a variable to nudge");
   n.tau = nl.getr("lsnudge_tau"); n.start = nl.getr("lsnudge_start"); n.end = nl.getr("lsnudge_end");
   n.ramp = nl.getr("lsnudge_ramp_time"); n.zmin = nl.getr("lsnudge_zmin", 0.0_r);
   if (!(n.tau > 0.0_r)) throw std::runtime_error("cm1k: lsnudge_tau must be positive");
@@ -112,10 +129,11 @@ Config::Nudging read_nudging(const Namelist& nl) {
     if (!(words >> z)) continue;
     if (!(words >> th >> qv >> u >> v)) throw std::runtime_error("cm1k: " + path + ": a line has fewer than 5 numbers: '" + line + "'");
     if (!n.z.empty() && !(z > n.z.back())) throw std::runtime_error("cm1k: " + path + ": the heights do not increase at '" + line + "'");
-    n.z.push_back(z); n.qv.push_back(0.001_r*qv);
+    n.z.push_back(z); n.th.push_back(th); n.qv.push_back(0.001_r*qv); n.u.push_back(u); n.v.push_back(v);
   }
   if (n.z.size() < 3) throw std::runtime_error("cm1k: " + path + " needs at least three levels");
   if (time2 < n.end) throw std::runtime_error("cm1k: " + path + " ends before lsnudge_end");
+  n.checksum = checksum({&n.z, &n.th, &n.qv, &n.u, &n.v});
   return n;
 }
 
@@ -149,6 +167,14 @@ void read_time_varying(Config& c, const Namelist& nl) {
     if (c.lsnudge_rate->nt() != 1) throw std::runtime_error("cm1k: " + path + " must hold one block (nt = 1)");
     for (double x : c.lsnudge_rate->x) if (x < 0.0) throw std::runtime_error("cm1k: " + path + " holds a negative nudging rate");
     if (c.irdamp == 1) c.irdamp = 2;      // param.F: the damping must not pull toward the initial state against the nudging
+  }
+  if (nl.getb("do_sfcflux_tv", false)) {
+    if (c.bbc != 3) throw std::runtime_error("cm1k: do_sfcflux_tv needs a surface model (bbc = 3)");
+    const std::string path = nl.input_path("sfcflux_tv.dat");
+    const auto s = SeriesFile::read_columns(path, {"shflx", "lhflx"});
+    for (const auto& f : s) for (double x : f.x) if (!(std::fabs(x) <= 2000.0)) throw std::runtime_error("cm1k: " + path + ": a flux is above 2000 W/m2");
+    c.shflx_tv = std::make_shared<SeriesFile>(s[0]);
+    c.lhflx_tv = std::make_shared<SeriesFile>(s[1]);
   }
   if (nl.getb("do_sst_tv", false)) {
     if (c.bbc != 3) throw std::runtime_error("cm1k: do_sst_tv needs a surface model (bbc = 3)");
@@ -192,7 +218,8 @@ Config Config::from_namelist(const Namelist& nl) {
   c.bbc = nl.geti("bbc"); c.tbc = nl.geti("tbc");
   if (c.cm1setup >= 1 && nl.geti("sfcmodel") >= 1) c.bbc = 3;   // param.F: a surface model has the semi-slip boundary, whatever bbc says
   c.advwenos = nl.geti("advwenos"); c.advwenov = nl.geti("advwenov");
-  c.fcor = nl.getr("fcor"); c.kdiv = nl.getr("kdiv"); c.alph = nl.getr("alph");
+  c.fcor = c.icor == 0 ? 0.0_r : nl.getr("fcor");   // param.F
+  c.kdiv = nl.getr("kdiv"); c.alph = nl.getr("alph");
   c.rdalpha = nl.getr("rdalpha"); c.zd = nl.getr("zd");
   c.imove = nl.geti("imove");
   require_01("imove", c.imove);
@@ -227,7 +254,9 @@ Config Config::from_namelist(const Namelist& nl) {
   if (c.cm1setup == 1 && c.sgsmodel != 0 && c.sgsmodel != 1) unported("sgsmodel = " + std::to_string(c.sgsmodel));
   if (c.icor < 0 || c.icor > 1) unported("icor = " + std::to_string(c.icor));
   if (c.irdamp < 0 || c.irdamp > 2) unported("irdamp = " + std::to_string(c.irdamp));
-  if (c.lspgrad != 0 && c.lspgrad != 2) unported("lspgrad = " + std::to_string(c.lspgrad));
+  if (c.lspgrad < 0 || c.lspgrad > 2) unported("lspgrad = " + std::to_string(c.lspgrad));
+  if ((c.nudging.do_u || c.nudging.do_v || c.nudging.do_th) && c.irdamp == 1) c.irdamp = 2;   // param.F
+  if ((c.nudging.do_u || c.nudging.do_v) && c.lspgrad != 0) unported("do_lsnudge_u or do_lsnudge_v with lspgrad /= 0");   // solve3.F changes ug, vg in time
   if (c.apmasscon < 0 || c.apmasscon > 1) unported("apmasscon = " + std::to_string(c.apmasscon));
   for (int v : {c.advwenos, c.advwenov})
     if (v < 0 || v > 2) unported("advwenos/advwenov = " + std::to_string(v));
@@ -240,9 +269,8 @@ Config Config::from_namelist(const Namelist& nl) {
   };
   c.advords = order("s", c.advwenos);
   c.advordv = order("v", c.advwenov);
-  // solve1.F, testcase_simple_phys.F: 4 and 5 have their own radiation, 10
-  // nudges theta and qv with domain means, 14 has time-dependent forcing
-  if (c.testcase == 4 || c.testcase == 5 || c.testcase == 10 || c.testcase == 14) unported("testcase = " + std::to_string(c.testcase));
+  // testcase_simple_phys.F: 10 nudges theta and qv with domain means, 14 has time-dependent forcing
+  if (c.testcase == 10 || c.testcase == 14) unported("testcase = " + std::to_string(c.testcase));
   if (c.irdamp == 0) c.rdalpha = 0.0_r;   // param.F
   for (const char* k : {"do_lsforce", "do_qrfrc", "rad_fixed_sza", "rad_clearsky"})
     if (nl.getb(k, false)) unported(std::string(k) + " = .true.");
@@ -253,14 +281,19 @@ Config Config::from_namelist(const Namelist& nl) {
   if (c.tbc != 1 && !c.use_tke()) unported("tbc = " + std::to_string(c.tbc) + " without sgsmodel = 1");
   if (c.testcase == 13) unported("testcase = 13 (roughness that varies in x)");
   if (c.use_tke()) c.sgs = read_sgs(c, nl);
+  if (c.testcase == 20 && c.bbc != 3) throw std::runtime_error("cm1k: testcase = 20 (LBA) needs a surface model (sfcmodel = 5)");
   if (c.bbc == 3) c.surface = read_surface(c, nl);
 
   c.dolsw = (c.testcase >= 3 && c.testcase <= 7) || c.testcase == 16 || c.lsforce_tv;
+  // DYCOMS-II RF01 (4) and RF02 (5) have their own radiation (radiation/cm1k_simplerad.hpp)
+  if ((c.testcase == 4 || c.testcase == 5) && c.radopt != 0) throw std::runtime_error("cm1k: testcase = 4 and 5 need radopt = 0: they have their own radiation");
+  if ((c.testcase == 4 || c.testcase == 5) && c.ptype != 5 && c.ptype != 6) unported("testcase = " + std::to_string(c.testcase) + " with ptype = " + std::to_string(c.ptype) + " (only 5 and 6)");
   // Sandu and Stevens (2011): the subsidence needs the surface pressure of the sounding
   const int isnd = nl.geti("isnd", 0), thl_qt = nl.geti("snd_thl_qt", isnd == 16 ? 1 : 0);
   if (c.testcase == 16 && isnd != 16) unported("testcase = 16 without isnd = 16");
   if (isnd == 16 && c.testcase != 16 && c.testcase != 17) unported("isnd = 16 with testcase = " + std::to_string(c.testcase) + " (only 16 and 17)");
-  if (isnd == 7 && c.testcase != 0 && c.testcase != 17) unported("isnd = 7 with testcase = " + std::to_string(c.testcase) + " (only 0 and 17)");
+  if (c.testcase == 20 && (isnd != 7 || thl_qt != 0)) unported("testcase = 20 without isnd = 7, or with snd_thl_qt = 1");
+  if (isnd == 7 && c.testcase != 0 && c.testcase != 17 && c.testcase != 20) unported("isnd = 7 with testcase = " + std::to_string(c.testcase) + " (only 0, 17 and 20)");
   if (isnd == 7 && c.testcase == 0 && (thl_qt == 1 || c.radopt != 0)) unported("testcase = 0 and isnd = 7 with snd_thl_qt = 1 or radiation");
   require_01("snd_thl_qt", thl_qt);
   if (thl_qt == 1 && isnd != 7 && isnd != 16) throw std::runtime_error("cm1k: snd_thl_qt = 1 needs a sounding from input_sounding (isnd = 7 or 16)");
@@ -286,6 +319,11 @@ Config Config::from_namelist(const Namelist& nl) {
       c.ndcnst = nl.getr("ndcnst");
       if (nl.geti("efall") != 0) unported("efall = 1");
       if (nl.getb("do_subcloud_homog", false)) unported("do_subcloud_homog = .true.");
+      break;
+    case 6:   // saturation adjustment; the liquid does not fall
+      c.numq = 2; c.nqc = 2; c.nql1 = 2; c.nql2 = 2;
+      c.qname = {"qv", "ql"}; c.qmag = {m, m};
+      if (nl.getr("v_t") != 0.0_r) unported("ptype = 6 with v_t /= 0");
       break;
     default:
       unported("ptype = " + std::to_string(c.ptype));

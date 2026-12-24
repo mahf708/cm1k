@@ -11,6 +11,7 @@
 #include "radiation/cm1k_radiation.hpp"
 #include "share/cm1k_libm.hpp"
 #include "share/cm1k_saturation.hpp"
+#include "radiation/cm1k_simplerad.hpp"
 
 namespace cm1k {
 
@@ -137,7 +138,7 @@ SeriesList domain_diagnostics(Model& m, const Namelist& nl) {
     for (int n = 1; n <= c.numq; ++n) if (c.qname[size_t(n - 1)] == q) return n;
     return 0;
   };
-  const int nqc = number("qc"), nqr = number("qr"), nqi = number("qi"), nqs = number("qs"), nqg = number("qg");
+  const int nqc = c.nqc /* ptype = 6: "ql" */, nqr = number("qr"), nqi = number("qi"), nqs = number("qs"), nqg = number("qg");
   const bool ice = c.nqs1 > 0 && c.nqs2 >= c.nqs1;
   const int lq1 = c.nql1 > 0 ? c.nql1 : 1, lq2 = c.nql1 > 0 ? c.nql2 : 0, sq1 = ice ? c.nqs1 : 1, sq2 = ice ? c.nqs2 : 0;
   const auto liquid = KOKKOS_LAMBDA(int i, int j, int k) { Real q = 0; for (int n = lq1; n <= lq2; ++n) q = q+qa(i, j, k, n); return q; };
@@ -227,8 +228,9 @@ SeriesList domain_diagnostics(Model& m, const Namelist& nl) {
     }
     auto sum = r.get();
     sum_over_ranks(d, sum);
+    const auto computed = [&](const std::string& f) { return m.config().surface.sfcmodel != 5 || (f != "t2" && f != "q2" && f != "th2"); };   // cm1most: no 2 m values
     for (size_t n = 0; n < std::size(surface); ++n)
-      if (const auto& x = surface[n]; f2.count(x.field)) scalar(x.name, x.long_name, x.units, sum[n].v[0] / points, x.former);
+      if (const auto& x = surface[n]; f2.count(x.field) && computed(x.field)) scalar(x.name, x.long_name, x.units, sum[n].v[0] / points, x.former);
   }
   if (SurfaceHeatFluxes::available(m.fields())) {
     const auto h = SurfaceHeatFluxes::of(m);
@@ -362,7 +364,7 @@ SeriesList domain_diagnostics(Model& m, const Namelist& nl) {
   column("rho_zf", "dry-air density, averaged to w levels", "kg/m^3", W, mean3(rf, 1, nk + 1), "rhointerp");
   column("exner", "Exner function (nondimensional pressure)", "nondimensional", S, unpack(s, PI), "ppi");
   const std::map<std::string, const char*> names{
-      {"qv", "water vapor mixing ratio"}, {"qc", "cloud water mixing ratio"}, {"qr", "rain water mixing ratio"}, {"qi", "cloud ice mixing ratio"},
+      {"qv", "water vapor mixing ratio"}, {"qc", "cloud water mixing ratio"}, {"ql", "liquid water mixing ratio"}, {"qr", "rain water mixing ratio"}, {"qi", "cloud ice mixing ratio"},
       {"qs", "snow mixing ratio"}, {"qg", "graupel/hail mixing ratio"}, {"nci", "cloud ice number concentration"}, {"ncs", "snow number concentration"},
       {"ncr", "rain number concentration"}, {"ncg", "graupel/hail number concentration"}};
   for (int n = 1; n <= c.numq; ++n) {
@@ -471,6 +473,21 @@ SeriesList domain_diagnostics(Model& m, const Namelist& nl) {
       for (int k = 1; k <= nk; ++k) v.push_back(h(k));
       column(x.name, x.long_name, x.units, S, v);
     }
+  }
+
+  if (f3.count("frad")) {     // testcase 4 and 5 (radiation/cm1k_simplerad.hpp)
+    const auto frad = mean3(f3.at("frad").a, 1, nk + 1);
+    const auto mhh = g.mh.to_host();
+    std::vector<double> heating;
+    for (int k = 1; k <= nk; ++k) heating.push_back(-(frad[size_t(k)]-frad[size_t(k - 1)])*g.rdz*mhh(k)/double(K.cp*SimpleRadiation::rhoi));
+    column("frad", "net upward longwave flux of the simple radiation scheme, start of the last step", "W/m^2", W, frad);
+    column("thrad", "potential temperature tendency from the simple radiation scheme, as applied", "K/s", S, heating);
+    const auto zir = f2.at("zir");
+    const auto z = domain_sums<1>(d, 1, 1, KOKKOS_LAMBDA(int i, int j, int, double* t) { t[0] += zir(i, j); });
+    const double mean = z.v[0] / points;
+    const auto var = domain_sums<1>(d, 1, 1, KOKKOS_LAMBDA(int i, int j, int, double* t) { t[0] += (zir(i, j)-mean)*(zir(i, j)-mean); });
+    scalar("zir", "height where total water crosses 8 g/kg, from the simple radiation scheme", "m", mean);
+    scalar("zirvar", "variance of zir", "m^2", var.v[0] / points);
   }
 
   auto base = [&](const char* n, const char* l, const char* u, const FArray1& x, Series::Kind kind = Series::AtS) {

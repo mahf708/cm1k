@@ -31,6 +31,7 @@
 //   solve2   step_N.s1                  -> RK3 stages    vs step_N.s2
 //   pdefq    step_N.s2                  -> positive qv   vs step_N.mp (ptype = 0)
 //   morrison step_N.s2                  -> microphysics  vs step_N.mp (ptype = 5)
+//   satadj   step_N.s2                  -> microphysics  vs step_N.mp (ptype = 6)
 //   solve3   step_N.mp                  -> end of step   vs step_N
 //   sfcturb  step_N.s3                  -> surface layer, eddy viscosity and
 //            stresses vs step_N.sgs (written with CM1_DUMP_ROUTINES=turb)
@@ -44,7 +45,9 @@
 #include "init/cm1k_init.hpp"
 #include "io/cm1k_output.hpp"
 #include "microphysics/cm1k_morrison_process.hpp"
+#include "microphysics/cm1k_satadj.hpp"
 #include "radiation/cm1k_radiation.hpp"
+#include "radiation/cm1k_simplerad.hpp"
 #include "surface/cm1k_surface.hpp"
 #include "turbulence/cm1k_sgs.hpp"
 
@@ -176,6 +179,7 @@ struct Physics {
   Surface surface;
   Sgs sgs{true};
   Radiation radiation;
+  SimpleRadiation simple_radiation;
   TimeVaryingForcing time_varying;
   bool have_turb = false, have_rad = false;
 };
@@ -435,6 +439,7 @@ void check_stages(Model& m, Physics& ph, const std::string& root, int step) {
       ph.radiation.add_tendencies(m);
     }
     if (cfg.use_tke()) ph.sgs.add_tendencies(m);
+    if (cfg.testcase == 4 || cfg.testcase == 5) { ph.simple_radiation.initialize(m); ph.simple_radiation.add_tendencies(m); }
     LargeScaleForcing lsf;
     if (cfg.testcase >= 1 || cfg.lsforce_tv) lsf.add_tendencies(m);
     if (cfg.nudging.on) {
@@ -471,6 +476,11 @@ void check_stages(Model& m, Physics& ph, const std::string& root, int step) {
     if (t) rain_totals(m, end, "morrison");
     for (const char* n : {"th3d", "pp3d", "rho", "prs"}) compare(m, n, mp, n, "morrison");
     for (const auto& q : cfg.qname) compare(m, "q3d_" + q, mp, "q3d_" + q, "morrison");
+  }
+  if (cfg.ptype == 6) {
+    for (const auto& n : new_fields(m, true)) m.read_field(s2, n, f.at(n).a, f.at(n).stag);
+    SaturationAdjustment().adjust(m);
+    for (const char* n : {"th3d", "pp3d", "prs", "q3d_qv", "q3d_ql"}) compare(m, n, mp, n, "satadj");
   }
 
   for (const auto& n : new_fields(m, true)) m.read_field(mp, n, f.at(n).a, f.at(n).stag);
