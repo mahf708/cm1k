@@ -69,7 +69,7 @@ with cloud over at least 0.1% of the area. The paper gives no threshold for clou
 - `boeing` rains from 09:36 and reaches 11.9 km at 15:30. It was not compared with Böing et al.
 
 There are no non-finite values in the statistics of the three runs (3-D snapshots not scanned), and the error in dry mass is at most 8e-8 of the total.
-Tables every 30 minutes and the figure: `scripts/deepening/lba_analysis.py`. Restart files and snapshots are kept on Frontier (`F/deepening/runs`).
+Tables every 30 minutes and the figure: `scripts/deepening/lba_analysis.py`. Statistics and the last restart file of each run are kept on Frontier (`F/deepening/runs`); the 3-D snapshots, with the 2-D maps in them, were deleted on 24 December.
 
 ## Why are the clouds later than in the paper?
 
