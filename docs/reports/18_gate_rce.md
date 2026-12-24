@@ -54,11 +54,11 @@ The mean wind stays within 0.02 m/s of its target above the lowest 100 m.
 
 RCE: the sun at the top is 409.58 W/m2 (RCEMIP: 409.6), and the sea reflects 7.0% of what reaches it.
 
-## GATE at 1600, 800 and 400 m
+## GATE at 1600 to 200 m
 
 ![Rain, CAPE and cloud cover](img/18_gate.png)
 
-*Left, middle: runs on the full 204.8 km domain beside Fig. 3 of the paper (rain: means of the hour before; the paper's curves were read off the figure). The burst of rain appears only at 400 m.
+*Left, middle: runs on the full 204.8 km domain beside Fig. 3 of the paper (rain: means of the hour before; the paper's curves were read off the figure). The burst of rain appears at 400 and 200 m.
 Right: the same 400 m clouds have a cover between 18 and 100%, depending on what counts as cloudy.*
 
 Frontier, single precision, 24 h, code `00e9c51`. Means of hours 12 to 24; cover: columns with a point of cloud water plus ice above 1e-5 kg/kg.
@@ -72,12 +72,14 @@ Frontier, single precision, 24 h, code `00e9c51`. Means of hours 12 to 24; cover
 | 800 m, start not cut at 99% humidity | 13.3 | 56 | 10.3 | 1384 | 50 | 56 | 221 |
 | 800 m, other amplitude of the first noise | 12.9 | 56 | 10.3 | 1368 | 48 | 59 | 203 |
 | 400 m | 11.7 | 57 | 10.0 | 1362 | 48 | 54 | 179 |
+| 200 m | 13.1 | 59 | 10.1 | 1327 | | 55 | 217 |
 
 - Rain and latent heat agree with the paper. The budget nearly forces the rain, so its mean is a weak test. Its spread between single hours is several mm/day in all runs.
-- CAPE is 5 to 9% lower and the sensible heat 12 to 17% higher than in SAM. Not explained; schemes for microphysics, mixing and surface all differ.
-- The first deep convection comes 1 to 2 h earlier than in SAM and CAPE peaks near 1,600 J/kg against 1,960. At 400 m the rain peaks at about 25 mm/day near hour 5.7, in the paper at 26 near hour 7.2;
+- CAPE is 5 to 12% lower, most at 200 m, and the sensible heat 12 to 17% higher than in SAM. Not explained; schemes for microphysics, mixing and surface all differ.
+- The first deep convection comes 1 to 2 h earlier than in SAM and CAPE peaks near 1,600 J/kg against 1,960. At 400 and 200 m the rain peaks at 22.5 mm/day (mean of an hour) near hour 5.6, in the paper at 26 near hour 7.2;
   the coarser runs rise without a peak.
-- The three 800 m runs show how much the start matters: 0.4 mm/day of rain, 30 J/kg of CAPE. The step from 800 to 400 m is larger in rain, not in CAPE. One run each: no trend with resolution is claimed.
+- The three 800 m runs show how much the start matters: 0.4 mm/day of rain, 30 J/kg of CAPE. The rain does not change steadily with the grid (13.2, 11.7, 13.1 mm/day at 800, 400, 200 m).
+  CAPE falls at each step, by 26 to 36 J/kg, about as much as the 800 m runs differ among themselves: with one run each, a trend is likely but not shown.
 
 **Cloud cover.** The paper gives no definition. At 400 m (hours 12 to 24) an optical depth above 3 gives 26%, above 1 39%, above 0.1 100%; a path above 20 g/m2 29%. At 10 to 12 km
 83 to 92% of the domain has more than 1e-6 kg/kg of cloud, but only 4 to 14% more than 1e-5. So the difference in the table can be one of definition, and the comparison decides nothing. (Optical depth: drops from 100 per cm3, ice crystals of 30 um, both assumed.)
@@ -85,8 +87,24 @@ Frontier, single precision, 24 h, code `00e9c51`. Means of hours 12 to 24; cover
 **Water and mass.** The change of vapour and condensate plus rain minus evaporation is 9.95 to 9.96 mm in 24 h in the runs at 1600, 800 and 400 m; the forcing puts in 9.96. The surface pressure falls by 0.1 hPa
 in 24 h, so the drift that a closed lid causes in the flowers case does not matter here.
 
-**Cost.** At 400 m 0.114 s per step on 16 GPUs with a mean step of 4.6 s: 1.2 node-hours for the 24 h.
+**Restart.** At 200 m, 500 steps repeated from the restart file of hour 21 have the checksums of the straight run (AMD GPUs, 64 ranks).
+
+**Cost.** At 200 m 0.124 s per step on 64 GPUs, 21,302 steps, 47 minutes with output: 6.3 node-hours. At 400 m 0.114 s per step on 16 GPUs with a mean step of 4.6 s: 1.2 node-hours for the 24 h.
+
+## BOMEX: the height of the radiative cooling
+
+CM1's BOMEX lets the cooling of 2 K/day end at 2100 m, the published case at 3000 m ([report 08](08_bomex_rico.md)). Eight runs with each, hours 3 to 6, mean and standard deviation over the runs (Frontier job 6226975):
+
+| | to 2100 m (CM1) | to 3000 m (`fix_bomex_cooling = 1`) |
+|---|---|---|
+| Cloud cover, % | 9.3 ± 0.5 | 9.3 ± 0.4 |
+| Liquid water path, g/m2 | 6.34 ± 0.43 | 6.38 ± 0.35 |
+| Largest cloud fraction, % | 5.59 ± 0.20 | 5.56 ± 0.22 |
+| Cloud top, m | 1800 ± 19 | 1812 ± 18 |
+| Inversion, m | 1781 ± 11 | 1788 ± 14 |
+
+No difference is larger than the noise. The option stays off.
 
 ## Still to come
 
-GATE at 200 m and at the paper's 100 m; GATE with longwave cooling on top of the forcing; RCE at 295, 300 and 305 K; BOMEX with the published cooling ([report 08](08_bomex_rico.md)).
+GATE at the paper's 100 m; GATE with longwave cooling on top of the forcing; RCE at 295, 300 and 305 K.
