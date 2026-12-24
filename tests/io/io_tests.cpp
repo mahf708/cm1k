@@ -375,6 +375,25 @@ TEST_CASE("CM1 output files: contents, parts, continuation after a restart", "[i
 
 // A uniform layer of air with one cloud, half of it rising, rain that falls
 // below it, and a sharp inversion: every average is known.
+TEST_CASE("Vapour a little below 0, as centred advection leaves it, gives finite statistics and profiles", "[io]") {
+  Namelist nl = testing::rico_case(18, 16);
+  nl.set("radopt", "0");
+  const Config c = Config::from_namelist(nl);
+  Model m(c, testing::decomp(18, 16));
+  m.add_default_processes();
+  initialize_case(m, InitConfig::from_namelist(nl, c));
+  const auto qa = m.state().qa;
+  const int nqv = c.nqv, nk = c.nz;
+  for (const Real q : {-3.0e-19_r, 0.0_r}) {
+    Kokkos::parallel_for("negative_vapour", box3(3, 3, 3, 3, nk - 2, nk - 2), KOKKOS_LAMBDA(int i, int j, int k) { qa(i, j, k, nqv) = q; });
+    for (const auto& list : {statistics(m, nl), domain_diagnostics(m, nl)})
+      for (const auto& x : list) {
+        INFO(x.name);
+        for (const double v : x.v) REQUIRE(std::isfinite(v));
+      }
+  }
+}
+
 TEST_CASE("Averages over cloud classes and boundary-layer heights", "[io]") {
   if (!NcFile::available()) return;
   const int nx = 20, ny = 16, nk = 50, ktop = 30;   // inversion between levels 30 and 31, at 1200 m
