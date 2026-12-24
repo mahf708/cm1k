@@ -236,7 +236,10 @@ What does differ is the layer around cloud base. Hours 6 to 48:
 
 - At fixed heights cm1k needs a third less humidity contrast for the same flux. **About half of that comes from its higher cloud base**; relative to cloud base the contrast is 17 to 22% smaller than in SAM-UW, MicroHH and MONC. DALES, also with a weak first event, is then close to MicroHH and MONC, so the contrast does not separate weak from strong events.
 - The steepest gradient of water in the transition layer is 5.8 g/kg per km in cm1k and 7.7 to 10.7 in the other four.
-- The motion at cloud base is normal, but water varies less and goes with the motion more closely. That would fit a scheme that smooths fine differences in water, such as the WENO weights on scalars (`advwenos = 2`): a guess, now tested in the small box. Subgrid mixing carries only 2.5% of the flux there.
+- The motion at cloud base is normal, but water varies less and goes with the motion more closely. Subgrid mixing carries only 2.5% of the flux there.
+- **The WENO weights on scalars are not the reason.** Without them (`advwenos = 0`, small box to hour 24) the spread of water at cloud base rises by 7 to 8%, outside the range of same-sized parts of the full run, but SAM-UW, MicroHH and DALES are 20 to 45% higher. The contrast and the transition layer do not come closer,
+  and the moist patches are not stronger. Cloud water above 900 m doubles, as a wider sheet below the inversion. No noise above the clouds and no negative vapour in the output.
+- The height of the cloud base depends on its definition by 10 to 20 m, so the 50 to 80 m between cm1k and the three are uncertain by that much.
 
 ## A crash found on the way
 
@@ -256,7 +259,7 @@ The paper has no test of domain size, and its flowers are half as wide as the ob
 
 ## Open
 
-1. Small box: scalars without WENO weights. Do the fluctuations of water at cloud base grow?
+1. The cause of the weak first event and of the small fluctuations of water at cloud base. No setting tested here explains them.
 2. A 307 km domain, submitted.
 
 ## Scripts
