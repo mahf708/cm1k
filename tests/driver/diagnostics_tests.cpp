@@ -261,6 +261,17 @@ TEST_CASE("Twelve steps with all physics give the known bits", "[bits]") {
   Namelist stock = testing::rico_case(18, 16);
   stock.set("fix_clip_water", "0");
   CHECK(sum(stock, "0") == (sp ? 0x3764274f51378f47ull : 0x6b6f56006f194146ull));
+  // centred advection, 4th and 6th order: checked with cm1k_validate against cm1-ucla f18f4d5 when it was added
+  auto centred = [&](const char* order) {
+    Namelist nl = testing::rico_case(18, 16);
+    for (const char* k : {"hadvordrs", "vadvordrs", "hadvordrv", "vadvordrv"}) nl.set(k, order);
+    for (const char* k : {"advwenos", "advwenov"}) nl.set(k, "0");
+    return sum(nl, "0");
+  };
+  const auto c4 = centred("4"), c6 = centred("6");
+  if (d.myid == 0) std::printf("bits, centred: 0x%016llxull, 0x%016llxull\n", (unsigned long long)c4, (unsigned long long)c6);
+  CHECK(c4 == (sp ? 0x616612d36d3e4d92ull : 0x60ea52b319f612e8ull));
+  CHECK(c6 == (sp ? 0x56015423479eeee0ull : 0x0602fbc4b9a1f075ull));
 }
 
 #ifdef CM1K_HAVE_PNETCDF

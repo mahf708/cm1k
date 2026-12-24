@@ -205,7 +205,7 @@ Config Config::from_namelist(const Namelist& nl) {
     {"eqtset", 2}, {"imoist", 1}, {"idiff", 0}, {"hrdamp", 0}, {"axisymm", 0},
     {"wbc", 1}, {"ebc", 1}, {"sbc", 1}, {"nbc", 1}, {"stretch_x", 0}, {"stretch_y", 0}, {"iptra", 0},
     {"rterm", 0},
-    {"hadvordrs", 5}, {"vadvordrs", 5}, {"hadvordrv", 5}, {"vadvordrv", 5}, {"weno_order", 5}};
+    {"weno_order", 5}};
   for (const auto& [k, v] : only)
     if (nl.geti(k) != v) unported(std::string(k) + " = " + std::to_string(nl.geti(k)) + " (only " + std::to_string(v) + ")");
   c.psolver = nl.geti("psolver");
@@ -231,6 +231,15 @@ Config Config::from_namelist(const Namelist& nl) {
   if (c.apmasscon < 0 || c.apmasscon > 1) unported("apmasscon = " + std::to_string(c.apmasscon));
   for (int v : {c.advwenos, c.advwenov})
     if (v < 0 || v > 2) unported("advwenos/advwenov = " + std::to_string(v));
+  // the Fortran sets the orders to weno_order where WENO is on (wenocheck)
+  auto order = [&](const std::string& kind, int weno) {
+    const int h = nl.geti("hadvordr" + kind), v = nl.geti("vadvordr" + kind);
+    if (h != v || h < 4 || h > 6) unported("hadvordr" + kind + " = " + std::to_string(h) + ", vadvordr" + kind + " = " + std::to_string(v) + " (only both 4, 5 or 6)");
+    if (h != 5 && weno != 0) unported("hadvordr" + kind + " = " + std::to_string(h) + " with advweno" + kind + " = " + std::to_string(weno) + " (the Fortran would use order 5)");
+    return h;
+  };
+  c.advords = order("s", c.advwenos);
+  c.advordv = order("v", c.advwenov);
   // solve1.F, testcase_simple_phys.F: 4 and 5 have their own radiation, 10
   // nudges theta and qv with domain means, 14 has time-dependent forcing
   if (c.testcase == 4 || c.testcase == 5 || c.testcase == 10 || c.testcase == 14) unported("testcase = " + std::to_string(c.testcase));

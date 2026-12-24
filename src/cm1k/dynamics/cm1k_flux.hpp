@@ -2,14 +2,17 @@
 #define CM1K_FLUX_HPP
 
 // Face interpolation of adv_routines.F: the 5th-order upwind flux (flx5), its
-// lower-order forms near the bottom and top (flx3), WENO5 and the
-// positive-definite upstream scheme (upstrpd). Operation order and the
+// lower-order form near the bottom and top (flx3), WENO5, the positive-definite
+// upstream scheme (upstrpd) and the centred fluxes (flx4, flx6). Operation order and the
 // precision of every intermediate follow the Fortran.
 
 #include "share/cm1k_farray.hpp"
 
 namespace cm1k {
 namespace flux {
+
+// Upwind5: hadvordr = vadvordr = 5; Weno5: a stage with WENO; Centred4, Centred6: 4 and 6
+enum class Scheme { Upwind5, Weno5, Centred4, Centred6 };
 
 KOKKOS_FORCEINLINE_FUNCTION Real max2(Real a, Real b) { return (a > b) ? a : b; }
 KOKKOS_FORCEINLINE_FUNCTION Real min2(Real a, Real b) { return (a < b) ? a : b; }
@@ -25,6 +28,15 @@ KOKKOS_FORCEINLINE_FUNCTION Real flx5(Real s1, Real s2, Real s3, Real s4, Real s
          +( 47.0_r/60.0_r)*s3
          +( 27.0_r/60.0_r)*s4
          +( -3.0_r/60.0_r)*s5);
+}
+KOKKOS_FORCEINLINE_FUNCTION Real flx4(Real s1, Real s2, Real s3, Real s4) {
+  return ((7.0_r/12.0_r)*(s3+s2)
+         -(1.0_r/12.0_r)*(s4+s1));
+}
+KOKKOS_FORCEINLINE_FUNCTION Real flx6(Real s1, Real s2, Real s3, Real s4, Real s5, Real s6) {
+  return ((37.0_r/60.0_r)*(s4+s3)
+         +(-8.0_r/60.0_r)*(s5+s2)
+         +( 1.0_r/60.0_r)*(s6+s1));
 }
 
 // 5th-order WENO (Jiang and Shu 1996) with the weights of Borges et al.
@@ -97,16 +109,25 @@ KOKKOS_FORCEINLINE_FUNCTION Real absmax(const Stencil5& s) {
   return max2(max2(max2(max2(fabs(s.s1), fabs(s.s2)), fabs(s.s3)), fabs(s.s4)), fabs(s.s5));
 }
 
-// Flux through a horizontal face (hadv_flx5, hadv_weno5). With skip_zero
+template <typename L> KOKKOS_FORCEINLINE_FUNCTION Real centred4(const L& l) { return flx4(l(-1), l(0), l(1), l(2)); }
+template <typename L> KOKKOS_FORCEINLINE_FUNCTION Real centred6(const L& l) { return flx6(l(-2), l(-1), l(0), l(1), l(2), l(3)); }
+
+// Flux through a horizontal face (hadv_flx4, 5 and 6, hadv_weno5). With skip_zero
 // (pdef = 1) the WENO flux is zero where the field is below weps.
-template <bool Weno, typename L>
+template <Scheme S, typename L>
 KOKKOS_FORCEINLINE_FUNCTION Real hface(Real vel, const L& l, double weps, bool skip_zero = false) {
-  const Stencil5 s = upwind5(vel >= 0.0_r, l);
-  if constexpr (Weno) {
-    if (skip_zero && !(absmax(s) > Real(weps))) return 0.0_r;
-    return vel*weno5(s.s1, s.s2, s.s3, s.s4, s.s5, weps);
+  if constexpr (S == Scheme::Centred4) {
+    return vel*centred4(l);
+  } else if constexpr (S == Scheme::Centred6) {
+    return vel*centred6(l);
   } else {
-    return vel*flx5(s.s1, s.s2, s.s3, s.s4, s.s5);
+    const Stencil5 s = upwind5(vel >= 0.0_r, l);
+    if constexpr (S == Scheme::Weno5) {
+      if (skip_zero && !(absmax(s) > Real(weps))) return 0.0_r;
+      return vel*weno5(s.s1, s.s2, s.s3, s.s4, s.s5, weps);
+    } else {
+      return vel*flx5(s.s1, s.s2, s.s3, s.s4, s.s5);
+    }
   }
 }
 
@@ -144,10 +165,21 @@ KOKKOS_FORCEINLINE_FUNCTION Real vface_weno5(Real vel, const L& l, int lev, int 
   return lin;
 }
 
-template <bool Weno, typename L>
+// Centred, 4th or 6th order: next to the linear faces 4th order in both
+// (vadv_flx4, vadv_flx6, vadv_lwr_flx_4, vadv_lwr_flx_2).
+template <Scheme S, typename L>
+KOKKOS_FORCEINLINE_FUNCTION Real vface_centred(Real vel, const L& l, int lev, int lo, int hi, Real lin) {
+  const int room = Kokkos::min(lev - lo, hi - lev - 1);
+  if (S == Scheme::Centred6 && room >= 2) return vel*centred6(l);
+  if (room >= 1) return vel*centred4(l);
+  return lin;
+}
+
+template <Scheme S, typename L>
 KOKKOS_FORCEINLINE_FUNCTION Real vface(Real vel, const L& l, int lev, int lo, int hi, Real lin, double weps, bool skip_zero = false) {
-  if constexpr (Weno) return vface_weno5(vel, l, lev, lo, hi, lin, weps, skip_zero);
-  else return vface_flx5(vel, l, lev, lo, hi, lin);
+  if constexpr (S == Scheme::Weno5) return vface_weno5(vel, l, lev, lo, hi, lin, weps, skip_zero);
+  else if constexpr (S == Scheme::Upwind5) return vface_flx5(vel, l, lev, lo, hi, lin);
+  else return vface_centred<S>(vel, l, lev, lo, hi, lin);
 }
 
 } // namespace flux

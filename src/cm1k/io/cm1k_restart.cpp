@@ -151,7 +151,7 @@ Numbers options(const Config& c) {
   return {{"dx", c.dx}, {"dy", c.dy}, {"dz", c.dz}, {"ptype", c.ptype}, {"testcase", c.testcase}, {"cm1setup", c.cm1setup},
           {"dtl", c.dtl}, {"sgsmodel", c.sgsmodel}, {"radopt", c.radopt}, {"apmasscon", c.apmasscon}, {"irdamp", c.irdamp},
           {"icor", c.icor}, {"lspgrad", c.lspgrad}, {"bbc", c.bbc}, {"tbc", c.tbc}, {"advwenos", c.advwenos},
-          {"advwenov", c.advwenov}, {"fcor", c.fcor}, {"kdiv", c.kdiv}, {"alph", c.alph}, {"rdalpha", c.rdalpha}, {"zd", c.zd},
+          {"advwenov", c.advwenov}, {"advords", c.advords}, {"advordv", c.advordv}, {"fcor", c.fcor}, {"kdiv", c.kdiv}, {"alph", c.alph}, {"rdalpha", c.rdalpha}, {"zd", c.zd},
           {"imove", c.imove}, {"umove", c.umove}, {"vmove", c.vmove}, {"ihail", c.ihail}, {"irain", c.irain}, {"ndcnst", c.ndcnst},
           {"tconfig", t.tconfig}, {"ramp_sgs", t.ramp_sgs}, {"ramp_time", t.ramp_time}, {"sfcmodel", f.sfcmodel},
           {"isfcflx", f.isfcflx}, {"cecd", f.cecd}, {"set_flx", f.set_flx}, {"set_znt", f.set_znt}, {"set_ust", f.set_ust},
