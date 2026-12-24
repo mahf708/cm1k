@@ -2,7 +2,7 @@
 # LBA, 23 February 1999 (testcase = 20), for cm1k: the case les_LBA of cm1-ucla with the vertical grid it lacks.
 #   make_lba.sh <clone of cm1-ucla> <out dir> <const|diurnal> [name=value ...]
 # const: 161 and 343 W/m2 (Böing et al. 2012); diurnal: the fluxes of Grabowski et al. (2006), as in Khairoutdinov and
-# Randall (2006). Then other namelist changes; LEVELS: arguments for levels.py (set nz too). docs/reports/18_lba.md
+# Randall (2006). Then other namelist changes; LEVELS: arguments for levels.py (set nz too). docs/reports/20_lba.md
 set -euo pipefail
 [ $# -ge 3 ] || { sed -n 2,6p "$0"; exit 1; }
 src=$1/cm1r21.0/run/config_files/les_LBA out=$2 flux=$3; shift 3

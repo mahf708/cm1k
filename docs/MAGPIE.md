@@ -72,7 +72,7 @@ z wls thl_adv qt_adv u_adv v_adv ug vg
 `v_adv` are m/s2, `ug` and `vg` the geostrophic wind (m/s). All winds are relative to the ground; cm1k subtracts `umove` and `vmove`.
 
 `sfcflux_tv.dat` is read with `do_sfcflux_tv = .true.` in `&param23`, which is not in CM1. It needs `sfcmodel = 5` (friction velocity from similarity theory, with the
-roughness `cnst_znt` or that of `lu0`) or `sfcmodel = 1` with `set_flx = 1`, and `testcase` 0 or 17 ([report 18](reports/18_lba.md)).
+roughness `cnst_znt` or that of `lu0`) or `sfcmodel = 1` with `set_flx = 1`, and `testcase` 0 or 17 ([report 20](reports/20_lba.md)).
 
 Made-up examples, linear in height, are in `tests/share/tv/`; `sfcflux_tv.dat` in `tests/share/shells/`.
 
