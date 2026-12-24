@@ -11,6 +11,7 @@ case $flux in const) c=.true.;; diurnal) c=.false.;; *) echo "make_lba.sh: const
 mkdir -p "$out"
 cp "$src/input_sounding" "$src/lsnudge_0001.dat" "$out/"
 "${PYTHON:-python3}" "$here/levels.py" ${LEVELS:-} > "$out/input_grid_z"
+"${PYTHON:-python3}" "$here/radheat.py" > "$out/radheat_tv.dat"      # read only with cm1k_run --set do_radheat_tv=.true.: the paper's radiative cooling
 # cm1k writes no high-frequency files
 "${PYTHON:-python3}" - "$src/namelist.input" "$out/namelist.input" hifrqfrq=-600.0 lba_flx_const=$c "$@" <<'P'
 import re

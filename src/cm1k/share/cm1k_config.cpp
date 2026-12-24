@@ -210,6 +210,14 @@ void read_time_varying(Config& c, const Namelist& nl) {
     if (c.testcase != 0 && c.testcase != 17) throw std::runtime_error("cm1k: do_lsforce_tv needs a testcase without large-scale forcing of its own (0 or 17), not " + std::to_string(c.testcase));
     c.lsforce_tv = std::make_shared<ProfileFile>(ProfileFile::read(nl.input_path("lsforce_tv.dat"), {"wls", "thl_adv", "qt_adv", "u_adv", "v_adv", "ug", "vg"}, 2));
   }
+  if (nl.getb("do_radheat_tv", false)) {
+    if (c.testcase != 0 && c.testcase != 20) throw std::runtime_error("cm1k: do_radheat_tv needs testcase 0 or 20, not " + std::to_string(c.testcase));
+    if (c.lsforce_tv) throw std::runtime_error("cm1k: do_radheat_tv with do_lsforce_tv: put the heating into thl_adv of lsforce_tv.dat");
+    if (c.radopt != 0) throw std::runtime_error("cm1k: do_radheat_tv needs radopt = 0, or the radiation counts twice");
+    const std::string path = nl.input_path("radheat_tv.dat");
+    c.radheat_tv = std::make_shared<ProfileFile>(ProfileFile::read(path, {"dtdt"}, 2));
+    for (double x : c.radheat_tv->x) if (!(std::fabs(x) <= 0.01)) throw std::runtime_error("cm1k: " + path + ": a heating rate is above 0.01 K/s (it must be in K/s, not K/day)");
+  }
   if (nl.getb("do_lsnudge_tv", false)) {
     c.lsnudge_tv = std::make_shared<ProfileFile>(ProfileFile::read(nl.input_path("lsnudge_tv.dat"), {"th", "qv", "u", "v"}, 2));
     const std::string path = nl.input_path("lsnudge_tv_rate.dat");

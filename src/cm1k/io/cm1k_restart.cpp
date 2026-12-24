@@ -163,7 +163,7 @@ Numbers options(const Config& c) {
           {"dtrad", r.dtrad}, {"ctrlat", r.ctrlat}, {"ctrlon", r.ctrlon}, {"year", r.year}, {"month", r.month}, {"day", r.day},
           {"hour", r.hour}, {"minute", r.minute}, {"second", r.second}, {"rad_full_sun", r.full_sun},
           {"rad_index_seeds", r.index_seeds}, {"tke_shear", c.tke_shear}, {"rain_fall", c.rain_fall}, {"fix_wdiff", c.fix_wdiff}, {"fix_free_slip", c.fix_free_slip}, {"fix_calm_znt", c.fix_calm_znt},
-          {"input_sounding", c.sounding.checksum()}, {"sounding_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}, {"lsforce_tv", sum(c.lsforce_tv)}, {"lsnudge_tv", sum(c.lsnudge_tv)}, {"lsnudge_tv_rate", sum(c.lsnudge_rate)},
+          {"input_sounding", c.sounding.checksum()}, {"sounding_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}, {"lsforce_tv", sum(c.lsforce_tv)}, {"radheat_tv", sum(c.radheat_tv)}, {"lsnudge_tv", sum(c.lsnudge_tv)}, {"lsnudge_tv_rate", sum(c.lsnudge_rate)},
           {"sst_tv", sum(c.sst_tv)}, {"fix_cloud_start", c.fix_cloud_start}, {"fix_clip_water", c.fix_clip_water}, {"fix_top_subsidence", c.fix_top_subsidence},
           {"do_subcloud_homog", c.subcloud_homog}, {"homog_vapour", c.homog_vapour}, {"fix_homog_means", c.fix_homog_means},
           {"ps_tv", sum(c.ps_tv)}, {"rad_tv", sum(r.above_tv)}, {"sun_lat_tv", sum(r.lat_tv)}, {"sun_lon_tv", sum(r.lon_tv)}, {"sfc_albedo", r.albedo}, {"sfc_emiss", r.emiss}, {"co2_ppm", r.co2_ppm}, {"ch4_ppm", r.ch4_ppm},
@@ -661,7 +661,7 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
   const auto now = options(m_c);
   // what a file without the name was run with: it is from before the option
   const std::map<std::string, double> before_option = {{"cfl_sum", 0}, {"hifrqfrq", 0}, {"fix_free_slip", 0}, {"fix_calm_znt", 0}, {"fix_clip_water", 0}, {"fix_top_subsidence", 0}, {"sfc_z0h", 0},
-                                                       {"advords", 5}, {"advordv", 5}, {"ps_tv", 0}, {"rad_tv", 0}, {"sun_lat_tv", 0}, {"sun_lon_tv", 0},
+                                                       {"advords", 5}, {"advordv", 5}, {"ps_tv", 0}, {"radheat_tv", 0}, {"rad_tv", 0}, {"sun_lat_tv", 0}, {"sun_lon_tv", 0},
                                                        {"sfc_albedo", double(8.0_r/100.0_r)}, {"sfc_emiss", double(0.98_r)}, {"co2_ppm", -1}, {"ch4_ppm", -1}, {"n2o_ppm", -1}, {"sfc_qsat_factor", 1}, {"rain_fall", 0},
                                                        {"do_subcloud_homog", 0}, {"homog_vapour", 1}, {"fix_homog_means", 0}};
   for (std::size_t n = 0; n < now.size(); ++n) {
@@ -677,6 +677,7 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
     if (name == "sounding_thl_qt") throw std::runtime_error("cm1k restart: " + path + " was written with another snd_thl_qt or isnd");
     // the columns of the file are part of the restart state and nothing would replace them
     if (name == "lsforce_tv" && v == 0.0) throw std::runtime_error("cm1k restart: " + path + " was written with do_lsforce_tv; it cannot be switched off");
+    if (name == "radheat_tv" && v == 0.0) throw std::runtime_error("cm1k restart: " + path + " was written with do_radheat_tv; it cannot be switched off");
     char line[160];
     std::snprintf(line, sizeof line, "%s from %.9g to %.9g", name.c_str(), old->second, v);
     r->st.changed.push_back(line);

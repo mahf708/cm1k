@@ -147,6 +147,7 @@ void subsidence_at(Model& m, double mtime);
 class LargeScaleForcing : public Process {
 public:
   std::string name() const override { return "large_scale_forcing"; }
+  std::string role() const override { return "large_scale_forcing"; }
   void add_tendencies(Model& m) override;
 };
 
