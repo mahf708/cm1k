@@ -80,7 +80,7 @@ Liquid water path (g/m2) of all runs. The first set lets the surface pressure dr
 ## What differs from the paper
 
 - In the first set of runs, started before `do_ps_tv` existed, the surface pressure drifts, because the closed top keeps the mass: 1028.3 hPa at hour 8, 1032.6 at hour 18, 1029.6 at hour 30, 1030.1 at
-  hour 40. The second set holds it, within 0.03 hPa over the first 8 h.
+  hour 40. The second set holds it, within 0.09 hPa over the 40 h.
 - Albedo of the sea 0.08 (paper: from the height of the sun, 0.024 with the sun overhead); ozone of RRTMG's table, not that of the file.
 - The air that subsidence brings in at the model top stays that of the start (`fix_top_subsidence = 1`). Air sinks by 0.7 km in 40 h, so late in the run it should be drier there.
 - `sfcmodel = 3` adds a gustiness to the wind in its flux formulas, the square root of the difference in virtual potential temperature (m/s, K).
