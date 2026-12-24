@@ -89,7 +89,7 @@ The numbers of the papers were read from the PDFs by a tool, not checked by eye.
 ## Where RF02 loses its rain
 
 Too little rain forms, about five times too little, and the depth of the cloud explains most of it. When our cloud is as deep as the observed one (360 m), in moister runs early on, 0.6 to 1.4 mm/day reach its base, against
-1.29 observed. In every run it then thins to 285 to 301 m, and the rain stays at 0.1 to 0.4. Why the real cloud was deeper at a mean water path no larger than ours is open. Evaporation is not the main cause.
+1.29 observed. In each of these runs it then thins to 285 to 301 m, and the rain stays at 0.1 to 0.4. Why the real cloud was deeper at a mean water path no larger than ours is open. Evaporation is not the main cause.
 
 ![Rain against cloud depth](img/19_depth.png)
 
