@@ -71,7 +71,9 @@ private:
   KOKKOS_INLINE_FUNCTION void autoconversion(Real qc, Real qr, Real nc, Real rho_k, Real nu, Real& prc, Real& nprc,
                                              Real& nprc1) const {
     if (p.irain == 0) {
-      prc = Real(1350.0) * pw(qc, Real(2.47)) * pw(p.auto_nd > Real(0.0) ? p.auto_nd : nc / Real(1.0e6) * rho_k, -Real(1.79));
+      // auto_nd also in the limits below: with 20 per cm3 and 1 g/kg droplets are as heavy as the new drizzle drops, and nc then limits their number
+      if (p.auto_nd > Real(0.0)) nc = p.auto_nd * Real(1.0e6) / rho_k;
+      prc = Real(1350.0) * pw(qc, Real(2.47)) * pw(nc / Real(1.0e6) * rho_k, -Real(1.79));
       if (p.auto_fac != Real(1.0)) prc = prc * p.auto_fac;
       nprc1 = prc / p.cons[29];
       nprc = prc / (qc / nc);

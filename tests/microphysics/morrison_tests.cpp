@@ -275,7 +275,7 @@ TEST_CASE("Rain falls with the speed that rain_fall selects", "[morrison]") {
 
 TEST_CASE("Droplets fall and turn into drizzle as drop_fall, drop_law, auto_nd and auto_fac say", "[morrison]") {
   // cloud water in the lowest level only: what reaches the ground in one step, and the drizzle that forms
-  struct Result { double ground, drizzle; };
+  struct Result { double ground, drizzle, drops; };
   const auto run = [](const char* nd, std::initializer_list<std::pair<const char*, const char*>> options) {
     Namelist nl = moist_case();
     nl.set("irain", "0");
@@ -301,7 +301,7 @@ TEST_CASE("Droplets fall and turn into drizzle as drop_fall, drop_law, auto_nd a
     MorrisonProcess proc;
     proc.initialize(m);
     proc.adjust(m);
-    return Result{double(m.fields().f2.at("rain").to_host()(1, 1)), double(m.state().q3d.to_host()(1, 1, 1, nqr))};
+    return Result{double(m.fields().f2.at("rain").to_host()(1, 1)), double(m.state().q3d.to_host()(1, 1, 1, nqr)), double(m.state().q3d.to_host()(1, 1, 1, nncr))};
   };
   const Result stock = run("100", {});
   REQUIRE(stock.ground > 0);
@@ -319,7 +319,11 @@ TEST_CASE("Droplets fall and turn into drizzle as drop_fall, drop_law, auto_nd a
   REQUIRE(run("200", {{"auto_fac", "0.0"}, {"drop_law", "1"}, {"drop_fall", "4.0"}}).ground == Approx(few.ground).epsilon(0.002));
   // autoconversion
   REQUIRE(run("100", {{"auto_fac", "2.0"}}).drizzle == Approx(2 * stock.drizzle).epsilon(0.05));
-  const double fixed = run("50", {{"auto_nd", "63.0"}, {"drop_fall", "0.0"}}).drizzle;
-  REQUIRE(fixed > 0);
-  REQUIRE(run("500", {{"auto_nd", "63.0"}, {"drop_fall", "0.0"}}).drizzle == Approx(fixed).epsilon(0.001));
+  // same bits at any droplet number; at 5 per cm3 droplets are heavier than a new drizzle drop, and limit the number of these without auto_nd
+  const Result fixed = run("500", {{"auto_nd", "63.0"}, {"drop_fall", "0.0"}}), heavy = run("5", {{"auto_nd", "63.0"}, {"drop_fall", "0.0"}});
+  REQUIRE(fixed.drizzle > 0);
+  REQUIRE(fixed.drops > 0);
+  REQUIRE(heavy.drizzle == fixed.drizzle);
+  REQUIRE(heavy.drops == fixed.drops);
+  REQUIRE(heavy.ground == fixed.ground);
 }

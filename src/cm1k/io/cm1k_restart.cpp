@@ -162,7 +162,7 @@ Numbers options(const Config& c) {
           {"adapt_dt", c.adapt_dt}, {"tapfrq", c.tapfrq}, {"rstfrq", c.rstfrq}, {"statfrq", c.statfrq}, {"diagfrq", c.diagfrq},
           {"dtrad", r.dtrad}, {"ctrlat", r.ctrlat}, {"ctrlon", r.ctrlon}, {"year", r.year}, {"month", r.month}, {"day", r.day},
           {"hour", r.hour}, {"minute", r.minute}, {"second", r.second}, {"rad_full_sun", r.full_sun},
-          {"rad_index_seeds", r.index_seeds}, {"tke_shear", c.tke_shear}, {"rain_fall", c.rain_fall}, {"drop_fall", c.drop_fall}, {"drop_law", c.drop_law}, {"auto_fac", c.auto_fac}, {"auto_nd", c.auto_nd}, {"fix_wdiff", c.fix_wdiff}, {"fix_free_slip", c.fix_free_slip}, {"fix_calm_znt", c.fix_calm_znt},
+          {"rad_index_seeds", r.index_seeds}, {"tke_shear", c.tke_shear}, {"rain_fall", c.rain_fall}, {"drop_fall", c.drop_fall}, {"drop_law", c.drop_law}, {"auto_fac", c.auto_fac}, {"auto_nd", c.auto_nd}, {"ft_qt_fac", c.ft_qt_fac}, {"fix_wdiff", c.fix_wdiff}, {"fix_free_slip", c.fix_free_slip}, {"fix_calm_znt", c.fix_calm_znt},
           {"input_sounding", c.sounding.checksum()}, {"sounding_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}, {"lsforce_tv", sum(c.lsforce_tv)}, {"lsnudge_tv", sum(c.lsnudge_tv)}, {"lsnudge_tv_rate", sum(c.lsnudge_rate)},
           {"sst_tv", sum(c.sst_tv)}, {"fix_cloud_start", c.fix_cloud_start}, {"fix_clip_water", c.fix_clip_water}, {"fix_top_subsidence", c.fix_top_subsidence},
           {"ps_tv", sum(c.ps_tv)}, {"rad_tv", sum(r.above_tv)}, {"sun_lat_tv", sum(r.lat_tv)}, {"sun_lon_tv", sum(r.lon_tv)}, {"sfc_albedo", r.albedo}, {"sfc_emiss", r.emiss}, {"co2_ppm", r.co2_ppm}, {"ch4_ppm", r.ch4_ppm},
@@ -661,7 +661,7 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
   // what a file without the name was run with: it is from before the option
   const std::map<std::string, double> before_option = {{"fix_free_slip", 0}, {"fix_calm_znt", 0}, {"fix_clip_water", 0}, {"fix_top_subsidence", 0}, {"sfc_z0h", 0},
                                                        {"advords", 5}, {"advordv", 5}, {"ps_tv", 0}, {"rad_tv", 0}, {"sun_lat_tv", 0}, {"sun_lon_tv", 0},
-                                                       {"sfc_albedo", double(8.0_r/100.0_r)}, {"sfc_emiss", double(0.98_r)}, {"co2_ppm", -1}, {"ch4_ppm", -1}, {"n2o_ppm", -1}, {"sfc_qsat_factor", 1}, {"rain_fall", 0}, {"drop_fall", 1}, {"drop_law", 0}, {"auto_fac", 1}, {"auto_nd", 0}};
+                                                       {"sfc_albedo", double(8.0_r/100.0_r)}, {"sfc_emiss", double(0.98_r)}, {"co2_ppm", -1}, {"ch4_ppm", -1}, {"n2o_ppm", -1}, {"sfc_qsat_factor", 1}, {"rain_fall", 0}, {"drop_fall", 1}, {"drop_law", 0}, {"auto_fac", 1}, {"auto_nd", 0}, {"ft_qt_fac", 1}};
   for (std::size_t n = 0; n < now.size(); ++n) {
     const auto& [name, v] = now[n];
     auto old = r->numbers.find(name);
