@@ -6,7 +6,7 @@ On 2 February 2020 the trade cumulus east of Barbados formed "flowers": stratifo
 
 **Verdict: cm1k makes flowers, but the first cloud event is weak and the second strong.** In the first event (hours 54 to 72) the liquid water path peaks at 15 g/m²,
 inside the 13 to 41 g/m² of the four LES, while the rain is at or below the least of them (0.06 and 0.15 mm/day in two members, 0.16 to 1.1 in the others). After hour 72 the clouds grow again; by hour 83 the largest is 27 km wide in one member and 39 km in the other, against 17 km in MONC. Total rain is inside their range.
-Moisture gathers in patches about five hours later than in MONC. We do not know why. MONC is ahead already at hour 48, and cm1k's motion near the sea is the weakest of all five models from hour 2; the WENO weights on momentum do that, but without them the patches form no faster. What sets cm1k and DALES, the two models with a weak first event, apart from the other three is a smaller humidity contrast across cloud base; we do not know its cause.
+Moisture gathers in patches about five hours later than in MONC. We do not know why. MONC is ahead already at hour 48, and cm1k's motion near the sea is the weakest of all five models from hour 2; the WENO weights on momentum do that, but without them the patches form no faster. cm1k also has a higher cloud base, a weaker transition layer below it and smaller fluctuations of water than SAM-UW and MicroHH; whether that weakens the event is not known.
 **Not done yet:** a larger domain.
 
 ## Runs
@@ -223,15 +223,20 @@ Does cm1k carry too much water out of the layer below cloud, or apply another fo
 - The large-scale terms are the same in all models (inferred from the budgets; only MicroHH stores them). Nudging acts above 5 km only, and it does not rain before hour 48.
 - The layer below cloud is as warm as in SAM-UW, MicroHH and MONC, and 2 to 7% deeper, which explains 0.1 g/kg at most (estimate).
 
-What does differ is how much humidity contrast that flux needs:
+What does differ is the layer around cloud base. Hours 6 to 48:
 
-| Hours 6 to 48 | cm1k | cm1k, both settings | DALES | MicroHH | SAM-UW | MONC |
+| | cm1k | cm1k, both settings | SAM-UW | MicroHH | MONC | DALES |
 |---|---|---|---|---|---|---|
-| Water at 50 to 250 m minus 650 to 850 m (g/kg) | 1.28 | 1.22 | 1.23 | 1.84 | 1.92 | 1.93 |
-| Flux at 500 m per contrast (cm/s) | 2.9 | 3.4 | 2.5 | 1.9 | 1.8 | 1.8 |
+| Water at 50 to 250 m minus 650 to 850 m (g/kg) | 1.28 | 1.22 | 1.92 | 1.84 | 1.94 | 1.24 |
+| Water at 50 to 250 m minus 200 m above the model's own cloud base (g/kg) | 1.71 | 1.77 | 2.18 | 2.06 | 2.05 | 1.84 |
+| Cloud base (m) | 644 | 659 | 589 | 597 | 567 | 654 |
+| Spread of water at cloud base (g/kg) | 0.46 | | 0.58 | 0.67 | not in the file | 0.55 |
+| Spread of vertical velocity at cloud base (m/s) | 0.21 | | 0.24 | 0.22 | 0.19 | 0.25 |
+| Correlation of the two | 0.36 | | 0.25 | 0.23 | not in the file | 0.22 |
 
-cm1k moves the same water across a contrast a third smaller, from hours 6 to 12 on. The two models with the small contrast are the two with the weak first event. That is a correlation among five models, not a cause. No stable test in the small box closes the gap
-(1.12 to 1.32 g/kg over hours 6 to 24, against 1.69 to 1.87 in the three).
+- At fixed heights cm1k needs a third less humidity contrast for the same flux. **About half of that comes from its higher cloud base**; relative to cloud base the contrast is 17 to 22% smaller than in SAM-UW, MicroHH and MONC. DALES, also with a weak first event, is then close to MicroHH and MONC, so the contrast does not separate weak from strong events.
+- The steepest gradient of water in the transition layer is 5.8 g/kg per km in cm1k and 7.7 to 10.7 in the other four.
+- The motion at cloud base is normal, but water varies less and goes with the motion more closely. That would fit a scheme that smooths fine differences in water, such as the WENO weights on scalars (`advwenos = 2`): a guess, now tested in the small box. Subgrid mixing carries only 2.5% of the flux there.
 
 ## A crash found on the way
 
@@ -251,8 +256,8 @@ The paper has no test of domain size, and its flowers are half as wide as the ob
 
 ## Open
 
-1. Why cm1k exchanges water across cloud base so easily, and whether that weakens the first event.
-2. A larger domain.
+1. Small box: scalars without WENO weights. Do the fluctuations of water at cloud base grow?
+2. A 307 km domain, submitted.
 
 ## Scripts
 
