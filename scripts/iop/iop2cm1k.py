@@ -141,6 +141,7 @@ def output_heights(top):
 
 def times_for(t, end, steady):
     """Times of the output, from 0 to at least `end`: those of the file between, or two for steady forcing."""
+    if steady and len(t) > 1 and not t[0] <= 0 <= t[-1]: fail(f"the file covers {t[0]:.0f} to {t[-1]:.0f} s after the start of the run, which is outside")
     if steady or len(t) == 1: return np.array([0.0, end])
     if t[0] > 0 or t[-1] < end: fail(f"the file covers {t[0]:.0f} to {t[-1]:.0f} s after the start, the run needs 0 to {end:.0f} s")
     inside = t[(t > 0) & (t < end)]
@@ -190,9 +191,10 @@ def sst_from_file(path, lat, lon, start):
     att = f.text("time", "units")
     w = att.split()
     if len(w) < 3 or w[1] != "since" or w[0] not in ("days", "hours", "seconds"): fail(f"{path}: cannot read the time units '{att}'")
-    y, m, d = (int(s) for s in w[2].split("T")[0].split("-"))
-    clock = [float(s) for s in (w[3] if len(w) > 3 else "0:0:0").split(":")] + [0.0, 0.0]
-    base = dt.datetime(y, m, d) + dt.timedelta(hours=clock[0], minutes=clock[1], seconds=clock[2])
+    day, _, clock = " ".join(w[2:]).replace("T", " ").partition(" ")
+    y, m, d = (int(s) for s in day.split("-"))
+    h = [float(s) for s in clock.split("Z")[0].split()[0].split(":")] if clock.strip("Z ") else [0.0]
+    base = dt.datetime(y, m, d) + sum((dt.timedelta(seconds=x*3600/60**k) for k, x in enumerate(h)), dt.timedelta())
     t = (base - start).total_seconds() + f.get("time")[1].ravel()*{"days": 86400.0, "hours": 3600.0, "seconds": 1.0}[w[0]]
     la, lo = f.get("lat")[1].ravel(), f.get("lon")[1].ravel()
     j, i = int(np.argmin(np.abs(la - lat))), int(np.argmin(np.abs((lo - lon + 180) % 360 - 180)))
@@ -212,7 +214,7 @@ def parse(argv):
     p.add_argument("--top", type=float, required=True, help="height (m) that the forcing must reach: at least the model top")
     p.add_argument("--out", required=True, type=pathlib.Path)
     p.add_argument("--advection", choices=("horizontal", "total", "none"), default="horizontal",
-                   help="horizontal: divT, divq, and omega as subsidence; total: divT3d, divq3d, which hold the vertical part, and no subsidence; none: omega only")
+                   help="horizontal: divT, divq, and omega as subsidence; total: divT3d, divq3d (or divT + vertdivT, divq + vertdivq), which hold the vertical part, and no subsidence; none: omega only")
     p.add_argument("--no-subsidence", action="store_true", help="wls = 0 with --advection horizontal")
     p.add_argument("--omega-scale", type=float, default=1.0, help="factor on omega: 100 for a file that holds hPa/s under the name of Pa/s")
     p.add_argument("--steady", action="store_true", help="forcing, targets and surface of the start time for the whole run")
@@ -251,9 +253,11 @@ def main(argv=None):
     def var(name, why):
         if name not in iop.f: fail(f"{a.iop} has no {name}, which {why} needs")
         return iop.profiles(name)
+    def total(horizontal, both, vertical):                                       # as EAMxx: the sum if the file has no total
+        return iop.profiles(both) if both in iop.f else var(horizontal, "--advection total") + var(vertical, f"--advection total without {both}")
     zero = np.zeros_like(T)
     if a.advection == "horizontal": dT, dq = var("divT", "--advection horizontal"), var("divq", "--advection horizontal")
-    elif a.advection == "total": dT, dq = var("divT3d", "--advection total"), var("divq3d", "--advection total")
+    elif a.advection == "total": dT, dq = total("divT", "divT3d", "vertdivT"), total("divq", "divq3d", "vertdivq")
     else: dT, dq = zero, zero
     sinks = a.advection != "total" and not a.no_subsidence
     omega = var("omega", "subsidence (or give --no-subsidence)")*a.omega_scale if sinks else zero
