@@ -136,6 +136,10 @@ Fortran names, no valid halo, kept in the restart file:
 stock RRTMG leaves dark under a model top below about 12 km get their sunlight (report 07). 0 gives stock CM1.
 The hour angle counts `minute` and `second` of the start, as cm1-ucla does since `e640474`.
 
+`rad_fixed_sza`, `rad_sza_deg`, `rad_fixed_solcon` (`&param11`, as in cm1-ucla `a80574e`): the sun stands still at this zenith angle (0 up to, not including, 90 degrees),
+with this solar constant if it is above 0 (W/m2).
+RRTMG needs a model top at 4.5 hPa or more. Its longwave part takes at least two layers above the top; CM1 would take one between 4.5 and 6 hPa, and divide by zero.
+
 `CM1K_RRTMG_DATA_DIR` is where `RRTMG_LW_DATA` and `RRTMG_SW_DATA` are, if not in the working directory;
 `CM1K_RRTMG_SCRATCH_GIB` limits the memory of a call.
 
@@ -151,11 +155,12 @@ and prints a line if it differs from the file's: set the old value to continue a
 | `rad_index_seeds` | random cloud samples from the column's number, not from its pressure (report 07) |
 | `fix_swddni` | retired 22 Dec 2026: no effect but a warning, since `swddni` is bounded ([cm1-ucla 6](https://github.com/mchinita/cm1-ucla/issues/6)) |
 | `tke_shear` | 1: shear production of sub-grid TKE as in CM1 r21.1 and r22.0 (viscosity at the w level times averaged squared strain); 0: as in r21.0 and cm1-ucla (stress times strain). `epst` in the output is the latter in both (report 04) |
-| `rain_fall` | Morrison, 1: the fall speed of rain is the one that belongs to `irain` (Khairoutdinov-Kogan or Seifert-Beheng), half of Morrison's or less for drizzle below 0.1 mm; evaporation, accretion and ice processes unchanged; 0: Morrison's 842 D^0.8 |
+| `rain_fall` | Morrison, 1: the fall speed of rain is the one that belongs to `irain` (Khairoutdinov-Kogan or Seifert-Beheng), slower than Beard's for the smallest drops; evaporation, accretion and ice processes unchanged; 2: Beard's (1976) speeds at 283 K and 960 hPa averaged over the spectrum, for either `irain`, without a dependence on air density (shallow warm cloud); 1 and 2 keep Morrison's cap of 9.1 m/s times his density factor, and his speeds in rain evaporation and in collection by ice; 0: Morrison's 842 D^0.8 |
 | `fix_wdiff` | vertical diffusion of w with the vertical viscosity, if `tconfig = 2` ([report 04](reports/04_turbulence_surface.md)) |
 | `fix_free_slip` | **on by default** (cm1-ucla `1915afa`): no stress at a free-slip boundary; 0 copies the stress of the next level (report 04) |
 | `fix_clip_water` | **on by default** since 23 Dec 2026 (cm1-ucla `c07c3ce`), Morrison only: negative condensate is refilled from the vapour of its point, with the latent heat, before CM1's clipping (`pdefq`) makes water; 0: CM1's clipping alone, as in all runs before that date ([issue 41](https://github.com/mahf708/cm1k/issues/41)) |
 | `fix_top_subsidence` | large-scale subsidence brings in air of the start profile, continued one level above the top; condensate comes in as 0. CM1 has no inflow at the lid and takes the flux below the top level from the mean of the top two levels: vapour there only drifts, and with wind shear its differences grow, at up to \|w\|/(2 dz). RICO gets patches of vapour and false cloud in the top level after a day or more. Matters if the subsidence is not 0 at the top. 2: the air comes from the targets of `lsnudge_tv.dat` at the time (needs `do_lsnudge_tv`; the rates may be 0), for cases whose air aloft changes |
+| `fix_bomex_cooling` | `testcase = 3` only: the radiative cooling, -2 K/day up to 1500 m, falls to 0 at 3000 m as in Siebesma et al. (2003, Table B1); CM1 has 2100 m, the height at which the subsidence ends |
 | `fix_homog_means` | with `do_subcloud_homog`: adds the level means straight to theta, pressure and vapour. The Fortran adds them to the full temperature, where single precision loses up to a fifth ([report 02](reports/02_morrison.md)) |
 | `homog_vapour` | default 1; 0, with `do_subcloud_homog` only: the cooling by rain evaporation is spread over each level below cloud base, the vapour stays where the rain evaporated ([report 02](reports/02_morrison.md)) |
 | `fix_calm_znt` | **on by default** (cm1-ucla `1915afa`): with `set_ust = 1`, the roughness is at most the height of the lowest level (report 04) |
@@ -166,9 +171,13 @@ and prints a line if it differs from the file's: set the old value to continue a
 | `prcl_start`, `prcl_dxy`, `prcl_dz`, `prcl_z1`, `prcl_z2` | with `iprcl = 1`: parcels start at `prcl_start` (s), every `prcl_dxy` m from the domain's edge and every `prcl_dz` m from `prcl_z1` to `prcl_z2`. CM1 has this in `init3d.F`. Positions go to `parcels_<step>.bin` with every snapshot (layout in `driver/cm1k_parcels.cpp`); `prclfrq` must equal `tapfrq` |
 | `do_sun_tv` | the sun is seen from the latitude and longitude of `sun_tv.dat` (title; `nt`; `t lat lon`; one line per time: s since the start, degrees north and east), linear in time, taken at the middle of the radiation interval; `ctrlat` and `ctrlon` are not used then. For cases that follow the air |
 | `sfc_albedo`, `sfc_emiss` | of the sea, for the radiation; CM1 takes 0.08 and 0.98 from `LANDUSE.TBL` |
+| `do_ps_tv` | the domain mean of the surface pressure follows `ps_tv.dat` (title; `nt`; `t ps`; one line per time: s, Pa) within about 10 minutes, through the dry mass that `apmasscon = 1` restores; theta and the hydrostatic balance do not change. Without it a column that the forcing warms gains pressure, because the lid keeps its mass: up to 9 hPa in 83 h of the flowers case. The air that leaves takes its vapour and energy with it: `cm1out_stats.nc` gets `dry_mass` and `psfc_mean` for budgets |
 | `do_rad_tv` | pressure (Pa), temperature (K), vapour and ozone (kg/kg) for the radiation from `rad_tv.dat` (format of `lsforce_tv.dat`, columns `z p t qv o3`; one block is constant in time): all four above the model top instead of `input_sounding`, ozone at all heights instead of RRTMG's annual mean |
 | `sfc_qsat_factor` | saturation specific humidity at the sea surface relative to fresh water (0.98 for salt water); 1 in CM1. Both surface schemes |
 | `co2_ppm`, `ch4_ppm`, `n2o_ppm` | parts per million by volume for RRTMG; CM1 takes CO2 from the year (414 in 2020) and 1.774 and 0.319 for the others |
+| `rad_rcemip_ozone` | 1: RRTMG takes the ozone of RCEMIP (Wing et al. 2018, their equation 1), a function of pressure alone, instead of the annual mean of CM1's table |
+| `rad_no_cfc` | 1: no CCl4 and CFCs in the longwave (RCEMIP) |
+| `sfc_min_wind` | m/s, `sfcmodel = 3` only: the wind that makes the fluxes, gusts included, is at least this (0.1 in CM1; 1 in RCEMIP) |
 | `budgets` | budgets of theta, vapour, wind, water and energy in the output ([report 06](reports/06_io.md)). Changes no results |
 
 `input_dir` (or `cm1k_run --input-dir DIR`): the directory of the input files of the case, if not that of the namelist ([MAGPIE.md](MAGPIE.md)).
@@ -176,6 +185,10 @@ and prints a line if it differs from the file's: set the old value to continue a
 `output_maps = 1` adds maps to the snapshots, for pictures and animations: cloud top and base (`ctop`, `cbase`: qc >= 1e-5 kg/kg, 0 without cloud), `th1` and `qv1`
 at the lowest level, and the vertical velocity `w_z1` to `w_z3` at the w levels nearest to `map_z1` to `map_z3` (m; 0: none). With the 3-d switches off, a
 snapshot of 2048 x 2048 columns is about 0.3 GB.
+
+`maps_frq` (s; 0: none) writes the 2-d fields of the snapshots alone, whether maps or CM1's own, to `cm1maps_NNNNNN.nc`, at the start and at the first step at
+or after each multiple of `maps_frq`. So a run can keep maps every 5 minutes and 3-d fields every hour. Unlike `tapfrq` it does not shorten the adaptive time
+step, so it changes no result; the file's `time` is the true time, up to a step late.
 
 ## Adding a component
 

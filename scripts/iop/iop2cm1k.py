@@ -9,6 +9,8 @@ Writes into DIR (formats: docs/MAGPIE.md; usage and conventions: docs/IOP.md)
     lsnudge_tv.dat, lsnudge_tv_rate.dat   with --nudge-uv or --nudge-tq
     sst_tv.dat            surface temperature, from Tg or --sst-file
     sfcflux_tv.dat        with --fluxes: sensible and latent heat flux (W/m2, positive up)
+    ps_tv.dat             with --surface-pressure: Ps
+    sun_tv.dat            with --track: where the sun is seen from
     iop.nml               namelist groups to append to a namelist of cm1k (--namelist BASE writes DIR/namelist.input):
                           a later value replaces an earlier one
 """
@@ -206,6 +208,17 @@ def sst_from_file(path, lat, lon, start):
     return t, x + 273.15 if np.nanmax(x) < 100 else x
 
 
+def read_track(path, start):
+    """time, latitude, longitude, one line each; # begins a comment"""
+    rows = [w for w in (line.partition("#")[0].split() for line in path.read_text().splitlines()) if w]
+    try: x = np.array([[(dt.datetime.fromisoformat(w[0].rstrip("Z")) - start).total_seconds(), float(w[1]), float(w[2])] for w in rows])
+    except (ValueError, IndexError): fail(f"{path}: a line is not 'time latitude longitude'")
+    if len(x) < 2 or not (np.diff(x[:, 0]) > 0).all(): fail(f"{path}: needs two or more times, increasing")
+    if not (np.abs(x[:, 1]) <= 90).all(): fail(f"{path}: a latitude is beyond 90 degrees")
+    x[:, 2] = np.degrees(np.unwrap(np.radians(x[:, 2])))                         # across 180 degrees
+    return x[:, 0], x[:, 1:]
+
+
 def parse(argv):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("iop")
@@ -224,6 +237,8 @@ def parse(argv):
     p.add_argument("--nudge-tq", type=float, metavar="H", help="nudge theta and vapour, time scale in hours")
     p.add_argument("--nudge-tq-above", type=float, nargs=2, default=(0.0, 0.0), metavar=("Z1", "Z2"), help="theta and vapour: no nudging below Z1 (m), full rate above Z2")
     p.add_argument("--fluxes", action="store_true", help="prescribed surface fluxes from shflx and lhflx")
+    p.add_argument("--surface-pressure", action="store_true", help="the mean surface pressure follows Ps (do_ps_tv): without it the closed top keeps the mass, and a column that cools loses pressure")
+    p.add_argument("--track", type=pathlib.Path, help="text file with UTC time (2013-07-21T05:30), latitude and longitude (degrees north and east) of a moving column: the sun is seen from there (do_sun_tv)")
     p.add_argument("--sst-file", help="surface temperature from this file instead of Tg")
     p.add_argument("--sst", type=float, help="constant surface temperature (K) instead of Tg")
     p.add_argument("--surface-air", action="store_true", help="sounding at the ground from Tsair and qsrf, not from the lowest level")
@@ -313,6 +328,16 @@ def main(argv=None):
             if n not in iop.f: fail(f"the file has no {n}, which --fluxes needs")
         write_series(a.out/"sfcflux_tv.dat", title, ("shflx", "lhflx"), t, [in_time(iop.t, iop.series(n), t, a.steady) for n in ("shflx", "lhflx")])
 
+    own = []                                                                     # cm1k's own switches
+    if a.surface_pressure:
+        write_series(a.out/"ps_tv.dat", title, ("ps",), t, (in_time(iop.t, ps, t, a.steady),))
+        own.append("do_ps_tv = .true.")
+    if a.track:
+        ttr, place = read_track(a.track, start)
+        tsun = times_for(ttr, end, False)
+        write_series(a.out/"sun_tv.dat", f"{title}; track {a.track.name}", ("lat", "lon"), tsun, in_time(ttr, place, tsun, False).T)
+        own.append("do_sun_tv = .true.")
+
     # sounding: the state at the start on the file's own levels, up to its top (the radiation uses what is above the model)
     at0 = np.array([0.0])
     f0 = lambda y: in_time(iop.t, y, at0, False)[0]
@@ -344,6 +369,7 @@ def main(argv=None):
     nml += [("param12", f"tsk0 = {sst[0]:.3f}"),
             ("param23", f"do_lsforce_tv = .true., do_lsnudge_tv = {'.true.' if nudge else '.false.'}, do_sst_tv = .true."
                         + (", do_sfcflux_tv = .true." if a.fluxes else ""))]
+    if own: nml.append(("cm1k", ", ".join(own)))
     text = f"! {title}\n" + "".join(f" &{g}\n {body},\n /\n" for g, body in nml)
     (a.out/"iop.nml").write_text(text)
     if a.namelist: (a.out/"namelist.input").write_text(a.namelist.read_text().rstrip("\n") + "\n\n" + text)

@@ -33,7 +33,7 @@ struct Options {
   int ihail = 0;                // 0 graupel, 1 hail
   int irain = 0;                // warm rain: 0 Khairoutdinov-Kogan (2000), 1 Seifert-Beheng (2001)
   Real ndcnst = 250.0_r;        // droplet number, cm-3
-  int rain_fall = 0;            // fall of rain: 0 Morrison (842*D**0.8), 1 the formula that belongs to irain (cm1k option)
+  int rain_fall = 0;            // fall of rain: 0 Morrison (842*D**0.8), 1 the formula that belongs to irain, 2 Beard (1976) (cm1k option)
   int eqtset = 2;               // 2: conserves mass and energy
   int radopt = 0;               // units of the effective radii: 1 micron, 2 metre
   // The scheme has its own gas constant and heat capacity; mp_driver.F takes pressure and theta from its temperature

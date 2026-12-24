@@ -334,6 +334,11 @@ TEST_CASE("Sea surface and trace gases: CM1's values unless set, and each option
     REQUIRE(run({{k, k == std::string("sfc_emiss") ? "0.95" : k == std::string("co2_ppm") ? "1500.0" : "10.0"}}).state != stock.state);
   }
   REQUIRE(run({{"co2_ppm", "1500.0"}}).glw > stock.glw);
+  REQUIRE(run({{"sfc_min_wind", "0.1"}, {"rad_no_cfc", "0"}, {"rad_rcemip_ozone", "0"}}).state == stock.state);
+  REQUIRE(run({{"rad_no_cfc", "1"}}).glw < stock.glw);
+  REQUIRE(run({{"rad_rcemip_ozone", "1"}}).glw != stock.glw);
+  REQUIRE(run({{"sfc_min_wind", "9.9"}}).qfx > stock.qfx);
+  REQUIRE_THROWS(run({{"sfc_min_wind", "1.0"}}, "1"));      // not in the bulk scheme
   for (const char* scheme : {"1", "3"}) {
     INFO(scheme);
     const double fresh = run({}, scheme).qfx, salt = run({{"sfc_qsat_factor", "0.98"}}, scheme).qfx;
@@ -455,6 +460,51 @@ TEST_CASE("fix_top_subsidence = 2: the air that comes in at the top is that of l
   nl.set("do_lsnudge_tv", ".false.");
   REQUIRE_THROWS(Config::from_namelist(nl));
   nl.set("fix_top_subsidence", "3");
+  REQUIRE_THROWS(Config::from_namelist(nl));
+}
+
+TEST_CASE("ps_tv.dat: the mean surface pressure follows it, theta and the balance do not change", "[config]") {
+  const auto d = testing::decomp(18, 16);
+  const Files f;
+  Namelist nl = testing::tv_case(18, 16);
+  nl.set("input_dir", f.dir); nl.set("radopt", "0"); nl.set("isfcflx", "0"); nl.set("do_lsforce_tv", ".false."); nl.set("do_lsnudge_tv", ".false.");
+  nl.set("icor", "0"); nl.set("lspgrad", "0");
+  struct Out { double ps, th, w, dp_top, mass, p_top; };
+  auto run = [&](const char* on) {
+    nl.set("do_ps_tv", on);
+    Run r(nl, d);
+    const int nk = r.c.nz;
+    const double p_top = double(r.m.state().prs.to_host()(1, 1, nk));
+    while (r.m.mtime() < 599.0) r.m.step();
+    DomainMeans mean;
+    mean.compute(r.c, r.m.decomp(), r.m.grid(), r.m.state());
+    const auto w = r.m.state().w3d.to_host();
+    double top = 0;
+    for (int k = 2; k <= nk; ++k) top = std::max(top, std::fabs(double(w(5, 5, k))));
+    REQUIRE(r.m.dyn().dry_mass()/r.m.dyn().mass1() == Approx(1.0).margin(1.0e-6));
+    return Out{r.m.dyn().mean_surface_pressure(), double(mean.th_host[std::size_t(nk/2)]), top, double(r.m.state().prs.to_host()(1, 1, nk))-p_top, r.m.dyn().mass1(), p_top};
+  };
+  const Out off = run(".false.");
+  // from the pressure of the start to 5 hPa less within 5 minutes, then constant
+  f.put("ps_tv.dat", "made up\n3\nt ps\n0 101500\n300 101000\n600 101000\n");
+  const Out on = run(".true.");
+  INFO(off.ps << " " << on.ps << " " << off.w << " " << on.w << " " << on.dp_top-off.dp_top);
+  REQUIRE(on.ps < 101500-0.4*500);                       // e-folding 600 s: most of the way lies ahead at 600 s
+  REQUIRE(on.ps > 101000);
+  const double dp = on.ps-off.ps;
+  REQUIRE(on.th == Approx(off.th).margin(0.01));
+  REQUIRE(on.w < 2*off.w+0.01);
+  // uniform in the Exner function: dp/p^(cv/cp) is the same at the ground and the top
+  REQUIRE((on.dp_top-off.dp_top)/dp == Approx(std::pow(off.p_top/101500.0, 0.714)).epsilon(0.05));
+  REQUIRE(on.mass < off.mass);
+
+  f.put("ps_tv.dat", "made up\n2\nt ps\n0 1015\n600 1010\n");     // hPa
+  REQUIRE_THROWS(Config::from_namelist(nl));
+  f.put("ps_tv.dat", "made up\n2\nt ps\n0 101500\n500 101000\n");  // too short
+  REQUIRE_THROWS(Run(nl, d));
+  f.put("ps_tv.dat", "made up\n2\nt ps\n0 101500\n600 101000\n");
+  REQUIRE_NOTHROW(Run(nl, d));
+  nl.set("apmasscon", "0");
   REQUIRE_THROWS(Config::from_namelist(nl));
 }
 
@@ -616,7 +666,8 @@ TEST_CASE("Exact restart with the sun, the air above and the inflow at the top f
                       "600\n0 101400 303 0.016 5e-8\n5000 55100 273 0.005 7e-8\n16000 10100 205 4e-6 4e-7\n30000 1210 230 3e-6 1.2e-5\n");
   Namelist nl = testing::tv_case(18, 16);
   nl.set("input_dir", f.dir); nl.set("dtrad", "12.0");
-  for (const char* k : {"do_sun_tv", "do_rad_tv"}) nl.set(k, ".true.");
+  f.put("ps_tv.dat", "made up\n2\nt ps\n0 101500\n600 101000\n");
+  for (const char* k : {"do_sun_tv", "do_rad_tv", "do_ps_tv"}) nl.set(k, ".true.");
   nl.set("fix_top_subsidence", "2"); nl.set("sfc_qsat_factor", "0.98");
   const Decomp d = testing::decomp(18, 16), s = Decomp::serial(18, 16);
   Run m(nl, d), one(nl, s);

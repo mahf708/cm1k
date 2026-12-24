@@ -125,6 +125,8 @@ Output::Output(Model& m, const Namelist& nl, const std::string& dir, const Outpu
   if (!NcFile::available()) throw std::runtime_error("cm1k: netCDF output needs a build with PnetCDF");
   m_tapfrq = m.config().tapfrq;
   m_start = m.mtime();
+  m_maps_frq = m.config().maps_frq;
+  m_maps_done = maps_interval();
 #ifdef CM1K_HAVE_MPI
   if (m_o.queue) MPI_Comm_dup(MPI_COMM_SELF, &m_self_io);
 #endif
@@ -155,6 +157,12 @@ bool Output::at_output_time() const {
 int Output::snapshot_number() const {
   return 1 + (m_tapfrq > 0 ? int(std::floor((m_m.mtime() + 0.1 * m_m.time().last_dt()) / m_tapfrq)) : 0);
 }
+
+int Output::maps_interval() const {
+  return m_maps_frq > 0 ? int(std::floor(m_m.mtime() / m_maps_frq + 1.0e-6)) : 0;
+}
+
+bool Output::maps_due() const { return m_maps_frq > 0 && maps_interval() > m_maps_done; }
 
 void Output::choose_variables() {
   Model& m = m_m;
@@ -411,9 +419,12 @@ void Output::put_config(NcFile& f) const {
   if (c.radopt == 2) f.att(G, "rad_full_sun", int(c.radiation.full_sun));
   // other settings that CM1 does not have, if on
   const std::pair<const char*, bool> settings[] = {{"rad_index_seeds", c.radiation.index_seeds}, {"budgets", c.budgets}, {"tke_shear", c.tke_shear == 1}, {"rain_fall", c.rain_fall == 1},
-      {"fix_wdiff", c.fix_wdiff}, {"do_subcloud_homog", c.subcloud_homog}, {"homog_cooling_only", !c.homog_vapour}, {"fix_homog_means", c.fix_homog_means},
-      {"do_lsforce_tv", bool(c.lsforce_tv)}, {"do_lsnudge_tv", bool(c.lsnudge_tv)}, {"do_sst_tv", bool(c.sst_tv)}, {"do_sun_tv", bool(c.radiation.lat_tv)}, {"do_rad_tv", bool(c.radiation.above_tv)}, {"do_sfcflux_tv", bool(c.shflx_tv)}, {"snd_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}};
+      {"fix_bomex_cooling", c.fix_bomex_cooling}, {"rad_fixed_sza", c.radiation.fixed_sza}, {"rad_rcemip_ozone", c.radiation.rcemip_ozone}, {"rad_no_cfc", c.radiation.no_cfc},
+      {"fix_wdiff", c.fix_wdiff},
+      {"do_subcloud_homog", c.subcloud_homog}, {"homog_cooling_only", !c.homog_vapour}, {"fix_homog_means", c.fix_homog_means},
+      {"do_lsforce_tv", bool(c.lsforce_tv)}, {"do_lsnudge_tv", bool(c.lsnudge_tv)}, {"do_sst_tv", bool(c.sst_tv)}, {"do_ps_tv", bool(c.ps_tv)}, {"do_sun_tv", bool(c.radiation.lat_tv)}, {"do_rad_tv", bool(c.radiation.above_tv)}, {"do_sfcflux_tv", bool(c.shflx_tv)}, {"snd_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}};
   for (const auto& [n, on] : settings) if (on) f.att(G, n, 1);
+  if (c.rain_fall != 0) { f.att(G, "rain_fall", c.rain_fall); f.att(G, "irain", c.irain); }
   if (c.fix_top_subsidence) f.att(G, "fix_top_subsidence", c.fix_top_subsidence);
   // on by default since cm1-ucla 1915afa: always written
   f.att(G, "fix_free_slip", int(c.fix_free_slip));
@@ -433,7 +444,7 @@ void Output::put_config(NcFile& f) const {
       {"cgs1", g.cgs1}, {"cgs2", g.cgs2}, {"cgs3", g.cgs3}, {"cgt1", g.cgt1}, {"cgt2", g.cgt2}, {"cgt3", g.cgt3}, {"rd", k.rd}, {"rv", k.rv},
       {"cp", k.cp}, {"g", k.g}, {"p00", phys::p00}, {"lv1", k.lv1}, {"lv2", k.lv2}};
   for (const auto& [n, v] : reals) f.att(G, n, float(v));
-  for (const char* n : {"ctrlat", "ctrlon", "cnst_znt", "dtrad", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm", "sfc_qsat_factor", "sfc_z0h"}) if (m_nl.has(n)) f.att(G, n, float(m_nl.getr(n)));
+  for (const char* n : {"ctrlat", "ctrlon", "cnst_znt", "dtrad", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm", "sfc_qsat_factor", "sfc_z0h", "sfc_min_wind", "rad_sza_deg", "rad_fixed_solcon"}) if (m_nl.has(n)) f.att(G, n, float(m_nl.getr(n)));
 }
 
 #ifdef CM1K_HAVE_MPI
@@ -448,16 +459,31 @@ std::vector<Real> levels(const FArray1& a, int n) {
 } // namespace
 
 std::string Output::write_snapshot(bool scheduled) {
+  char name[64];
+  if (scheduled) std::snprintf(name, sizeof name, "cm1out_%06d", snapshot_number());
+  else std::snprintf(name, sizeof name, "cm1out_step_%08d", m_m.nstep());
+  std::vector<const Var*> all;
+  for (const auto& v : m_vars) all.push_back(&v);
+  return write_fields(name, all);
+}
+
+std::string Output::write_maps() {
+  m_maps_done = maps_interval();
+  char name[64];
+  std::snprintf(name, sizeof name, "cm1maps_%06d", 1 + m_maps_done);
+  std::vector<const Var*> maps;
+  for (const auto& v : m_vars) if (v.dims == Var::D2) maps.push_back(&v);
+  return write_fields(name, maps);
+}
+
+// vars: some of m_vars, which does not change after the constructor
+std::string Output::write_fields(std::string file, const std::vector<const Var*>& vars) {
   Kokkos::fence();
   Kokkos::Timer timer;
   const Config& c = m_m.config();
   const Decomp& d = m_m.decomp();
   const int nx = c.nx, nz = c.nz, ny = m_band.ny, nyf = ny + m_band.last;
-  char name[64];
-  if (scheduled) std::snprintf(name, sizeof name, "cm1out_%06d", snapshot_number());
-  else std::snprintf(name, sizeof name, "cm1out_step_%08d", m_m.nstep());
-  std::string file = name;
-  if (m_o.files > 1) { std::snprintf(name, sizeof name, "_part%04d", m_band.index); file += name; }
+  if (m_o.files > 1) { char name[64]; std::snprintf(name, sizeof name, "_part%04d", m_band.index); file += name; }
   file += ".nc";
 
   // CDF-2 holds variables below 4 GiB; the rest of the format is the same
@@ -465,14 +491,16 @@ std::string Output::write_snapshot(bool scheduled) {
   // the files get their names when all are complete
   const std::string path = m_dir + "/" + file, tmp = path + ".new";
   double bytes = 0;
-  for (const auto& v : m_vars) bytes += 4.0 * nx * c.ny * (v.dims == Var::D2 ? 1 : nz);
+  for (const Var* v : vars) bytes += 4.0 * nx * c.ny * (v->dims == Var::D2 ? 1 : nz);
   const auto hzh = levels(m_m.grid().zh, nz), hzf = levels(m_m.grid().zf, nz + 1);
   const int nstep = m_m.nstep();
   const double mtime = m_m.mtime();
+  // about 25 3-d variables, or the maps alone; the rule needs the size only roughly
+  const bool only_maps = std::all_of(vars.begin(), vars.end(), [](const Var* v) { return v->dims == Var::D2; });
+  const double size = only_maps ? bytes / m_o.files : 25*largest;
   // everything but the fields; `fields` writes those. Uses no Kokkos: it may run in the background.
   const auto write = [=, this](MPI_Comm all, MPI_Comm band, const std::function<void(NcFile&, const std::vector<int>&)>& fields) {
-    // about 25 3-d variables; the rule needs the size only roughly
-    const int stripes = m_o.stripes > 0 ? m_o.stripes : default_stripes(25*largest, band);
+    const int stripes = m_o.stripes > 0 ? m_o.stripes : default_stripes(size, band);
     NcFile f = NcFile::create(band, tmp, largest < 4294967292.0 ? NcFile::Format::Classic : NcFile::Format::Large, stripes, m_o.hints);
     const int time = f.def_dim("time", NcFile::unlimited), one = f.def_dim("one", 1);
     const int xh = f.def_dim("xh", nx), yh = f.def_dim("yh", ny), zh = f.def_dim("zh", nz);
@@ -492,7 +520,8 @@ std::string Output::write_snapshot(bool scheduled) {
     const std::map<Var::Dims, std::vector<int>> dims{{Var::D2, {time, yh, xh}}, {Var::S, {time, zh, yh, xh}}, {Var::U, {time, zh, yh, xf}},
                                                      {Var::V, {time, zh, yf, xh}}, {Var::W, {time, zf, yh, xh}}};
     std::vector<int> id;
-    for (const auto& v : m_vars) {
+    for (const Var* p : vars) {
+      const auto& v = *p;
       const int n = f.def_var(v.name, NcType::Float, dims.at(v.dims));
       f.att(n, "long_name", v.long_name);
       f.att(n, "units", v.units);
@@ -556,7 +585,7 @@ std::string Output::write_snapshot(bool scheduled) {
     auto pieces = std::make_shared<std::vector<FieldWriter::Piece>>();
     m_w.collect(pieces.get());
     NcFile none = NcFile::none();
-    for (size_t n = 0; n < m_vars.size(); ++n) m_vars[n].write(none, int(n));
+    for (size_t n = 0; n < vars.size(); ++n) vars[n]->write(none, int(n));
     m_w.collect(nullptr);
     m_o.queue->submit([=, this, all = m_o.queue->comm(), band = m_band_io, done = on_snapshot] {
       const double t0 = MPI_Wtime();
@@ -568,7 +597,7 @@ std::string Output::write_snapshot(bool scheduled) {
   }
   if (m_o.queue) m_o.queue->wait();
   write(d.numprocs > 1 ? d.comm : MPI_COMM_SELF, m_band.comm, [&](NcFile& f, const std::vector<int>& id) {
-    for (size_t n = 0; n < m_vars.size(); ++n) m_vars[n].write(f, id[n]);
+    for (size_t n = 0; n < vars.size(); ++n) vars[n]->write(f, id[n]);
   });
   m_seconds = timer.seconds();
   if (on_snapshot) on_snapshot(file, m_seconds, false);
@@ -687,6 +716,7 @@ void Output::append_record(const std::string& file, const SeriesList& s, bool fi
 
 #else
 std::string Output::write_snapshot(bool) { throw std::runtime_error("cm1k: netCDF output needs MPI"); }
+std::string Output::write_maps() { throw std::runtime_error("cm1k: netCDF output needs MPI"); }
 void Output::append(const std::string&, const SeriesList&) { throw std::runtime_error("cm1k: netCDF output needs MPI"); }
 #endif
 

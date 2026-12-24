@@ -275,6 +275,20 @@ double Dyncore::dry_mass() const {
   return s[0].value();
 }
 
+double Dyncore::mean_surface_pressure() const {
+  const int ni = m_g.b.ni, nj = m_g.b.nj;
+  const auto prs = m_s.prs;
+  const Real cgs1 = m_g.cgs1, cgs2 = m_g.cgs2, cgs3 = m_g.cgs3;
+  std::vector<ExactSum> s(2);
+  ExactSum::check_terms(std::int64_t(ni)*nj);
+  Kokkos::parallel_reduce("mean_psfc", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j, std::int64_t& hi, std::int64_t& lo, std::int64_t& bad) {
+    ExactSum::add(summable(double(cgs1*prs(i, j, 1)+cgs2*prs(i, j, 2)+cgs3*prs(i, j, 3))/1024.0, bad), hi, lo);     // below 128
+  }, s[0].hi, s[0].lo, s[1].hi);
+  allreduce(m_d, s);
+  require_summable(s, "the surface pressure");
+  return 1024.0*s[0].value()/(double(m_c.nx)*double(m_c.ny));
+}
+
 // apmasscon = 1: uniform change of pp3d that restores the initial dry mass
 void Dyncore::conserve_mass() {
   const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;

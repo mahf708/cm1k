@@ -36,7 +36,9 @@ public:
 
   // total dry-air mass (in CM1's units, grid-cell sums) at t = 0, which
   // apmasscon = 1 restores at every step, and before the last correction
+  // (do_ps_tv moves it)
   double mass1() const { return m_mass1; }
+  double mean_surface_pressure() const;   // Pa, exact sum: the same for any decomposition
   void set_mass1(double m) { m_mass1 = m; }
   double mass2() const { return m_mass2; }
   // rho summed over the domain now

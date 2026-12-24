@@ -337,7 +337,10 @@ TEST_CASE("Rain falls with the speed that rain_fall selects", "[morrison]") {
   const double c = std::sqrt(1.225 / 1.15);
   for (const Case& x : {Case{"0", "0", 80, 0, 0}, Case{"0", "1", 80, 0.28, 0.18}, Case{"0", "1", 300, 1.6, 0.95},
                         Case{"1", "1", 80, c * (9.65 - 10.3 * std::pow(1 + 0.048 / 1.8171206, -4)), 0.001},
-                        Case{"1", "1", 500, c * (9.65 - 10.3 * std::pow(1 + 0.3 / 1.8171206, -4)), c * (9.65 - 10.3 / (1 + 0.3 / 1.8171206))}}) {
+                        Case{"1", "1", 500, c * (9.65 - 10.3 * std::pow(1 + 0.3 / 1.8171206, -4)), c * (9.65 - 10.3 / (1 + 0.3 / 1.8171206))},
+                        // Beard's speeds, integrated over the exponential spectrum outside cm1k
+                        Case{"0", "2", 40, 0.223, 0.027}, Case{"0", "2", 100, 0.801, 0.128}, Case{"1", "2", 200, 1.766, 0.346}, Case{"0", "2", 1200, 7.061, 2.413},
+                        Case{"0", "2", 4000, 9.1 * std::pow(1.0837 / 1.15, 0.54), 5.33}}) {
     Namelist nl = moist_case();
     nl.set("irain", x.irain);
     nl.set("rain_fall", x.fall);

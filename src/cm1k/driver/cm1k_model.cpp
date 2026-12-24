@@ -255,7 +255,7 @@ void Model::add_default_processes(bool keep_sgs_terms) {
   if (m_c.testcase == 4 || m_c.testcase == 5) add(std::make_unique<SimpleRadiation>());
   if (m_c.testcase >= 1 || m_c.lsforce_tv) add(std::make_unique<LargeScaleForcing>());
   if (m_c.nudging.on) add(std::make_unique<Nudging>());
-  if (m_c.lsforce_tv || m_c.lsnudge_tv) add(std::make_unique<TimeVaryingForcing>());
+  if (m_c.lsforce_tv || m_c.lsnudge_tv || m_c.ps_tv) add(std::make_unique<TimeVaryingForcing>());
   if (m_c.parcels.on) add(std::make_unique<Parcels>());
   if (!m_c.swaths.empty()) add(std::make_unique<Swaths>());
   if (m_c.budgets) {
@@ -270,7 +270,7 @@ void Model::require_complete() const {
     for (const auto& p : m_proc) if (p->role() == role) return;
     throw std::runtime_error("cm1k: " + why + " needs a '" + role + "' process, and none is registered");
   };
-  if (m_c.lsforce_tv || m_c.lsnudge_tv) need("time_varying_forcing", "do_lsforce_tv or do_lsnudge_tv");
+  if (m_c.lsforce_tv || m_c.lsnudge_tv || m_c.ps_tv) need("time_varying_forcing", "do_lsforce_tv, do_lsnudge_tv or do_ps_tv");
   if (m_c.use_tke()) need("sgs", "sgsmodel = " + std::to_string(m_c.sgsmodel));
   if (m_c.bbc == 3) need("surface", "bbc = 3");
   if (m_c.radopt >= 1) need("radiation", "radopt = " + std::to_string(m_c.radopt));

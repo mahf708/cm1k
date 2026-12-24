@@ -21,7 +21,12 @@ struct ProfileFile;
 // Nudging: adds -rate (<X> - target) to theta (K), qv (kg/kg), u and v (m/s, relative to the ground), the same
 // at all points of a level; <X> is the domain mean at the start of the step.
 //
-// Nothing goes to the restart files: the profiles depend on the time and the files only.
+// Surface pressure (do_ps_tv, not in CM1): the walls and the lid keep the dry mass, so a column that the forcing warms gains
+// pressure, while real air flows out of it. Here the dry mass that apmasscon = 1 restores follows the domain mean of the
+// surface pressure to the values of ps_tv.dat, within about 10 minutes. The correction is uniform in the Exner function: it
+// changes neither theta nor the hydrostatic balance. The mass is in the restart files (mass1).
+//
+// Nothing else goes to the restart files: the profiles depend on the time and the files only.
 class TimeVaryingForcing : public Process {
 public:
   using Profile = std::vector<Real>;                    // [k - 1]
@@ -40,6 +45,7 @@ public:
 private:
   void update_targets(const Model& m, double mtime);
   void update_above(Model& m, double mtime);
+  void update_mass(Model& m);
   // [k - 1 + levels*(column + columns*time)]
   std::vector<double> m_forcing, m_targets;
   std::array<std::vector<double>, 4> m_rate;
