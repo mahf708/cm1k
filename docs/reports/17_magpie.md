@@ -95,9 +95,9 @@ which shares the changed sounding code, was compared with `f18f4d5` again (16 x 
 ## Differences and open points
 
 1. ~~The case itself has not run on a GPU.~~ Done on 24 December, see the pilot.
-2. `hf_*` output is not ported. With an adaptive step it also changes the step, so a comparison bit for bit needs it off in the Fortran.
+2. ~~`hf_*` output is not ported.~~ Ported on 24 December ([report 06](06_io.md)). With an adaptive step it changes the step, in both codes.
 3. `dbz` in the diagnostics file at t = 0: the Fortran writes 0, cm1k the reflectivity of clear air. No effect on the run.
-4. Variables of the profiles file that only the Fortran writes: budgets of w, conditional budgets, column precipitation by species and some surface-layer scales, as before. cm1k also has no `output_coldpool` and `dissten`.
+4. Variables of the profiles file that only the Fortran writes: budgets of w, conditional budgets, column precipitation by species and some surface-layer scales, as before. cm1k also has no `dissten`.
 5. The largest comparison with the Fortran is 32 x 32 columns. Neither the organization of the clouds nor the time step under deep updraughts can be judged from that.
 6. The ice code was not tested here. It has its own comparisons ([report 02](02_morrison.md)).
 7. The Fortran perturbs the start of this case up to a default height. cm1k has no default and asks for `pert_ztop` ([MAGPIE.md](../MAGPIE.md)).

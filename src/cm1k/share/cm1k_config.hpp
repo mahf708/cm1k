@@ -24,6 +24,7 @@ struct Config {
   int psolver = 3;          // acoustic steps: 2 explicit, 3 implicit in the vertical (dynamics/cm1k_sound.hpp)
   int idiss = 0;            // 1: dissipated sub-grid TKE heats the air
   double tapfrq = 0, rstfrq = 0, statfrq = 0, diagfrq = 0;
+  double hifrqfrq = 0;   // s: files with 2-d fields, slabs and planes (cm1out_hf_*); 0: none, also if longer than the run
   double maps_frq = 0;   // &cm1k, s: files with the 2-d fields alone; does not change the time step. 0: none
   Real timax = 0, run_time = -999;   // end of the run (s): timax, or run_time after the start of this leg if > 0
   double end_time(double start) const { return run_time > 0 ? start+double(run_time) : double(timax); }
@@ -48,6 +49,9 @@ struct Config {
   int tke_shear = 0;
   // Morrison: fall of rain. 0: 842*D**0.8 (CM1); 1: the formula that belongs to irain; 2: Beard (1976)
   int rain_fall = 0;
+  // S, with adapt_dt = 1: the step keeps max(sqrt(Cx^2+Cy^2+Cz^2), (|Cx|+|Cy|+|Cz|)/S) at 1. 0: CM1's rule, the first term alone.
+  // Linear theory for the Runge-Kutta scheme with 5th-order upwind fluxes: the sum must stay below 1.43; CM1's rule allows 1.73 (cm1-ucla issue 10)
+  Real cfl_sum = 0;
   // corrections of CM1's formulas (docs/reports/04_turbulence_surface.md)
   bool fix_wdiff = false;             // vertical diffusion of w with the vertical viscosity (tconfig = 2)
   bool fix_free_slip = true;          // no stress at a free-slip boundary (cm1-ucla 1915afa); 0: that of the level next to it

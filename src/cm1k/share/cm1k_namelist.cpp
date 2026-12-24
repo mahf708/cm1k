@@ -84,6 +84,7 @@ const std::map<std::string, std::string>& known_names() {
     {"param11", "rad_fixed_sza"}, {"param11", "rad_sza_deg"}, {"param11", "rad_fixed_solcon"}, {"param11", "rad_clearsky"},
     {"param19", "do_lsforce"}, {"param19", "do_qrfrc"}, {"param19", "qr_cool"}, {"param19", "qr_z1"}, {"param19", "qr_z2"},
     {"param23", "do_lsforce_tv"}, {"param23", "do_lsnudge_tv"}, {"param23", "do_sst_tv"},
+    {"param2", "cfl_sum"},   // with adapt_dt = 1; also in a patch for cm1-ucla. Stock CM1 stops on it
     {"param23", "do_sfcflux_tv"},  // cm1k's own; CM1 stops on it
     // cm1k's own; CM1 stops on them
     {"cm1k", "rad_index_seeds"}, {"cm1k", "budgets"}, {"cm1k", "tke_shear"}, {"cm1k", "rain_fall"},
@@ -231,6 +232,21 @@ Real Namelist::getr(const std::string& key, Real def) const {
   } catch (...) {
     throw std::runtime_error("cm1k: namelist value for '" + key + "' is not a real: " + v[0]);
   }
+}
+
+std::vector<Real> Namelist::getrs(const std::string& key) const {
+  const std::string indexed = lower(key) + "(";
+  const auto it = m_values.lower_bound(indexed);
+  if (it != m_values.end() && it->first.compare(0, indexed.size(), indexed) == 0) throw std::runtime_error("cm1k: write '" + key + "' as one list, not by index");
+  std::vector<Real> x;
+  for (std::string s : getv(key)) {
+    std::replace(s.begin(), s.end(), 'd', 'e');
+    std::replace(s.begin(), s.end(), 'D', 'e');
+    try { x.push_back(Real(sizeof(Real) == 4 ? number(s, [](const std::string& t, std::size_t* n) { return double(std::stof(t, n)); })
+                                             : number(s, [](const std::string& t, std::size_t* n) { return std::stod(t, n); }))); }
+    catch (...) { throw std::runtime_error("cm1k: namelist value in '" + key + "' is not a real: " + s); }
+  }
+  return x;
 }
 
 bool Namelist::getb(const std::string& key, bool def) const {

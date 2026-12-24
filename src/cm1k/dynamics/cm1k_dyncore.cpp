@@ -460,12 +460,14 @@ double Dyncore::courant(Real dt) const {
   const Real dtdx = 0.5_r*dt*m_g.rdx, dtdy = 0.5_r*dt*m_g.rdy, dtdz = 0.5_r*dt*m_g.rdz;
   const auto u = m_s.ua, v = m_s.va, w = m_s.wa;
   const auto mh = m_g.mh;
+  const Real sum = m_c.cfl_sum;
   double cmax = 0;
   Kokkos::parallel_reduce("courant", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k, double& m) {
     const Real cx = (u(i, j, k)+u(i + 1, j, k))*dtdx;
     const Real cy = (v(i, j, k)+v(i, j + 1, k))*dtdy;
     const Real cz = (w(i, j, k)+w(i, j, k + 1))*dtdz*mh(k);
     double c = Kokkos::sqrt( (cx*cx+cy*cy)+cz*cz );
+    if (sum > 0.0_r) c = Kokkos::fmax(c, double(((Kokkos::fabs(cx)+Kokkos::fabs(cy))+Kokkos::fabs(cz))/sum));   // of two NaN: NaN
     if (c != c) c = Kokkos::Experimental::infinity_v<double>;
     if (c > m) m = c;
   }, Kokkos::Max<double>(cmax));

@@ -132,6 +132,34 @@ public:
   }
   void put_level(NcFile& f, int var, int record, const FArray2& a) { put_level(f, var, record, as_level(a), 1); }
 
+  // a at the levels `lev` (1-based), dimensions level, y, x
+  template <typename F>
+  void put_levels(NcFile& f, int var, int record, const F& a, const std::vector<int>& lev) {
+    const auto k_of = device_list(lev);
+    gather(KOKKOS_LAMBDA(int i, int j, int n) { return a(i, j, k_of(n - 1)); }, m_d.ni, m_d.nj, 1, int(lev.size()));
+    write(f, var, record, m_d.ni, m_d.nj, int(lev.size()));
+  }
+  // Vertical planes, levels 1:nk. Rows j and columns i of the whole domain (1-based); the rows must lie in this file.
+  // Dimensions plane, level, x or y.
+  template <typename F>
+  void put_xz(NcFile& f, int var, int record, const F& a, const std::vector<int>& rows, int nk) {
+    for (size_t n = 0; n < rows.size(); ++n) {
+      const int j = rows[n] - m_d.myj1 + 1;
+      const bool mine = j >= 1 && j <= m_d.nj;
+      if (mine) gather(KOKKOS_LAMBDA(int i, int k, int) { return a(i, j, k); }, m_d.ni, nk, 1, 1);
+      write_plane(f, var, record, int(n), nk, m_d.myi1 - 1, mine ? m_d.ni : 0);
+    }
+  }
+  template <typename F>
+  void put_yz(NcFile& f, int var, int record, const F& a, const std::vector<int>& columns, int nk) {
+    for (size_t n = 0; n < columns.size(); ++n) {
+      const int i = columns[n] - m_d.myi1 + 1;
+      const bool mine = i >= 1 && i <= m_d.ni;
+      if (mine) gather(KOKKOS_LAMBDA(int j, int k, int) { return a(i, j, k); }, m_d.nj, nk, 1, 1);
+      write_plane(f, var, record, int(n), nk, m_d.myj1 - 1 - m_band.j0, mine ? m_d.nj : 0);
+    }
+  }
+
   // a(1:ni, 1:nj, k1:k2) to host_data(), through a device buffer of a few
   // levels, so that output needs little GPU memory (public for nvcc)
   template <typename F>
@@ -166,6 +194,9 @@ private:
   void reserve(size_t device_points, size_t host_points);
   void to_host(size_t offset, size_t n);
   void write(NcFile& f, int var, int record, int ni, int nj, int nk);   // nk = 0: no vertical dimension
+  void write_plane(NcFile& f, int var, int record, int plane, int nk, int first, int n);   // n = 0: another rank's
+  void put_box(NcFile& f, int var, const std::vector<std::int64_t>& start, const std::vector<std::int64_t>& count);   // host_data()
+  static Kokkos::View<int*, Device> device_list(const std::vector<int>& x);
   Decomp m_d;
   NcBand m_band;
   Kokkos::View<Real*, Device> m_dev;

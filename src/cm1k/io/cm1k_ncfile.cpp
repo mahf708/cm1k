@@ -332,8 +332,26 @@ void FieldWriter::write(NcFile& f, int var, int record, int ni, int nj, int nk) 
   std::vector<std::int64_t> start{m_d.myj1 - 1 - m_band.j0, m_d.myi1 - 1}, count{nj, ni};
   if (nk > 0) { start.insert(start.begin(), 0); count.insert(count.begin(), nk); }
   if (record >= 0) { start.insert(start.begin(), record); count.insert(count.begin(), 1); }
+  put_box(f, var, start, count);
+}
+
+void FieldWriter::put_box(NcFile& f, int var, const std::vector<std::int64_t>& start, const std::vector<std::int64_t>& count) {
   if (m_pieces) { m_pieces->push_back({var, start, count, std::move(m_memory)}); m_host = {}; }
   else f.put(var, start, count, m_host.data());
+}
+
+void FieldWriter::write_plane(NcFile& f, int var, int record, int plane, int nk, int first, int n) {
+  if (n == 0) { reserve(0, 1); first = 0; }   // a valid pointer too
+  std::vector<std::int64_t> start{plane, 0, first}, count{n > 0 ? 1 : 0, n > 0 ? nk : 0, n};
+  if (n == 0) start[0] = 0;
+  if (record >= 0) { start.insert(start.begin(), record); count.insert(count.begin(), n > 0 ? 1 : 0); }
+  put_box(f, var, start, count);
+}
+
+Kokkos::View<int*, Device> FieldWriter::device_list(const std::vector<int>& x) {
+  Kokkos::View<int*, Device> v("levels", x.size());
+  Kokkos::deep_copy(v, Kokkos::View<const int*, Kokkos::HostSpace, Kokkos::MemoryTraits<Kokkos::Unmanaged>>(x.data(), x.size()));
+  return v;
 }
 
 } // namespace cm1k

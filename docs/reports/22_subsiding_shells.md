@@ -8,7 +8,7 @@ season. They have one run per season. This report repeats the pair with cm1k, ei
 pressure: 1.18 ± 0.23 of the 1.50 ± 0.35 m²/s² of extra work. A few clouds with many parcels carry much of it: with every cloud counted once it leads by little (0.66 against 0.48 for effective buoyancy).
 The paper has 3.5 for that term. A sample as small as theirs scatters about twice as much as ours, which makes their kinetic energy and effective buoyancy compatible with ours, but not this term; rounding in the archived
 pressure solver could add to it. The extra buoyancy of the dry season is offset by its own pressure in part (58%, range 35 to 78%), where the paper says nearly entirely. Around congestus the difference is buoyancy, as they say.
-**Not done yet:** the pair at 50 m and the test with parcels released at the start.
+**Preliminary at 50 m** (one pair, the first 12 of 60 minutes): the dry season's extra dynamic pressure is smaller around deep clouds, but one pair cannot tell this from chance; around congestus effective buoyancy does clearly less work.
 
 ## Runs
 
@@ -87,7 +87,7 @@ air. Dashed: the mean w is -0.5 m/s. Look right of the line in (c) and (g): the 
 | Points along the descent | the last notebook drops points with w >= 0 and asks for 500 m of net descent | highest less lowest point | at most 0.1 |
 | Shell mask | the code that makes it is not in the archive | cells next to cloud and their neighbours, after the text | not known |
 | Linear dynamic term | factor 2 missing, and x and y mixed up, in the script | there | the term is about 0.2 or less |
-| Release of the parcels | at the start of the run | at 10 h | test queued, same storms |
+| Release of the parcels | at the start of the run | at 10 h | at most 0.3 in the deep shells at the peak and the end, same storms |
 | Runs per season | 1 | 8 | see above |
 
 We cannot tell whether the published figures were made with the archived notebooks; in one place they were not (total kinetic energy). codex and agy read our scripts on 23 Dec and codex and a second reader this report on 24 Dec:
@@ -105,14 +105,39 @@ or the first pair where the pressure is needed again (Frontier job 6226639; outp
 | Both together | reach 3.5 in about 3% of cases (rough: taken as independent) |
 | Dry pressure forces 50 m off | The archived `ShellAnalysis.ipynb` has a second dry version of the forces on the middle of the layers, read later as if on their boundaries; it has no execution number, so it may never have been used. Changes the difference by -0.1. |
 | y and z exchanged, their stricter choice of points, largest cloud left out | at most 0.1 each at the peak |
+| Parcels released at the start of the run, as in the paper | First pair, the same storms bit for bit: dynamic term 1.36 at the peak (1.40 with the release at 10 h) and 1.10 at the end (0.93). Not the reason for their larger number of dry than wet deep parcels either: 2392 dry and 3387 wet. |
 | Forces and positions at different times | 30 s would change the budget by several m²/s², in both seasons the same way; the paper is higher in the dry and lower in the wet season. No sign of it in the archive. |
 
-So the gap is not explained. A rare draw together with the numerical error could make it; nothing else we tried does. Left to test: parcels released at the start, their radial basis interpolation, and the profile
+So the gap is not explained. A rare draw together with the numerical error could make it; nothing else we tried does. Left to test: their radial basis interpolation, and the profile
 of the nudging, which we had to guess. The archived solver stops at a typing error (`cfca`, read here as `cfa`), so it is not exactly what they ran.
+
+## 50 m, first 12 minutes (preliminary)
+
+Same physics and analysis, times 36030 to 36720 s in both. One pair at 50 m against the eight runs per season at 100 m; "scatter" is that of one 100 m pair in the same 12 minutes, about twice that of the full hour. A single
+pair further than about 2.4 scatters from the mean is outside the 95% range. Shells are 200 or 400 m wide: the paper's two cells would be half as wide at 50 m.
+
+| Dry minus wet, m²/s² | 100 m (scatter) | 50 m | Distance in scatters |
+|---|---|---|---|
+| Deep, 200 m: dynamic, peak | 1.60 (0.71) | 0.43 | -1.6 |
+| Deep, 200 m: dynamic, end | 1.09 (0.46) | -0.03 | -2.3 |
+| Deep, 200 m: effective buoyancy, peak | 0.32 (0.57) | 0.04 | -0.5 |
+| Deep, 200 m: kinetic energy, peak | 1.45 (0.94) | 0.36 | -1.1 |
+| Deep, 400 m: dynamic, peak | 1.05 (0.53) | 0.15 | -1.6 |
+| Deep, 400 m: dynamic, end | 0.67 (0.54) | 0.11 | -1.0 |
+| Deep, 400 m: effective buoyancy, peak | 0.31 (0.31) | 0.28 | -0.1 |
+| Congestus, 200 m: effective buoyancy, peak | 2.06 (0.58) | 0.87 | -1.9 |
+| Congestus, 200 m: effective buoyancy, end | 3.24 (0.39) | 1.99 | -3.0 |
+| Congestus, 200 m: dynamic, peak | -0.26 (0.60) | -0.49 | -0.3 |
+| Congestus, 400 m: effective buoyancy, peak | 0.91 (0.13) | 0.57 | -2.5 |
+| Congestus, 400 m: effective buoyancy, end | 1.61 (0.15) | 0.92 | -4.2 |
+
+- **Deep shells: open.** The dynamic term differs less because it is lower in the dry season (2.88 against 3.94 at the peak, 200 m shells); the wet one is the same (2.45 against 2.34). All seven differences are smaller than at 100 m,
+  but they come from the same storms and are not seven independent votes. This neither confirms nor refutes the result at 100 m.
+- **Congestus: less work by effective buoyancy in both seasons**, 3.39 against 4.91 (wet) and 5.38 against 8.15 (dry) at the end in 200 m shells, 7 to 8 times the scatter of one run. Buoyancy still makes the difference between the seasons.
 
 ## Open
 
-- **50 m.** Both spin-ups are done and the first 6 minutes of the hour computed; the sampling is queued. Same physics, same analysis, shells of a fixed width in metres.
+- **50 m.** The other 48 minutes of the hour are being computed. More pairs at 50 m may be needed for the deep shells.
 - Two soundings with slightly different winds and one microphysics scheme: this shows how these two soundings differ, not how the seasons do.
 - Of the updrafts for the last figure 14 to 30% were left out because they are strongest at the edge of the range of heights searched, more in the dry season.
 - Snapshots: only the first pair's are kept. Samples, parcels and restart files are kept for all runs (`F/shells/r100`). The first four of the other runs lost theirs before `check_samples.py` existed; their samples pass everything in it that needs no snapshots.
