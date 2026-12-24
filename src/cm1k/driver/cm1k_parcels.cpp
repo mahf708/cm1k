@@ -2,6 +2,7 @@
 
 #include "driver/cm1k_model.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
@@ -9,10 +10,12 @@
 namespace cm1k {
 
 namespace {
-using Buffer = Kokkos::View<Real*, Device>;
+using Buffer = ParcelHalo::Buffer;
 
-// Sends `out` to rank `to` and receives `in` from rank `from`.
-void shift([[maybe_unused]] const Decomp& d, int to, [[maybe_unused]] int from, const Buffer& out, const Buffer& in) {
+// Sends the first n values of h.out to rank `to` and receives as many in h.in from rank `from`.
+void shift([[maybe_unused]] const Decomp& d, int to, [[maybe_unused]] int from, const ParcelHalo& h, std::size_t n) {
+  const auto part = Kokkos::pair<std::size_t, std::size_t>(0, n);
+  const auto out = Kokkos::subview(h.out, part), in = Kokkos::subview(h.in, part);
   if (to == d.myid) { Kokkos::deep_copy(in, out); return; }
 #ifdef CM1K_HAVE_MPI
   const MPI_Datatype real = sizeof(Real) == 4 ? MPI_FLOAT : MPI_DOUBLE;
@@ -20,8 +23,8 @@ void shift([[maybe_unused]] const Decomp& d, int to, [[maybe_unused]] int from, 
   const auto& s = out;
   const auto& r = in;
 #else
-  const auto s = Kokkos::create_mirror_view_and_copy(HostSpace(), out);
-  const auto r = Kokkos::create_mirror_view(in);
+  const auto s = Kokkos::subview(h.host_out, part), r = Kokkos::subview(h.host_in, part);
+  Kokkos::deep_copy(s, out);
 #endif
   Kokkos::fence("parcel_halo");
   MPI_Sendrecv(s.data(), int(s.size()), real, to, 71, r.data(), int(r.size()), real, from, 71, d.comm, MPI_STATUS_IGNORE);
@@ -98,7 +101,13 @@ struct Mover {
 };
 } // namespace
 
-void fill_two_halo_points(const Decomp& d, const FArray3& a, Stagger s, int k1, int k2) {
+void ParcelHalo::allocate(const Decomp& d, int levels) {
+  const std::size_t n = std::size_t(2)*(std::max(d.ni, d.nj)+5)*levels;      // two points deep; along: two halo points on both sides and a staggered one
+  out = Buffer("parcel_halo_out", n); in = Buffer("parcel_halo_in", n);
+  host_out = Kokkos::create_mirror_view(out); host_in = Kokkos::create_mirror_view(in);
+}
+
+void fill_two_halo_points(const Decomp& d, const FArray3& a, Stagger s, int k1, int k2, const ParcelHalo& buffers) {
   constexpr int h = 2;
   if (d.ni < h + 1 || d.nj < h + 1) throw std::runtime_error("cm1k: parcels need at least 3 points per rank in x and y");
   // x first, then y with the new halo points in x: this brings the corners
@@ -109,7 +118,8 @@ void fill_two_halo_points(const Decomp& d, const FArray3& a, Stagger s, int k1, 
     const int o1 = in_x ? 1 : 1 - h, o2 = in_x ? d.nj + sy : d.ni + sx + h;     // range of the other direction
     const int no = o2 - o1 + 1, nk = k2 - k1 + 1;
     const int before = in_x ? d.neighbour(-1, 0) : d.neighbour(0, -1), behind = in_x ? d.neighbour(1, 0) : d.neighbour(0, 1);
-    const Buffer out("parcel_halo_out", size_t(h)*no*nk), in("parcel_halo_in", size_t(h)*no*nk);
+    const std::size_t size = std::size_t(h)*no*nk;
+    if (size > buffers.out.size()) throw std::runtime_error("cm1k: the halo buffers of the parcels are too small");
     auto copy = [&](const Buffer& buf, int first, bool pack) {       // points first .. first+h-1
       Kokkos::parallel_for("parcel_halo", box3(0, h - 1, 0, no - 1, 0, nk - 1), KOKKOS_LAMBDA(int m, int o, int k) {
         Real& x = in_x ? a(first + m, o1 + o, k1 + k) : a(o1 + o, first + m, k1 + k);
@@ -117,8 +127,8 @@ void fill_two_halo_points(const Decomp& d, const FArray3& a, Stagger s, int k1, 
         if (pack) y = x; else x = y;
       });
     };
-    copy(out, n + 1 - h, true); shift(d, behind, before, out, in); copy(in, 1 - h, false);
-    copy(out, stag + 1, true); shift(d, before, behind, out, in); copy(in, n + stag + 1, false);
+    copy(buffers.out, n + 1 - h, true); shift(d, behind, before, buffers, size); copy(buffers.in, 1 - h, false);
+    copy(buffers.out, stag + 1, true); shift(d, before, behind, buffers, size); copy(buffers.in, n + stag + 1, false);
   }
 }
 
@@ -139,6 +149,7 @@ void Parcels::initialize(Model& m) {
   };
   axis(m_xh, m_xf, c.dx, c.nx, d.myi1, d.ni);
   axis(m_yh, m_yf, c.dy, c.ny, d.myj1, d.nj);
+  m_halo.allocate(d, m.grid().b.nk + 2);
   m_minx = Real(face(1, c.dx, c.nx)); m_maxx = Real(face(c.nx + 1, c.dx, c.nx));
   m_miny = Real(face(1, c.dy, c.ny)); m_maxy = Real(face(c.ny + 1, c.dy, c.ny));
   if (!m_x.is_allocated()) {
@@ -203,13 +214,13 @@ void Parcels::move(Model& m) {
       if (i <= ni) v(i, j, 0) = cgs1*v(i, j, 1)+cgs2*v(i, j, 2)+cgs3*v(i, j, 3);
     });
   }
-  fill_two_halo_points(d, u, Stagger::U, 0, nk + 1);
-  fill_two_halo_points(d, v, Stagger::V, 0, nk + 1);
-  fill_two_halo_points(d, w, Stagger::W, 1, nk + 1);
+  fill_two_halo_points(d, u, Stagger::U, 0, nk + 1, m_halo);
+  fill_two_halo_points(d, v, Stagger::V, 0, nk + 1, m_halo);
+  fill_two_halo_points(d, w, Stagger::W, 1, nk + 1, m_halo);
   Mover vel{u, v, w, FArray3(), m_xh, m_xf, m_yh, m_yf, g.zh, g.zf, g.rdx, g.rdy, c.umove, c.vmove, ni, nj, nk, c.bbc == 3, c.imove == 1};
   if (c.bbc == 3) {
     vel.znt = as_level(m.fields().f2.at("znt"));
-    fill_two_halo_points(d, vel.znt, Stagger::C, 1, 1);
+    fill_two_halo_points(d, vel.znt, Stagger::C, 1, 1, m_halo);
   }
   const auto px = m_x, py = m_y, pz = m_z, xf = m_xf, yf = m_yf;
   const Real minx = m_minx, maxx = m_maxx, miny = m_miny, maxy = m_maxy, maxz = g.zf.to_host()(nk + 1);

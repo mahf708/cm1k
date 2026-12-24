@@ -1,0 +1,12 @@
+Made-up radiative heating for the unit tests (K/s, of temperature)
+2 3
+z dtdt
+0.0
+0.0 0.0
+40000.0 -4.000000e-05
+40.0
+0.0 0.0
+40000.0 -8.000000e-05
+1000.0
+0.0 0.0
+40000.0 0.000000e+00

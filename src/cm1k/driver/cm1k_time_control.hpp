@@ -13,11 +13,11 @@ namespace cm1k {
 //
 // With adapt_dt = 1 the step follows the Courant number (target 1) and the
 // diffusion limit, grows by at most 10% at a time, stays below 2 dtl, and is
-// shortened to land on each output time. So tapfrq, rstfrq, statfrq and diagfrq
-// change the solution, whether or not this run writes that kind of output.
+// shortened to land on each output time. So tapfrq, rstfrq, statfrq, diagfrq
+// and hifrqfrq change the solution, whether or not this run writes that kind of output.
 class TimeControl {
 public:
-  enum Event { Tape, Restart, Stat, Diag };
+  enum Event { Tape, Restart, Stat, Diag, Hifrq };
 
   explicit TimeControl(const Config& c);
 
@@ -56,7 +56,7 @@ private:
   Real m_dt;
   double m_dbldt, m_last_dt = 0;
   int m_nsound = 0;
-  std::array<Alarm, 4> m_alarm;
+  std::array<Alarm, 5> m_alarm;
   bool m_reset = true;                        // statistics were written: start new averages
   double m_count = 0, m_sum_dt = 0, m_sum_cfl = 0, m_last_cfl = 0;
 };

@@ -9,6 +9,16 @@
 
 namespace cm1k {
 
+// Buffers for fill_two_halo_points, allocated once per run. With new ones for
+// every exchange the memory in use on Frontier's GPUs grew at every step (14 MiB
+// in a test with 1200 x 48 x 200 points on 16 GPUs) until the run stopped.
+struct ParcelHalo {
+  using Buffer = Kokkos::View<Real*, Device>;
+  Buffer out, in;
+  Kokkos::View<Real*, HostSpace> host_out, host_in;       // for MPI that cannot read GPU memory
+  void allocate(const Decomp& d, int levels);
+};
+
 // Lagrangian parcels, iprcl = 1 (parcel.F, parcel_driver): second-order
 // Runge-Kutta steps with the velocities averaged over the acoustic steps,
 // interpolated linearly; below the lowest level the horizontal wind is that of
@@ -44,12 +54,13 @@ private:
   int m_n = 0;
   double m_active = 0;          // 1 after the start (a double for the restart file)
   FArray1 m_x, m_y, m_z;
+  ParcelHalo m_halo;
   FArray1 m_xh, m_xf, m_yh, m_yf;   // of this rank with three halo points, not wrapped at the domain edge
   Real m_minx = 0, m_maxx = 0, m_miny = 0, m_maxy = 0;
 };
 
 // Fills two halo points of `a` in x and y, corners included, from the owned points.
-void fill_two_halo_points(const Decomp& d, const FArray3& a, Stagger s, int k1, int k2);
+void fill_two_halo_points(const Decomp& d, const FArray3& a, Stagger s, int k1, int k2, const ParcelHalo& buffers);
 
 } // namespace cm1k
 

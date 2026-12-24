@@ -210,6 +210,14 @@ void read_time_varying(Config& c, const Namelist& nl) {
     if (c.testcase != 0 && c.testcase != 17) throw std::runtime_error("cm1k: do_lsforce_tv needs a testcase without large-scale forcing of its own (0 or 17), not " + std::to_string(c.testcase));
     c.lsforce_tv = std::make_shared<ProfileFile>(ProfileFile::read(nl.input_path("lsforce_tv.dat"), {"wls", "thl_adv", "qt_adv", "u_adv", "v_adv", "ug", "vg"}, 2));
   }
+  if (nl.getb("do_radheat_tv", false)) {
+    if (c.testcase != 0 && c.testcase != 20) throw std::runtime_error("cm1k: do_radheat_tv needs testcase 0 or 20, not " + std::to_string(c.testcase));
+    if (c.lsforce_tv) throw std::runtime_error("cm1k: do_radheat_tv with do_lsforce_tv: put the heating into thl_adv of lsforce_tv.dat");
+    if (c.radopt != 0) throw std::runtime_error("cm1k: do_radheat_tv needs radopt = 0, or the radiation counts twice");
+    const std::string path = nl.input_path("radheat_tv.dat");
+    c.radheat_tv = std::make_shared<ProfileFile>(ProfileFile::read(path, {"dtdt"}, 2));
+    for (double x : c.radheat_tv->x) if (!(std::fabs(x) <= 0.01)) throw std::runtime_error("cm1k: " + path + ": a heating rate is above 0.01 K/s (it must be in K/s, not K/day)");
+  }
   if (nl.getb("do_lsnudge_tv", false)) {
     c.lsnudge_tv = std::make_shared<ProfileFile>(ProfileFile::read(nl.input_path("lsnudge_tv.dat"), {"th", "qv", "u", "v"}, 2));
     const std::string path = nl.input_path("lsnudge_tv_rate.dat");
@@ -259,10 +267,12 @@ Config Config::from_namelist(const Namelist& nl) {
     c.viscosity = nl.getr("viscosity"); c.pr_num = nl.getr("pr_num");
     if (!(c.pr_num > 0.0_r)) throw std::runtime_error("cm1k: pr_num must be positive");
     if (c.nx <= 3 || c.ny <= 3) unported("adapt_dt = 1 with nx or ny <= 3");
-    // getnewdt shortens the step for this output too (and for hifrqfrq: cm1k_run warns)
+    // getnewdt shortens the step for this output too
     if (nl.getb("doazimavg", false)) unported("doazimavg = .true. with adapt_dt = 1");
   }
   c.timax = nl.getr("timax", 0.0_r); c.run_time = nl.getr("run_time", -999.0_r);
+  c.hifrqfrq = nl.getd("hifrqfrq", 0);
+  if (!(c.hifrqfrq >= 1.0e-6 && c.hifrqfrq <= double(c.run_time > 0 ? c.run_time : c.timax))) c.hifrqfrq = 0;   // param.F, hf2d
   c.testcase = nl.geti("testcase");
   c.sgsmodel = nl.geti("sgsmodel");
   c.ptype = nl.geti("ptype");
@@ -325,6 +335,13 @@ Config Config::from_namelist(const Namelist& nl) {
   };
   c.advords = order("s", c.advwenos);
   c.advordv = order("v", c.advwenov);
+  if ((c.cfl_sum = nl.getr("cfl_sum", 0.0_r)) != 0.0_r) {
+    if (c.adapt_dt != 1) throw std::runtime_error("cm1k: cfl_sum needs adapt_dt = 1");
+    // where the third-order Runge-Kutta scheme becomes unstable, linear theory
+    const auto limit = [](int order) { return order == 4 ? 1.26_r : order == 6 ? 1.09_r : 1.43_r; };
+    const Real most = std::min(limit(c.advords), limit(c.advordv));
+    if (!(c.cfl_sum > 0.0_r && c.cfl_sum <= most)) throw std::runtime_error("cm1k: cfl_sum must be 0 (off) or up to " + std::to_string(most) + ", the stability limit of this advection order");
+  }
   // testcase_simple_phys.F: 10 nudges theta and qv with domain means, 14 has time-dependent forcing
   if (c.testcase == 10 || c.testcase == 14) unported("testcase = " + std::to_string(c.testcase));
   if (c.irdamp == 0) c.rdalpha = 0.0_r;   // param.F
@@ -374,7 +391,7 @@ Config Config::from_namelist(const Namelist& nl) {
       c.irain = nl.geti("irain", 0);
       c.ndcnst = nl.getr("ndcnst");
       if (nl.geti("efall") != 0) unported("efall = 1");
-      if (nl.getb("do_subcloud_homog", false)) unported("do_subcloud_homog = .true.");
+      c.subcloud_homog = nl.getb("do_subcloud_homog", false);
       break;
     case 6:   // saturation adjustment; the liquid does not fall
       c.numq = 2; c.nqc = 2; c.nql1 = 2; c.nql2 = 2;
@@ -415,6 +432,9 @@ Config Config::from_namelist(const Namelist& nl) {
   c.maps_frq = std::max(0.0, nl.getd("maps_frq", 0));
   c.fix_bomex_cooling = nl.geti("fix_bomex_cooling", 0) != 0;
   if (c.fix_bomex_cooling && c.testcase != 3) throw std::runtime_error("cm1k: fix_bomex_cooling needs testcase = 3");
+  c.homog_vapour = nl.geti("homog_vapour", 1) != 0;
+  c.fix_homog_means = nl.geti("fix_homog_means", 0) != 0 || !c.homog_vapour;   // the cooling alone is always added directly
+  if (!c.homog_vapour && !c.subcloud_homog) throw std::runtime_error("cm1k: homog_vapour = 0 needs do_subcloud_homog = .true.");
   // param.F checks rad_full_sun whatever radopt is
   if (const int fs = nl.geti("rad_full_sun", 1); fs != 0 && fs != 1)
     throw std::runtime_error("cm1k: rad_full_sun must be 0 (stock RRTMG) or 1 (corrected), not " + std::to_string(fs));

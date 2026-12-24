@@ -72,7 +72,7 @@ Frontier, single precision, 24 h, code `00e9c51`. Means of hours 12 to 24; cover
 | 800 m, start not cut at 99% humidity | 13.3 | 56 | 10.3 | 1384 | 50 | 56 | 221 |
 | 800 m, other amplitude of the first noise | 12.9 | 56 | 10.3 | 1368 | 48 | 59 | 203 |
 | 400 m | 11.7 | 57 | 10.0 | 1362 | 48 | 54 | 179 |
-| 200 m | 13.1 | 59 | 10.1 | 1327 | | 55 | 217 |
+| 200 m | 13.1 | 59 | 10.1 | 1327 | 46 | 55 | 217 |
 
 - Rain and latent heat agree with the paper. The budget nearly forces the rain, so its mean is a weak test. Its spread between single hours is several mm/day in all runs.
 - CAPE is 5 to 12% lower, most at 200 m, and the sensible heat 12 to 17% higher than in SAM. Not explained; schemes for microphysics, mixing and surface all differ.
@@ -91,6 +91,19 @@ in 24 h, so the drift that a closed lid causes in the flowers case does not matt
 
 **Cost.** At 200 m 0.124 s per step on 64 GPUs, 21,302 steps, 47 minutes with output: 6.3 node-hours. At 400 m 0.114 s per step on 16 GPUs with a mean step of 4.6 s: 1.2 node-hours for the 24 h.
 
+## GATE with the longwave counted twice
+
+RRTMG's longwave on top of the full forcing, sun off, 1600 m, means of hours 12 to 24 (job 6226975, one run each):
+
+| Run | Rain, mm/day | Latent heat, W/m2 | CAPE, J/kg | Cover, % | Cloud water, g/m2 | Ice, snow, graupel | Vapour at 24 h, mm |
+|---|---|---|---|---|---|---|---|
+| forcing only | 13.2 | 55 | 1424 | 48 | 61 | 209 | 50.9 |
+| with longwave | 16.5 | 64 | 1391 | 64 | 73 | 270 | 48.1 |
+| 64 levels, forcing only | 13.5 | 57 | 1394 | 39 | 49 | 258 | 50.6 |
+| 64 levels, with longwave | 16.0 | 65 | 1315 | 49 | 61 | 302 | 48.4 |
+
+The second cooling adds 2.5 to 3.3 mm/day of rain (19 to 25%) and dries the column by about 2.5 mm in a day. Without it the rain is 8 to 11% above the paper's 12.2 mm/day, with it 31 to 35%.
+
 ## BOMEX: the height of the radiative cooling
 
 CM1's BOMEX lets the cooling of 2 K/day end at 2100 m, the published case at 3000 m ([report 08](08_bomex_rico.md)). Eight runs with each, hours 3 to 6, mean and standard deviation over the runs (Frontier job 6226975):
@@ -107,4 +120,4 @@ No difference is larger than the noise. The option stays off.
 
 ## Still to come
 
-GATE at the paper's 100 m; GATE with longwave cooling on top of the forcing; RCE at 295, 300 and 305 K.
+GATE at the paper's 100 m. RCE at 295, 300 and 305 K: at day 12.5 of 100, not yet in equilibrium.

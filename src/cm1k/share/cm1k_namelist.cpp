@@ -84,12 +84,14 @@ const std::map<std::string, std::string>& known_names() {
     {"param11", "rad_fixed_sza"}, {"param11", "rad_sza_deg"}, {"param11", "rad_fixed_solcon"}, {"param11", "rad_clearsky"},
     {"param19", "do_lsforce"}, {"param19", "do_qrfrc"}, {"param19", "qr_cool"}, {"param19", "qr_z1"}, {"param19", "qr_z2"},
     {"param23", "do_lsforce_tv"}, {"param23", "do_lsnudge_tv"}, {"param23", "do_sst_tv"},
+    {"param2", "cfl_sum"},   // with adapt_dt = 1; also in a patch for cm1-ucla. Stock CM1 stops on it
     {"param23", "do_sfcflux_tv"},  // cm1k's own; CM1 stops on it
     // cm1k's own; CM1 stops on them
     {"cm1k", "rad_index_seeds"}, {"cm1k", "budgets"}, {"cm1k", "tke_shear"}, {"cm1k", "rain_fall"}, {"cm1k", "drop_fall"}, {"cm1k", "drop_law"}, {"cm1k", "auto_fac"}, {"cm1k", "auto_nd"}, {"cm1k", "ft_qt_fac"},
     {"cm1k", "fix_swddni"}, {"cm1k", "fix_wdiff"}, {"cm1k", "fix_free_slip"}, {"cm1k", "fix_calm_znt"}, {"cm1k", "fix_cloud_start"}, {"cm1k", "fix_clip_water"}, {"cm1k", "fix_top_subsidence"},
-    {"cm1k", "do_sun_tv"}, {"cm1k", "do_rad_tv"}, {"cm1k", "do_ps_tv"}, {"cm1k", "sfc_albedo"}, {"cm1k", "sfc_emiss"}, {"cm1k", "sfc_qsat_factor"}, {"cm1k", "co2_ppm"}, {"cm1k", "ch4_ppm"}, {"cm1k", "n2o_ppm"},
+    {"cm1k", "do_sun_tv"}, {"cm1k", "do_rad_tv"}, {"cm1k", "do_ps_tv"}, {"cm1k", "do_radheat_tv"}, {"cm1k", "sfc_albedo"}, {"cm1k", "sfc_emiss"}, {"cm1k", "sfc_qsat_factor"}, {"cm1k", "co2_ppm"}, {"cm1k", "ch4_ppm"}, {"cm1k", "n2o_ppm"},
     {"cm1k", "rad_rcemip_ozone"}, {"cm1k", "rad_no_cfc"}, {"cm1k", "sfc_min_wind"}, {"cm1k", "fix_bomex_cooling"},
+    {"cm1k", "homog_vapour"}, {"cm1k", "fix_homog_means"},
     {"cm1k", "nodex"}, {"cm1k", "input_dir"}, {"cm1k", "lsnudge_zmin"}, {"cm1k", "sfc_z0h"},
     {"cm1k", "prcl_start"}, {"cm1k", "prcl_dxy"}, {"cm1k", "prcl_dz"}, {"cm1k", "prcl_z1"}, {"cm1k", "prcl_z2"},
     {"cm1k", "output_maps"}, {"cm1k", "maps_frq"}, {"cm1k", "map_z1"}, {"cm1k", "map_z2"}, {"cm1k", "map_z3"},
@@ -230,6 +232,21 @@ Real Namelist::getr(const std::string& key, Real def) const {
   } catch (...) {
     throw std::runtime_error("cm1k: namelist value for '" + key + "' is not a real: " + v[0]);
   }
+}
+
+std::vector<Real> Namelist::getrs(const std::string& key) const {
+  const std::string indexed = lower(key) + "(";
+  const auto it = m_values.lower_bound(indexed);
+  if (it != m_values.end() && it->first.compare(0, indexed.size(), indexed) == 0) throw std::runtime_error("cm1k: write '" + key + "' as one list, not by index");
+  std::vector<Real> x;
+  for (std::string s : getv(key)) {
+    std::replace(s.begin(), s.end(), 'd', 'e');
+    std::replace(s.begin(), s.end(), 'D', 'e');
+    try { x.push_back(Real(sizeof(Real) == 4 ? number(s, [](const std::string& t, std::size_t* n) { return double(std::stof(t, n)); })
+                                             : number(s, [](const std::string& t, std::size_t* n) { return std::stod(t, n); }))); }
+    catch (...) { throw std::runtime_error("cm1k: namelist value in '" + key + "' is not a real: " + s); }
+  }
+  return x;
 }
 
 bool Namelist::getb(const std::string& key, bool def) const {

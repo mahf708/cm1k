@@ -163,7 +163,7 @@ SeriesList domain_diagnostics(Model& m, const Namelist& nl) {
     t[RH] += q/rslf(p, tk, K.eps); t[RHI] += q/rsif(p, tk, K.eps);
     Real tlcl = tk;   // Bolton (1980)
     if (!(bulk && one_q(i, j, k, nqc) >= 1.0e-6_r)) {
-      const Real e = 0.01_r*p*q/(K.eps+q);
+      const Real e = Kokkos::fmax(0.0_r, 0.01_r*p*q/(K.eps+q));    // centred advection can leave q a little below 0
       tlcl = 55.0_r+2840.0_r/(3.5_r*libm::log(tk)-libm::log(1.0e-20_r+e)-4.805_r);
     }
     t[THE] += tk*libm::pow(phys::p00/p, 0.2854_r*(1.0_r-0.28_r*q))*libm::exp(((3376.0_r/tlcl)-2.54_r)*q*(1.0_r+0.81_r*q));

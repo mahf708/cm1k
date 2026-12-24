@@ -119,8 +119,9 @@ SeriesList statistics(Model& m, const Namelist& nl) {
       int top = 1;   // below 10 km
       while (top < nk && zh(top + 1) <= 10000.0_r) ++top;
       const auto the = KOKKOS_LAMBDA(int i, int j, int k) {   // Bryan (2008)
-        const Real tx = temperature(i, j, k), q = qv(i, j, k);
-        return tx*libm::pow(phys::p00*(1.0_r+q*K.reps)/prs(i, j, k), K.rd/K.cp)*libm::pow(rh(i, j, k), -q*K.rv/K.cp)
+        // centred advection can leave vapour a little below 0: a power of it would be NaN
+        const Real tx = temperature(i, j, k), q = Kokkos::fmax(0.0_r, qv(i, j, k));
+        return tx*libm::pow(phys::p00*(1.0_r+q*K.reps)/prs(i, j, k), K.rd/K.cp)*libm::pow(Kokkos::fmax(0.0_r, rh(i, j, k)), -q*K.rv/K.cp)
                  *libm::exp(2.555e6_r*q/(K.cp*tx));
       };
       const Extremes e = extremes_of(d, 1, top, the), s = extremes_of(d, 1, 1, the);

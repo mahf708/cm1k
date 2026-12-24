@@ -1,4 +1,5 @@
 #include "io/cm1k_output.hpp"
+#include "io/cm1k_cape.hpp"
 #include "io/cm1k_output_impl.hpp"
 #include "share/cm1k_saturation.hpp"
 
@@ -11,15 +12,6 @@
 #include <stdexcept>
 
 namespace cm1k {
-
-// A variable of the snapshot file.
-struct Output::Var {
-  enum Dims { D2, S, U, V, W };
-  std::string name, long_name, units;
-  Dims dims = S;
-  std::function<void(NcFile&, int)> write;   // (file, variable id)
-  std::string former_name, comment;
-};
 
 namespace {
 
@@ -131,6 +123,7 @@ Output::Output(Model& m, const Namelist& nl, const std::string& dir, const Outpu
   if (m_o.queue) MPI_Comm_dup(MPI_COMM_SELF, &m_self_io);
 #endif
   choose_variables();
+  choose_slabs();
 }
 
 Output::~Output() {
@@ -305,6 +298,70 @@ void Output::choose_variables() {
       else missing(vt);
     }
   }
+  auto map2 = [&](const std::string& name, const std::string& longname, const char* units, auto f) {
+    m_vars.push_back({name, longname, units, Var::D2, [=, this](NcFile& nc, int v) { m_w.put_level(nc, v, 0, f, 1); }, "", ""});
+  };
+  if (const int scheme = m.config().surface.sfcmodel; on("output_sfcdiags") && scheme >= 2) {
+    const Real za = g.zh.to_host()(1);
+    const auto L = reg.f2.at(scheme == 3 ? "zol" : "mol");       // sfcmodel = 3 keeps theta* in mol
+    map2("mol", "Monin-Obukhov length (L)", "m", KOKKOS_LAMBDA(int i, int j, int) {
+      if (scheme != 3) return L(i, j);
+      const Real rmol = L(i, j)/za;
+      return Kokkos::fabs(rmol) <= 1.0e-10_r ? Kokkos::copysign(1.0e10_r, rmol) : 1.0_r/rmol;
+    });
+  }
+  if (const int scheme = m.config().surface.sfcmodel; on("output_sfcdiags", 2) && scheme >= 2) {
+    auto stored = [&](const char* name, const char* field, const char* longname, const char* units) {
+      if (!reg.f2.count(field)) { missing(name); return; }
+      const auto x = reg.f2.at(field);
+      map2(name, longname, units, KOKKOS_LAMBDA(int i, int j, int) { return x(i, j); });
+    };
+    if (scheme != 7) stored("zol", "zol", "z/L (z over Monin-Obukhov length)", "nondimensional");
+    if (scheme == 3) stored("tst", "mol", "theta-star (potential temperature scale, similarity theory)", "K");
+    if (scheme == 5) missing("tst");
+    if (scheme == 3 || scheme == 5) missing("qvst");
+    if (scheme == 2 || scheme == 3) { missing("z0t"); missing("z0q"); }
+  }
+  if (moist && on("output_parcel")) {
+    const auto qv = species(st.qa, m.config().nqv);
+    const Real s1 = g.cgs1, s2 = g.cgs2, s3 = g.cgs3;
+    auto parcel = [&](const char* name, const char* longname, const char* units, int which) {
+      map2(name, longname, units, KOKKOS_LAMBDA(int i, int j, int) {
+        const auto air = [&](int k, Real& p, Real& t, Real& q) { p = prs(i, j, k); t = (th0(k)+tha(i, j, k))*(pi0(k)+ppi(i, j, k)); q = qv(i, j, k); };
+        const auto a = Parcel500::rise(nk + 1, [&](int k, Real& p, Real& t, Real& q) {
+          if (k > 1) { air(k - 1, p, t, q); return; }
+          Real pp[3], tt[3], qq[3];
+          for (int n = 0; n < 3; ++n) air(n + 1, pp[n], tt[n], qq[n]);
+          p = s1*pp[0]+s2*pp[1]+s3*pp[2]; t = s1*tt[0]+s2*tt[1]+s3*tt[2]; q = s1*qq[0]+s2*qq[1]+s3*qq[2];
+        });
+        return which == 0 ? a.cape : which == 1 ? a.cin : which == 2 ? a.lcl : a.lfc;
+      });
+    };
+    if (on("output_parcel", 2)) parcel("cape", "CAPE (500 m mixed-layer parcel)", "J/kg", 0);
+    parcel("cin", "CIN (500 m mixed-layer parcel)", "J/kg", 1);
+    parcel("lcl", "LCL height AGL (500 m mixed-layer parcel; -1 where none)", "m", 2);
+    if (on("output_parcel", 2)) parcel("lfc", "LFC height AGL (500 m mixed-layer parcel; -1 where none)", "m", 3);
+  }
+  if (on("output_coldpool")) {
+    if (moist && m.config().nqc > 0) {
+      const auto x = DensityTheta::of(m);
+      map2("thv1", "density potential temperature, lowest model level", "K", KOKKOS_LAMBDA(int i, int j, int) { return x.thv(i, j, 1); });
+      const auto zf = g.zf;
+      m_vars.push_back({"thv_int_cp", "integral of density pot. temperature from the ground to zref_cp", "K m", Var::D2, [=, this](NcFile& nc, int v) {
+        const Real zref = Real(m_zref);
+        m_w.put_level(nc, v, 0, KOKKOS_LAMBDA(int i, int j, int) {
+          Real sum = 0;
+          for (int k = 1; k <= nk; ++k) {
+            const Real zlo = zf(k)-zf(1), zhi = zf(k + 1)-zf(1);
+            if (k > 1 && zlo >= zref) break;
+            sum = sum+x.thv(i, j, k)*Kokkos::fmax(0.0_r, Kokkos::fmin(zhi, zref)-zlo);
+          }
+          return sum;
+        }, 1);
+      }, "", ""});
+    } else { missing("thv1"); missing("thv_int_cp"); }
+    if (on("output_coldpool", 2)) { missing("cpc"); missing("cph"); }
+  }
   // cm1k's own, not in CM1: maps for pictures and animations, far smaller than the 3-d fields
   if (on("output_maps")) {
     auto map = [&](const std::string& name, const std::string& longname, const char* units, auto f) {
@@ -397,7 +454,7 @@ void Output::choose_variables() {
     }, "", ""});
   }
   if (on("output_sfclayer")) missing("psiq");
-  for (const char* sw : {"output_coldpool", "output_zs", "output_zh", "output_basestate", "output_buoyancy", "output_upert", "output_vpert", "output_vort",
+  for (const char* sw : {"output_zs", "output_zh", "output_basestate", "output_buoyancy", "output_upert", "output_vpert", "output_vort",
                          "output_pv", "output_uh", "output_pblten", "output_thbudget",
                          "output_qvbudget", "output_ubudget", "output_vbudget", "output_wbudget", "output_albedo"})
     if (on(sw)) missing(std::string("all of ") + sw);
@@ -421,7 +478,8 @@ void Output::put_config(NcFile& f) const {
   const std::pair<const char*, bool> settings[] = {{"rad_index_seeds", c.radiation.index_seeds}, {"budgets", c.budgets}, {"tke_shear", c.tke_shear == 1}, {"rain_fall", c.rain_fall == 1},
       {"fix_bomex_cooling", c.fix_bomex_cooling}, {"rad_fixed_sza", c.radiation.fixed_sza}, {"rad_rcemip_ozone", c.radiation.rcemip_ozone}, {"rad_no_cfc", c.radiation.no_cfc},
       {"fix_wdiff", c.fix_wdiff},
-      {"do_lsforce_tv", bool(c.lsforce_tv)}, {"do_lsnudge_tv", bool(c.lsnudge_tv)}, {"do_sst_tv", bool(c.sst_tv)}, {"do_ps_tv", bool(c.ps_tv)}, {"do_sun_tv", bool(c.radiation.lat_tv)}, {"do_rad_tv", bool(c.radiation.above_tv)}, {"do_sfcflux_tv", bool(c.shflx_tv)}, {"snd_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}};
+      {"do_subcloud_homog", c.subcloud_homog}, {"homog_cooling_only", !c.homog_vapour}, {"fix_homog_means", c.fix_homog_means},
+      {"do_lsforce_tv", bool(c.lsforce_tv)}, {"do_lsnudge_tv", bool(c.lsnudge_tv)}, {"do_sst_tv", bool(c.sst_tv)}, {"do_ps_tv", bool(c.ps_tv)}, {"do_sun_tv", bool(c.radiation.lat_tv)}, {"do_rad_tv", bool(c.radiation.above_tv)}, {"do_sfcflux_tv", bool(c.shflx_tv)}, {"do_radheat_tv", bool(c.radheat_tv)}, {"snd_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}};
   for (const auto& [n, on] : settings) if (on) f.att(G, n, 1);
   if (c.rain_fall != 0) { f.att(G, "rain_fall", c.rain_fall); f.att(G, "irain", c.irain); }
   const std::pair<const char*, std::pair<Real, Real>> factors[] = {{"drop_fall", {c.drop_fall, 1.0_r}}, {"drop_law", {Real(c.drop_law), 0.0_r}}, {"auto_fac", {c.auto_fac, 1.0_r}},
@@ -446,7 +504,7 @@ void Output::put_config(NcFile& f) const {
       {"cgs1", g.cgs1}, {"cgs2", g.cgs2}, {"cgs3", g.cgs3}, {"cgt1", g.cgt1}, {"cgt2", g.cgt2}, {"cgt3", g.cgt3}, {"rd", k.rd}, {"rv", k.rv},
       {"cp", k.cp}, {"g", k.g}, {"p00", phys::p00}, {"lv1", k.lv1}, {"lv2", k.lv2}};
   for (const auto& [n, v] : reals) f.att(G, n, float(v));
-  for (const char* n : {"ctrlat", "ctrlon", "cnst_znt", "dtrad", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm", "sfc_qsat_factor", "sfc_z0h", "sfc_min_wind", "rad_sza_deg", "rad_fixed_solcon"}) if (m_nl.has(n)) f.att(G, n, float(m_nl.getr(n)));
+  for (const char* n : {"ctrlat", "ctrlon", "cnst_znt", "dtrad", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm", "sfc_qsat_factor", "sfc_z0h", "sfc_min_wind", "cfl_sum", "rad_sza_deg", "rad_fixed_solcon"}) if (m_nl.has(n)) f.att(G, n, float(m_nl.getr(n)));
 }
 
 #ifdef CM1K_HAVE_MPI
@@ -469,6 +527,16 @@ std::string Output::write_snapshot(bool scheduled) {
   return write_fields(name, all);
 }
 
+std::string Output::write_hifrq() {
+  const double every = m_m.config().hifrqfrq;
+  char name[64];
+  std::snprintf(name, sizeof name, "cm1out_hf_%06d", 1 + (every > 0 ? int(std::floor((m_m.mtime() + 0.1 * m_m.time().last_dt()) / every)) : 0));
+  std::vector<const Var*> vars;
+  for (const auto& v : m_vars) if (v.dims == Var::D2) vars.push_back(&v);
+  for (const auto& v : m_slabs) vars.push_back(&v);
+  return write_fields(name, vars, true);
+}
+
 std::string Output::write_maps() {
   m_maps_done = maps_interval();
   char name[64];
@@ -478,8 +546,9 @@ std::string Output::write_maps() {
   return write_fields(name, maps);
 }
 
-// vars: some of m_vars, which does not change after the constructor
-std::string Output::write_fields(std::string file, const std::vector<const Var*>& vars) {
+// vars: some of m_vars and m_slabs, which do not change after the constructor.
+// hf: coordinates in m, as in CM1's hf file, and dimensions for slabs and planes.
+std::string Output::write_fields(std::string file, const std::vector<const Var*>& vars, bool hf) {
   Kokkos::fence();
   Kokkos::Timer timer;
   const Config& c = m_m.config();
@@ -493,12 +562,17 @@ std::string Output::write_fields(std::string file, const std::vector<const Var*>
   // the files get their names when all are complete
   const std::string path = m_dir + "/" + file, tmp = path + ".new";
   double bytes = 0;
-  for (const Var* v : vars) bytes += 4.0 * nx * c.ny * (v->dims == Var::D2 ? 1 : nz);
+  for (const Var* v : vars)
+    bytes += v->dims == Var::XZ ? 4.0 * nx * m_nkv * m_nxz : v->dims == Var::YZ ? 4.0 * c.ny * m_nkv * double(m_columns.size())
+           : 4.0 * nx * c.ny * (v->dims == Var::D2 ? 1 : v->dims == Var::Slab ? double(v->levels.size()) : nz);
+  m_zref = -1;
+  for (const Var* v : vars) if (v->name == "thv_int_cp") m_zref = cold_pool_height();
+  const double zref = m_zref;
   const auto hzh = levels(m_m.grid().zh, nz), hzf = levels(m_m.grid().zf, nz + 1);
   const int nstep = m_m.nstep();
   const double mtime = m_m.mtime();
   // about 25 3-d variables, or the maps alone; the rule needs the size only roughly
-  const bool only_maps = std::all_of(vars.begin(), vars.end(), [](const Var* v) { return v->dims == Var::D2; });
+  const bool only_maps = hf || std::all_of(vars.begin(), vars.end(), [](const Var* v) { return v->dims == Var::D2; });
   const double size = only_maps ? bytes / m_o.files : 25*largest;
   // everything but the fields; `fields` writes those. Uses no Kokkos: it may run in the background.
   const auto write = [=, this](MPI_Comm all, MPI_Comm band, const std::function<void(NcFile&, const std::vector<int>&)>& fields) {
@@ -507,24 +581,44 @@ std::string Output::write_fields(std::string file, const std::vector<const Var*>
     const int time = f.def_dim("time", NcFile::unlimited), one = f.def_dim("one", 1);
     const int xh = f.def_dim("xh", nx), yh = f.def_dim("yh", ny), zh = f.def_dim("zh", nz);
     const int xf = f.def_dim("xf", nx + 1), yf = f.def_dim("yf", nyf), zf = f.def_dim("zf", nz + 1);
-    auto coord = [&](const char* n, int dim, const char* long_name, const char* units, const char* axis, NcType t = NcType::Float) {
+    const std::string length = hf ? "m" : "km";
+    const double unit = hf ? 1.0 : 0.001;
+    auto coord = [&](const std::string& n, int dim, const char* long_name, const std::string& units, const char* axis, NcType t = NcType::Float) {
       const int v = f.def_var(n, t, {dim});
       f.att(v, "long_name", long_name);
       f.att(v, "units", units);
       if (*axis) f.att(v, "axis", axis);
       return v;
     };
-    const int v_fcor = coord("f_cor", one, "Coriolis parameter", "1/s", ""), v_ztop = coord("ztop", one, "height at top of model", "km", "");
+    const int v_fcor = coord("f_cor", one, "Coriolis parameter", "1/s", ""), v_ztop = coord("ztop", one, "height at top of model", length, "");
     const int v_time = coord("time", time, "time since beginning of simulation", "seconds", "T", NcType::Double);
-    const int v_xh = coord("xh", xh, "west-east location of scalar grid points", "km", "X"), v_xf = coord("xf", xf, "west-east location of staggered u grid points", "km", "X");
-    const int v_yh = coord("yh", yh, "south-north location of scalar grid points", "km", "Y"), v_yf = coord("yf", yf, "south-north location of staggered v grid points", "km", "Y");
-    const int v_zh = coord("zh", zh, "nominal height of scalar grid points", "km", "Z"), v_zf = coord("zf", zf, "nominal height of staggered w grid points", "km", "Z");
+    const int v_xh = coord("xh", xh, "west-east location of scalar grid points", length, "X"), v_xf = coord("xf", xf, "west-east location of staggered u grid points", length, "X");
+    const int v_yh = coord("yh", yh, "south-north location of scalar grid points", length, "Y"), v_yf = coord("yf", yf, "south-north location of staggered v grid points", length, "Y");
+    const int v_zh = coord("zh", zh, "nominal height of scalar grid points", length, "Z"), v_zf = coord("zf", zf, "nominal height of staggered w grid points", length, "Z");
     const std::map<Var::Dims, std::vector<int>> dims{{Var::D2, {time, yh, xh}}, {Var::S, {time, zh, yh, xh}}, {Var::U, {time, zh, yh, xf}},
                                                      {Var::V, {time, zh, yf, xh}}, {Var::W, {time, zf, yh, xh}}};
+    auto uses = [&](Var::Dims d) { return std::any_of(vars.begin(), vars.end(), [d](const Var* v) { return v->dims == d; }); };
+    const bool xz = uses(Var::XZ) && !m_rows.empty(), yz = uses(Var::YZ);
+    int zv = 0, v_zv = 0, nxz = 0, v_y = 0, nyz = 0, v_x = 0;
+    if (xz || yz) { zv = f.def_dim("zv", m_nkv); v_zv = coord("zv", zv, "height of the model levels of the vertical slabs", "m", "Z"); }
+    if (xz) { nxz = f.def_dim("nxz", std::int64_t(m_rows.size())); v_y = coord("y_xz", nxz, "y of the x-z planes (row of scalar points nearest to hf_vslab_xz_y)", "m", ""); }
+    if (yz) { nyz = f.def_dim("nyz", std::int64_t(m_columns.size())); v_x = coord("x_yz", nyz, "x of the y-z planes (column of scalar points nearest to hf_vslab_yz_x)", "m", ""); }
+    std::vector<std::pair<int, const std::vector<int>*>> v_levels;
     std::vector<int> id;
     for (const Var* p : vars) {
       const auto& v = *p;
-      const int n = f.def_var(v.name, NcType::Float, dims.at(v.dims));
+      std::vector<int> shape;
+      if (v.dims == Var::Slab) {
+        const std::string z = "z_" + v.name;
+        const int dim = f.def_dim(z, std::int64_t(v.levels.size()));
+        v_levels.push_back({coord(z, dim, "height of the model levels of the horizontal slabs", "m", "Z"), &v.levels});
+        shape = {time, dim, yh, xh};
+      } else if (v.dims == Var::XZ) {
+        if (!xz) { id.push_back(-1); continue; }        // none in this file, one of several of the same time
+        shape = {time, nxz, zv, xh};
+      } else if (v.dims == Var::YZ) shape = {time, nyz, zv, yh};
+      else shape = dims.at(v.dims);
+      const int n = f.def_var(v.name, NcType::Float, shape);
       f.att(n, "long_name", v.long_name);
       f.att(n, "units", v.units);
       if (!v.former_name.empty()) f.att(n, "former_name", v.former_name);
@@ -533,6 +627,7 @@ std::string Output::write_fields(std::string file, const std::vector<const Var*>
     }
     put_config(f);
     f.att(NcFile::global, "nstep", nstep);
+    if (zref >= 0) f.att(NcFile::global, "zref_cp", float(zref));
     if (m_o.files > 1) {
       f.att(NcFile::global, "part", m_band.index);
       f.att(NcFile::global, "parts", m_o.files);
@@ -550,22 +645,28 @@ std::string Output::write_fields(std::string file, const std::vector<const Var*>
     std::vector<double> x;
     auto horizontal = [&](int vh, int vf, Real h, int n, int first, int nh, int nf) {
       x.clear();
-      for (int i = 0; i < nh; ++i) x.push_back(0.0005 * (face(first + i, h, n) + face(first + i + 1, h, n)));
+      for (int i = 0; i < nh; ++i) x.push_back(0.5 * unit * (face(first + i, h, n) + face(first + i + 1, h, n)));
       line(vh, x);
       x.clear();
-      for (int i = 0; i < nf; ++i) x.push_back(0.001 * face(first + i, h, n));
+      for (int i = 0; i < nf; ++i) x.push_back(unit * face(first + i, h, n));
       line(vf, x);
     };
     horizontal(v_xh, v_xf, c.dx, nx, 0, nx, nx + 1);
     horizontal(v_yh, v_yf, c.dy, c.ny, m_band.j0, ny, nyf);
     x.clear();
-    for (int k = 1; k <= nz; ++k) x.push_back(0.001 * hzh[size_t(k - 1)]);
+    for (int k = 1; k <= nz; ++k) x.push_back(unit * hzh[size_t(k - 1)]);
     line(v_zh, x);
     x.clear();
-    for (int k = 1; k <= nz + 1; ++k) x.push_back(0.001 * hzf[size_t(k - 1)]);
+    for (int k = 1; k <= nz + 1; ++k) x.push_back(unit * hzf[size_t(k - 1)]);
     line(v_zf, x);
     line(v_fcor, {double(c.fcor)});
-    line(v_ztop, {0.001 * hzf[size_t(nz)]});
+    line(v_ztop, {unit * hzf[size_t(nz)]});
+    auto heights = [&](const std::vector<int>& lev) { std::vector<double> z; for (int k : lev) z.push_back(hzh[size_t(k - 1)]); return z; };
+    auto centres = [&](const std::vector<int>& at, Real h, int n) { std::vector<double> y; for (int i : at) y.push_back(0.5 * (face(i - 1, h, n) + face(i, h, n))); return y; };
+    for (const auto& [v, lev] : v_levels) line(v, heights(*lev));
+    if (xz || yz) line(v_zv, std::vector<double>(hzh.begin(), hzh.begin() + m_nkv));
+    if (xz) line(v_y, centres(m_rows, c.dy, c.ny));
+    if (yz) line(v_x, centres(m_columns, c.dx, nx));
     line(v_time, {mtime});
 
     fields(f, id);
@@ -718,6 +819,7 @@ void Output::append_record(const std::string& file, const SeriesList& s, bool fi
 
 #else
 std::string Output::write_snapshot(bool) { throw std::runtime_error("cm1k: netCDF output needs MPI"); }
+std::string Output::write_hifrq() { throw std::runtime_error("cm1k: netCDF output needs MPI"); }
 std::string Output::write_maps() { throw std::runtime_error("cm1k: netCDF output needs MPI"); }
 void Output::append(const std::string&, const SeriesList&) { throw std::runtime_error("cm1k: netCDF output needs MPI"); }
 #endif

@@ -24,6 +24,7 @@ struct Config {
   int psolver = 3;          // acoustic steps: 2 explicit, 3 implicit in the vertical (dynamics/cm1k_sound.hpp)
   int idiss = 0;            // 1: dissipated sub-grid TKE heats the air
   double tapfrq = 0, rstfrq = 0, statfrq = 0, diagfrq = 0;
+  double hifrqfrq = 0;   // s: files with 2-d fields, slabs and planes (cm1out_hf_*); 0: none, also if longer than the run
   double maps_frq = 0;   // &cm1k, s: files with the 2-d fields alone; does not change the time step. 0: none
   Real timax = 0, run_time = -999;   // end of the run (s): timax, or run_time after the start of this leg if > 0
   double end_time(double start) const { return run_time > 0 ? start+double(run_time) : double(timax); }
@@ -54,6 +55,9 @@ struct Config {
   int drop_law = 0;
   Real auto_fac = 1, auto_nd = 0;
   Real ft_qt_fac = 1;                 // isnd = 15: factor on the total water above the inversion at the start
+  // S, with adapt_dt = 1: the step keeps max(sqrt(Cx^2+Cy^2+Cz^2), (|Cx|+|Cy|+|Cz|)/S) at 1. 0: CM1's rule, the first term alone.
+  // Linear theory for the Runge-Kutta scheme with 5th-order upwind fluxes: the sum must stay below 1.43; CM1's rule allows 1.73 (cm1-ucla issue 10)
+  Real cfl_sum = 0;
   // corrections of CM1's formulas (docs/reports/04_turbulence_surface.md)
   bool fix_wdiff = false;             // vertical diffusion of w with the vertical viscosity (tconfig = 2)
   bool fix_free_slip = true;          // no stress at a free-slip boundary (cm1-ucla 1915afa); 0: that of the level next to it
@@ -66,6 +70,9 @@ struct Config {
   // Morrison microphysics (ptype = 5): 0 graupel, 1 hail; warm rain of
   // 0 Khairoutdinov-Kogan, 1 Seifert-Beheng; droplet number (cm-3)
   int ihail = 1, irain = 0;
+  bool subcloud_homog = false;        // do_subcloud_homog: rain evaporation and its cooling spread evenly over each level below cloud base
+  bool fix_homog_means = false;       // cm1k option, do_subcloud_homog: the level means go straight to theta, the Exner function and vapour
+  bool homog_vapour = true;           // cm1k option: 0 spreads only the cooling, and the vapour stays where the rain evaporated
   Real ndcnst = 0;
 
   bool use_tke() const { return cm1setup == 1 && sgsmodel == 1; }
@@ -73,6 +80,7 @@ struct Config {
   InputSounding sounding;   // isnd = 7 and 16 only; also the atmosphere above the model top for the radiation
   // Files with time-dependent profiles (driver/cm1k_time_varying.hpp) and SST (surface/cm1k_surface.hpp); null: off
   std::shared_ptr<const ProfileFile> lsforce_tv, lsnudge_tv, lsnudge_rate;   // do_lsforce_tv; do_lsnudge_tv: targets, rates
+  std::shared_ptr<const ProfileFile> radheat_tv;                             // do_radheat_tv (not in CM1): radiative heating, K/s
   std::shared_ptr<const SeriesFile> sst_tv;                                  // do_sst_tv
   std::shared_ptr<const SeriesFile> ps_tv;                                   // do_ps_tv (not in CM1): domain mean of the surface pressure, Pa
   std::shared_ptr<const SeriesFile> shflx_tv, lhflx_tv;                      // do_sfcflux_tv (not in CM1): surface fluxes, W/m2

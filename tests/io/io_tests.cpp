@@ -375,14 +375,40 @@ TEST_CASE("CM1 output files: contents, parts, continuation after a restart", "[i
 
 // A uniform layer of air with one cloud, half of it rising, rain that falls
 // below it, and a sharp inversion: every average is known.
+TEST_CASE("Vapour a little below 0, as centred advection leaves it, gives finite statistics and profiles", "[io]") {
+  Namelist nl = testing::rico_case(18, 16);
+  nl.set("radopt", "0");
+  const Config c = Config::from_namelist(nl);
+  Model m(c, testing::decomp(18, 16));
+  m.add_default_processes();
+  initialize_case(m, InitConfig::from_namelist(nl, c));
+  const auto qa = m.state().qa;
+  const int nqv = c.nqv, nk = c.nz;
+  for (const Real q : {-3.0e-19_r, 0.0_r}) {
+    Kokkos::parallel_for("negative_vapour", box3(3, 3, 3, 3, nk - 2, nk - 2), KOKKOS_LAMBDA(int i, int j, int k) { qa(i, j, k, nqv) = q; });
+    for (const auto& list : {statistics(m, nl), domain_diagnostics(m, nl)})
+      for (const auto& x : list) {
+        INFO(x.name);
+        for (const double v : x.v) REQUIRE(std::isfinite(v));
+      }
+  }
+}
+
 TEST_CASE("Averages over cloud classes and boundary-layer heights", "[io]") {
   if (!NcFile::available()) return;
   const int nx = 20, ny = 16, nk = 50, ktop = 30;   // inversion between levels 30 and 31, at 1200 m
   Namelist nl = testing::dry_case(nx, ny, nk);
   for (const auto& [k, v] : std::vector<std::pair<const char*, const char*>>{{"testcase", "3"}, {"isnd", "19"}, {"iwnd", "9"}, {"iinit", "0"}, {"irandp", "0"}, {"iorigin", "2"},
                              {"ibalance", "0"}, {"stretch_z", "0"}, {"icor", "1"}, {"lspgrad", "2"}, {"fcor", "0.376e-4"}, {"ptype", "5"}, {"ihail", "0"},
-                             {"ndcnst", "100.0"}, {"efall", "0"}, {"irdamp", "1"}, {"zd", "1800.0"}, {"output_sfcdiags", "2"}, {"output_maps", "1"}, {"map_z1", "590.0"}, {"maps_frq", "10.0"}, {"output_w", "1"}})
+                             {"ndcnst", "100.0"}, {"efall", "0"}, {"irdamp", "1"}, {"zd", "1800.0"}, {"output_sfcdiags", "2"}, {"output_maps", "1"}, {"map_z1", "590.0"}, {"maps_frq", "10.0"}, {"output_w", "1"},
+                             {"hifrqfrq", "8.0"}, {"timax", "60.0"}, {"output_coldpool", "1"}, {"hf_vslab_ztop", "1500.0"}, {"hf_slab_z_w", "0., 585., 595., 990."},
+                             {"hf_slab_z_thl", "10."}, {"hf_vslab_w", "1"}, {"hf_vslab_qt", "1"}, {"hf_slab_z_thv", "580."}})
     nl.set(k, v);
+  {
+    const double dy = nl.getd("dy", 0), dx = nl.getd("dx", 0);         // rows 15 and 2, one outside, row 2 again; column 3
+    nl.set("hf_vslab_xz_y", std::to_string(6.4*dy)+", "+std::to_string(-6.4*dy)+", "+std::to_string(9*dy)+", "+std::to_string(-6.6*dy));
+    nl.set("hf_vslab_yz_x", std::to_string(-7.4*dx));
+  }
   const Config c = Config::from_namelist(nl);
   const Decomp d = testing::decomp(nx, ny);
   const std::string dir = "io_tests_classes_" + std::to_string(sizeof(Real)) + "_np" + std::to_string(d.numprocs);
@@ -478,6 +504,57 @@ TEST_CASE("Averages over cloud classes and boundary-layer heights", "[io]") {
     NcFile g = NcFile::open(MPI_COMM_SELF, dir + "/cm1maps_000001.nc");
     REQUIRE(!g.has_var("w"));
     g.close();
+  }
+  // slices and planes (hifrq.F), in one file and in bands of which some hold no plane
+  {
+    const auto& lost = out.missing();
+    REQUIRE(std::count(lost.begin(), lost.end(), "a plane of hf_vslab_xz_y") == 2);
+    REQUIRE(std::count(lost.begin(), lost.end(), "a level of hf_slab_z_w") == 1);      // 585 and 595 m are nearest to one level
+    OutputOptions split;
+    split.files = d.nodey;
+    if (d.nodey > 1) Output(m, nl, dir, split).write_hifrq();
+    MPI_Barrier(d.comm);
+    const std::string whole = dir + "/" + out.write_hifrq();
+    REQUIRE(whole == dir + "/cm1out_hf_000001.nc");
+    MPI_Barrier(d.comm);
+    REQUIRE(read(whole, "zinv").size() == size_t(nx * ny));
+    REQUIRE(read(whole, "z_w_zh") == std::vector<double>{20.0, 580.0, 980.0});
+    REQUIRE(read(whole, "zv").size() == 38);                        // 20 to 1500 m
+    REQUIRE(read(whole, "y_xz")[0] == Approx(6.5 * c.dy));
+    REQUIRE(read(whole, "y_xz")[1] == Approx(-6.5 * c.dy));
+    REQUIRE(read(whole, "x_yz")[0] == Approx(-7.5 * c.dx));
+    const auto w = read(whole, "w_zh"), wxz = read(whole, "w_xz"), wyz = read(whole, "w_yz"), qt = read(whole, "qt_xz"), thl = read(whole, "thl"), thv = read(whole, "thv"), thv1 = read(whole, "thv1");
+    REQUIRE(w.size() == size_t(3 * nx * ny));
+    REQUIRE(wxz.size() == size_t(2 * 38 * nx));
+    REQUIRE(wyz.size() == size_t(38 * ny));
+    const auto velocity = [&](int ig, int jg, int k) {              // of the state above, at scalar levels
+      auto at = [&](int l) { return ig <= 5 && jg <= 4 && l >= 12 && l <= 20 ? 3.0 : ig > 10 && jg <= 2 && l >= 2 && l <= 5 ? -1.0 : 0.0; };
+      return 0.5 * (at(k) + at(k + 1));
+    };
+    const double repsm1 = m.constants().repsm1;
+    const int levels[] = {1, 15, 25}, rows[] = {15, 2};
+    for (int jg = 1; jg <= ny; ++jg) for (int ig = 1; ig <= nx; ++ig) {
+      const size_t at = size_t(ig - 1 + nx * (jg - 1));
+      const bool cloud = ig <= 10 && jg <= 4, rain = ig > 10 && jg <= 2;
+      for (int l = 0; l < 3; ++l) REQUIRE(w[at + size_t(l * nx * ny)] == Approx(velocity(ig, jg, levels[l])));
+      REQUIRE(thl[at] == Approx(300.0 - (rain ? 1.0 + 5.0e-5 * 2.5e6 / 1005 : 0.0)).epsilon(1e-5));
+      REQUIRE(thv[at] == Approx((300.0 + (cloud && ig <= 5 ? 2.0 : 0.0)) * (1 + repsm1 * 0.012 - (cloud ? 1.0e-3 : 0.0))));
+      REQUIRE(thv1[at] == Approx((300.0 - (rain ? 1.0 : 0.0)) * (1 + repsm1 * 0.012 - (rain ? 5.0e-5 : 0.0))));
+    }
+    for (int k = 1; k <= 38; ++k) {
+      for (int p = 0; p < 2; ++p) for (int ig = 1; ig <= nx; ++ig) {
+        const size_t at = size_t(ig - 1 + nx * (k - 1 + 38 * p));
+        const bool low = rows[p] == 2;
+        REQUIRE(wxz[at] == Approx(velocity(ig, rows[p], k)));
+        REQUIRE(qt[at] == Approx((k <= ktop ? 0.012 : 0.004) + (low && ig <= 10 && k >= 11 && k <= 20 ? 1.0e-3 : 0.0) + (low && ig > 10 && k <= 5 ? 5.0e-5 : 0.0)));
+      }
+      for (int jg = 1; jg <= ny; ++jg) REQUIRE(wyz[size_t(jg - 1 + ny * (k - 1))] == Approx(velocity(3, jg, k)));
+    }
+    // cloud base at 420 m: theta_v to 336 m, 8 whole levels and 16 m of the next one, all below the cloud
+    const auto column = read(whole, "thv_int_cp");
+    REQUIRE(column[size_t(nx * ny - 1)] == Approx(336.0 * 300.0 * (1 + repsm1 * 0.012)));
+    REQUIRE(column[size_t(nx - 1)] == Approx(336.0 * 300.0 * (1 + repsm1 * 0.012) - 200.0 * (300.0 * 5.0e-5 + 1 + repsm1 * 0.012)).epsilon(1e-6));
+    MPI_Barrier(d.comm);
   }
   std::vector<int> due;
   for (int n = 1; n <= 8; ++n) {

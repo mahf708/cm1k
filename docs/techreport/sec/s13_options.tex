@@ -90,7 +90,10 @@ Option & Accepted & Notes\\
 \nl{ptype} & 0, 1, 5, 6 & 1 has no process and stops at start; 6 (\S\ref{sec:satadj}) needs \nl{v_t=0}\\
 \nl{ihail}, \nl{irain} & 0, 1 & \nl{ptype=5}\\
 \nl{ndcnst} & $>0$ & cm$^{-3}$\\
-\nl{efall}, \nl{do_subcloud_homog} & 0, false & \\
+\nl{efall} & 0 & \\
+\nl{do_subcloud_homog} & false, true & \nl{ptype=5}: below cloud base, rain evaporation and its cooling are spread evenly over each level\\
+\nl{homog_vapour} & 0, 1 & \nl{\&cm1k}, default 1; 0: only the cooling is spread\\
+\nl{fix_homog_means} & 0, 1 & \nl{\&cm1k}: the level means are added to $\theta$, $\pi$ and vapour directly; always so with \nl{homog_vapour=0}\\
 \nl{radopt} & 0, 2 & 2 needs \nl{ptype=5} and \nl{bbc=3}\\
 \nl{dtrad} & $>0$ & \\
 \nl{rad_fixed_sza} & false, true & the sun stands at \nl{rad_sza_deg} (0 to below 90) with \nl{rad_fixed_solcon} (W/m$^2$; 0: that of the date); needs \nl{radopt=2}\\
@@ -101,6 +104,7 @@ Option & Accepted & Notes\\
 \midrule
 \multicolumn{3}{l}{\emph{cm1k only: group \fn{&cm1k} or \fn{--set}; off by default unless marked (default 1)}}\\
 \nl{rad_full_sun} & 0, 1 & (default 1; \fn{&param11} of cm1-ucla) light in the bands CM1 loses under a low top; \S\ref{sec:radiation}\\
+\nl{cfl_sum} & 0 to 1.43 (4th order 1.26, 6th 1.09) & (default 0; \fn{&param2}) \nl{adapt_dt=1}: limit for the sum of the three Courant numbers; \S\ref{sec:adapt}\\
 \nl{rad_index_seeds} & 0, 1 & McICA seeds from the column number and the time step\\
 \nl{fix_swddni} & 0, 1 & retired: no effect (\fn{swddni} is bounded)\\
 \nl{tke_shear} & 0, 1 & shear production of TKE as in CM1 r21.1; \S\ref{sec:sgs}\\
@@ -127,6 +131,7 @@ Option & Accepted & Notes\\
 \nl{budgets} & 0, 1 & per-process budgets; changes no result\\
 \nl{output_maps} & 0, 1 & maps at \nl{map_z1}, \nl{map_z2}, \nl{map_z3}\\
 \nl{maps_frq} & $\ge0$ & s; the 2-d fields alone in files of their own; does not change the time step\\
+\nl{hifrqfrq}, \nl{hf_slab_z_*}, \nl{hf_vslab_*} & as in CM1 & slices and planes (\S\ref{sec:io}); changes the time step with \nl{adapt_dt=1}. No \nl{dbz}; \nl{output_hf_quantize} has no effect\\
 \bottomrule
 \end{longtable}
 
