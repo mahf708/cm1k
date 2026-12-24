@@ -1,7 +1,9 @@
 \section{Validation against the Fortran}\label{app:validation}
 
-The reference is cm1-ucla \fn{78c10fc} built with GNU Fortran 14.3 and \fn{-ffp-contract=off},
-instrumented to dump the full state between the parts of a step (patches in \fn{oracle/}). The
+The reference is cm1-ucla built with GNU Fortran and \fn{-ffp-contract=off},
+instrumented to dump the full state between the parts of a step (patches in \fn{oracle/}). The submodule \fn{externals/cm1-ucla} pins \fn{f18f4d5}. The first comparisons (reports 01 to 12) used
+\fn{78c10fc}, SS11 \fn{e640474} and \fn{f18f4d5}, DYCOMS \fn{a80574e} (CPU) and \fn{1915afa} (MI250X), LBA \fn{a80574e}, MAGPIE \fn{a80574e} and a private predecessor of it; for an older reference \fn{cm1k_validate} sets the switches of
+Appendix~\ref{app:diffs} that give its behaviour. The
 comparisons are run by \fn{tests/validation/cm1k_validate} in two modes: \fn{stages}, which
 starts each part of a step from the Fortran's own input and compares its output, and \fn{run},
 which runs freely and compares later steps. ``Identical'' means the same bits at every owned point.
@@ -21,64 +23,81 @@ Full BOMEX (6 h) and RICO (24 h) & identical wherever the full state was compare
 Restart & same bits as an uninterrupted run, any rank count, CPU to GPU & 05\\
 AMD MI250X (HIP) & the Fortran's bits for BOMEX, RICO and an ice supercell & 09\\
 Output files & every shared snapshot variable within CM1's write rounding; statistics within $10^{-5}$ & 06\\
+SS11 (\nl{testcase=16}) & identical on CPU and A100, also in double precision; a free run of 80\,h on the CPU & 14\\
+MAGPIE composite (17) & identical on CPU, also in double precision, 32$\times$32 columns, up to a model hour in single precision; on GPUs only with made-up inputs, against the CPU & 17\\
+DYCOMS RF01, RF02 (4, 5) & identical on MI250X in both precisions up to 1800 steps; on CPU up to step 900 (single) and 20 (double) & 19\\
+LBA (20) & identical on CPU, also in double precision, up to 1,020 steps with rain and graupel; MI250X in single precision has the CPU's checksums & 20\\
 \bottomrule
 \end{tabular}
 \end{center}
 
-In double precision cm1k is identical on the CPU within a step. Over many steps the Fortran's
+In double precision cm1k is identical on the CPU within a step, but for the last bits of a few fields after the dry-mass correction. Over many steps the Fortran's
 dry-mass sum, whose order depends on the loop and the decomposition, introduces last-bit
 differences; with the same exact sum patched into the Fortran (\fn{oracle/exact_mass.patch}) the
 double-precision runs are identical as well (report 04), since 20 Dec 2026 also on an A100 and an
 MI250X, where \fn{libm} gives glibc's bits in double precision too (reports 12 and 09). Double
 precision has not yet been run at full size.
 
+Not compared with the Fortran, because it has no such option or was not run: surface fluxes from a file (\nl{do_sfcflux_tv}), whose tests compare it with the formulas of \S\ref{sec:most}, and
+the made-up inputs with which cases on GPUs were compared to the CPU only. Compared, with the same bits, but recorded in the work log of 23 December 2026 and the commit \fn{9a691fe} instead of a report: \nl{psolver=2}, \nl{idiss=1},
+nudging of the vapour, parcels, and centred advection.
+
 The BOMEX and RICO statistics of cm1k on an A100 equal those of the Fortran with the same random
-numbers (for example BOMEX cloud cover 8.77\% in both over hours 3--6), and both lie in the
-spread of a 48-member Fortran ensemble with other random numbers (report 08).
+numbers (for example BOMEX cloud cover 8.77\% in both over hours 3--6). RICO lies in the range of a 16-member Fortran ensemble with other random numbers. In BOMEX the stock random numbers are an outlier of the
+Fortran itself, with less cloud and a higher peak TKE than all 48 members; cm1k runs with other random numbers agree with that ensemble (reports 00 and 08).
+
+Equal bits say that cm1k is CM1, not that CM1 is right. Against observations and other models: SS11 on the shipped grid has the cloud cover of the six models of de Roode et al.\ (2016) over 72\,h
+(report 14). DYCOMS RF02 has the observed liquid water path (110\,g/m$^2$) and entrainment (6.8\,mm/s) but a surface rain of 0.03\,mm/day where $0.35\pm0.11$ was measured; RF01 entrains
+5.4\,mm/s where $3.9\pm1$ was observed (report 19, three seeds each, hours 2 to 6).
 
 \section{Performance}\label{app:performance}
 
 Single precision, all physics (Morrison, RRTMG, \nl{sfcmodel=3}, \nl{tconfig=2}, moving grid),
-RICO sounding and forcing; numbers from reports 10 and 11.
+RICO sounding and forcing; numbers from reports 05, 10, 11 and 13.
 \begin{itemize}
 \item On Perlmutter A100s (80 GB), 64 million points per GPU: about 0.83\,s per step (RRTMG every
   60\,s), after the kernel work of PR 16; the 200\,km grid at 40\,m (5000$\times$5000$\times$164)
   takes 0.84\,s per step on 64 A100s.
 \item On Frontier, from 1 to 4096 GCDs ($2.6\times10^{11}$ points) the speed per GCD stays within
-  4\%. One MI250X (two GCDs) is about 1.4 A100s.
+  4\%, in clear steps without radiation. For the dynamics alone, before the kernel work of PR 16, one MI250X (two GCDs) was about 1.4 A100s (report 09).
+\item A grid of $10^{12}$ points ran 20 steps in clear sky on 1,024 Frontier nodes (2.7\,s per step) and on 4,096 (0.62\,s per step), with the same checksums (report 13).
 \item Cost of one simulated day on Frontier: about 190 node-hours for grid A (40\,m, 164 levels),
-  1,500 for B (20\,m, 164 levels) and 3,600--3,900 for C (20\,m isotropic, 400 levels). A was
-  measured over 6 simulated hours with clouds and rain; B and C are extrapolated from 60 steps.
+  1,500 for B (20\,m, 164 levels) and 3,600--3,900 for C (20\,m, 400 levels of 9.95\,m). A was
+  measured over 6 simulated hours with clouds and rain and scaled to a day; B and C are extrapolated from 60 steps.
 \item Restart: a file of 8.4 billion points (783\,GB) takes 45\,s to write from 32 GPU nodes and
   88\,s to read (report 05).
 \end{itemize}
-Where the time goes, and which kernels were tuned, is in reports 01, 10 and 11; the tuning
+Where the time goes, and which kernels were tuned, is in reports 09, 10, 11 and 13; the tuning
 reported there kept every bit of the result.
 
 \section{Deliberate differences from CM1}\label{app:diffs}
 
 \begin{itemize}
-\item \textbf{Point count in the mass correction} is formed in floating point. The Fortran's
-  default-integer $n_xn_yn_z$ overflows above $2^{31}$ points (\fn{Dyncore::conserve_mass}).
-\item \textbf{Global sums are exact} and independent of the order of addition (\fn{ExactSum}).
+\item \textbf{Point count in the mass correction} is formed in floating point, as in cm1-ucla since \fn{e640474}. Stock
+  r21.0's default-integer $n_xn_yn_z$ overflows from $2^{31}$ points on (\fn{Dyncore::conserve_mass}).
+\item \textbf{Global sums that feed back into the state are exact} and independent of the order of addition (\fn{ExactSum}).
   The Fortran's are not; see Appendix~\ref{app:validation}.
 \item \textbf{\nl{rad_full_sun=1}}, the default as in cm1-ucla since \fn{e640474}, restores the sunlight
   that CM1's shortwave loses under a low model top (\S\ref{sec:radiation}); 0 keeps CM1's behaviour.
 \item \textbf{\nl{fix_free_slip=1} and \nl{fix_calm_znt=1}}, the default as in cm1-ucla since \fn{1915afa}:
   no stress at a free-slip boundary, and $z_0\le z_a$ with \nl{set_ust=1}; 0 keeps CM1's behaviour.
-\item \textbf{\nl{fix_cloud_start=1}}, the default as in cm1-ucla since \fn{f18f4d5}: SS11 (\nl{isnd=16}) starts with
-  the cloud of its sounding; 0 starts it without cloud water, as before.
+\item \textbf{\nl{fix_cloud_start=1}}, the default as in cm1-ucla since \fn{f18f4d5}: a run from a sounding file in $\theta_l$ and $q_t$ starts with
+  the cloud of the sounding; 0 starts it without cloud water, as CM1 did before.
 \item \textbf{\nl{fix_clip_water=1}}, the default as in cm1-ucla since \fn{c07c3ce}: with Morrison, negative condensate is
   filled from the vapour of its point before the clipping; 0 keeps CM1's clipping, which makes water.
-\item \textbf{Corrections that are off by default}: \nl{fix_wdiff}, \nl{fix_top_subsidence}
-  and \nl{rad_index_seeds} (Table in \S\ref{sec:options}).
+\item \textbf{Changes that are off by default}: \nl{fix_wdiff}, \nl{fix_top_subsidence}, \nl{tke_shear}
+  and \nl{rad_index_seeds} (Table~\ref{tab:options}).
   With them off, cm1k matches cm1-ucla bit for bit.
 \item \textbf{RRTMG stops} (\fn{kTropopause}) where the Fortran would pick a layer silently when
   pressure rises with height near 96\,hPa.
-\item \textbf{Restart files} are cm1k's own: one CDF-5 file, independent of the decomposition,
+\item \textbf{Restart files} are cm1k's own: one CDF-5 file, or several with \fn{--restart-files}, independent of the decomposition,
   with per-array checksums. CM1's restart files (\nl{irst=1}) are not read.
-\item \textbf{Warnings} at start-up for two CM1 behaviours that are kept: the low-top sunlight
-  loss and the start minute that does not move the sun.
+\item \textbf{Options that CM1 does not have}: surface fluxes from a file (\nl{do_sfcflux_tv}), a height below which \nl{do_lsnudge} does not act (\nl{lsnudge_zmin}),
+  parcels placed by the namelist (\nl{prcl_*}), budgets by process (\nl{budgets}), maps (\nl{output_maps}) and a directory for the input files (\nl{input_dir}).
+\item \textbf{Radiation after the surface}: cm1k runs the surface scheme first, so where the sea-surface temperature changes in time it keeps the temperature from before the update for the radiation, as CM1 has it.
+\item \textbf{DYCOMS inversion height}: when no level, or the uppermost, has more than 8\,g/kg of total water, the Fortran interpolates with the ghost level below the ground or above the top, whose total water it has not set; cm1k then puts $z_i$ at 0 or at the model top.
+\item \textbf{Output}: an interval of 0 means never; fields are not rounded, where cm1-ucla rounds many surface fields in its NetCDF files; the resolved TKE is that of one time level where CM1 averages two; for DYCOMS \fn{frad} is on $w$ levels and \fn{thrad} uses the
+  model's $\rho_i$ (reports 06, 08 and 19).
 \item \textbf{Option checking.} An unported option stops the run; CM1 would run with it.
 \end{itemize}
 All other behaviour, including the Fortran's quirks, is reproduced on purpose, because the
@@ -91,8 +110,10 @@ Fortran is the reference; the places where that looks surprising are commented i
   PnetCDF, Kokkos and EKAT choices).
 \item \fn{docs/STATE.md}: which arrays hold valid halo points at each moment of the step, and how
   to restart.
-\item \fn{docs/reports/00}--\fn{11}: the measured validation and performance results summarized
-  above.
+\item \fn{docs/reports/}: the measured validation and performance results summarized
+  above, the audit (12) and studies of single questions (15, 16), with an index.
+\item \fn{docs/IOP.md}: how to run a case of E3SM's single-column library; \fn{docs/MAGPIE.md}: the formats of the forcing, nudging, temperature and flux files, and the MAGPIE composite, whose
+  input files are not in the repository.
 \item \fn{tests/}: unit tests by component, and \fn{tests/validation/cm1k_validate.cpp}, the
   comparison driver.
 \end{itemize}

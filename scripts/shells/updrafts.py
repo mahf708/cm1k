@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Air around strong deep updrafts of one snapshot: what pushes the neighbouring air down?
 
-  updrafts.py SNAPSHOT.nc FIRST.nc OUT.npz [--wmin 10] [--zlo 5000 --zhi 11000] [--workers N]
+  updrafts.py SNAPSHOT.nc FIRST.nc OUT.npz [--wmin 10] [--zlo 4000 --zhi 12000] [--workers N]
 
-Finds the strongest local maxima of w in cloud, takes the strongest first and drops any other within 4 km
-horizontally of one already taken, and averages around each: over circles about the vertical through the maximum,
-at heights relative to it, out to 4 km. Then the mean over updrafts, each with the same weight, and the same for each of
-them (so that ranges can be made). One vertical slice through the strongest updraft is kept as it is.
+Finds the strongest w in cloud, takes the strongest first and drops any other within 4 km horizontally of one already
+taken. Updrafts strongest at the lowest or highest level searched are left out: their maximum is elsewhere. Around each,
+within 3 km of the vertical through the maximum and at heights relative to it, the air is sorted by its horizontal
+distance to the nearest cloud edge at its level: 0 and less in cloud (0: the outermost cloudy cell), positive outside.
+Circles would smear shells one or two cells wide over the irregular outline of the cloud. The mean and the standard
+deviation are over updrafts, each with the same weight; `n` is the number of updrafts that have such air.
+One vertical slice through the strongest updraft is kept as it is.
 
-Fields, with upward positive: w, cloud (qc+qi >= 1e-5), pd: dynamic pressure perturbation (Pa), ad: its acceleration
+Fields, with upward positive: w, cloud (share with qc+qi >= 1e-5), pd: dynamic pressure perturbation (Pa), ad: its acceleration
 -cp th_rho dpi_D/dz, be: effective buoyancy B - cp th_rho dpi_B/dz, b: buoyancy less its mean over the level (m/s2).
 pi_B is solved as in sample.py; the dynamic part is everything else in pi' (linear and nonlinear together).
 """
@@ -18,6 +21,7 @@ import time
 
 import netCDF4
 import numpy as np
+from scipy.ndimage import distance_transform_edt
 
 from sample import CP, G, P00, RD, RV, Poisson, coordinate, level
 
@@ -27,8 +31,8 @@ FIELDS = ("w", "cloud", "pd", "ad", "be", "b")
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("snapshot"); ap.add_argument("first"); ap.add_argument("out")
-    ap.add_argument("--wmin", type=float, default=10.0); ap.add_argument("--zlo", type=float, default=5000.0); ap.add_argument("--zhi", type=float, default=11000.0)
-    ap.add_argument("--radius", type=float, default=4000.0); ap.add_argument("--height", type=float, default=3000.0)
+    ap.add_argument("--wmin", type=float, default=10.0); ap.add_argument("--zlo", type=float, default=4000.0); ap.add_argument("--zhi", type=float, default=12000.0)
+    ap.add_argument("--radius", type=float, default=3000.0); ap.add_argument("--height", type=float, default=3000.0)
     ap.add_argument("--workers", type=int, default=-1)
     a = ap.parse_args()
     clock = time.time()
@@ -90,17 +94,21 @@ def main():
         d = np.abs(found[:, 2:]-c[2:])*dx
         d = np.minimum(d, nx*dx-d)
         found = found[(d**2).sum(1) > 4000.0**2]
-    taken = np.array(taken)
-    log(f"{len(taken)} updrafts of {a.wmin:.0f} m/s or more, 4 km apart")
+    taken = np.array(taken).reshape(-1, 4)
+    edge = (taken[:, 1] == k0) | (taken[:, 1] == k1)
+    log(f"{len(taken)} updrafts of {a.wmin:.0f} m/s or more, 4 km apart; {edge.sum()} left out at the first or last level")
+    taken = taken[~edge]
     if not len(taken):
         raise SystemExit("none found")
 
     nr, nh = int(round(a.radius/dx)), int(round(a.height/dz))
-    off = np.arange(-nr, nr+1)
-    r = np.hypot(*np.meshgrid(off, off))
-    ring = np.minimum((r+0.5).astype(int), nr+1).ravel()
-    area = np.bincount(ring, minlength=nr+2)[:nr+1]
-    comp = {f: np.full((len(taken), 2*nh+1, nr+1), np.nan, np.float32) for f in FIELDS}
+    # 1.5 km more on each side, so that the nearest cloud edge is known
+    pad = int(round(1500.0/dx))
+    off = np.arange(-nr-pad, nr+pad+1)
+    near = np.hypot(*np.meshgrid(off, off)) <= nr
+    inside, outside = int(round(1000.0/dx)), int(round(1500.0/dx))
+    nbin = inside+1+outside
+    comp = {f: np.full((len(taken), 2*nh+1, nbin), np.nan, np.float32) for f in FIELDS}
 
     def around(k, jj, ii):
         """all fields on the w level k (1 .. nz-1) at the points"""
@@ -122,9 +130,17 @@ def main():
         for n, h, jj, ii in levels[k]:
             f = around(k, jj, ii)
             f["w"] = w[np.ix_(jj, ii)]
+            c = cloud[k-1][np.ix_(jj, ii)] | cloud[k][np.ix_(jj, ii)]
+            if not c.any():
+                continue
+            d = np.where(c, 1-distance_transform_edt(c), distance_transform_edt(~c))
+            b = np.rint(d).astype(int)+inside
+            ok = near & (b >= 0) & (b < nbin)
+            m = np.bincount(b[ok], minlength=nbin)
             for name in FIELDS:
-                comp[name][n, h] = np.bincount(ring, f[name].ravel().astype(float), nr+2)[:nr+1]/area
-    log("means over circles")
+                v = np.bincount(b[ok], f[name][ok].astype(float), nbin)
+                comp[name][n, h, m > 0] = (v/np.maximum(m, 1))[m > 0]
+    log("means by distance to the cloud edge")
 
     # slice in x through the strongest
     _, k, j, i = taken[0].astype(int)
@@ -135,9 +151,9 @@ def main():
         f["w"] = level(ds, "w", m)[j, ii]
         for name in FIELDS:
             cut[name][m-1] = np.asarray(f[name]).ravel()
-    np.savez_compressed(a.out, time=float(ds["time"][0]), dx=dx, dz=dz, r=np.arange(nr+1)*dx, h=np.arange(-nh, nh+1)*dz,
+    np.savez_compressed(a.out, time=float(ds["time"][0]), dx=dx, dz=dz, distance=np.arange(-inside, outside+1)*dx, n=np.isfinite(comp["w"]).sum(0), h=np.arange(-nh, nh+1)*dz,
                         updrafts=taken, slice_x=np.arange(-2*nr, 2*nr+1)*dx, slice_z=np.arange(1, nz)*dz,
-                        **{"mean_"+f: np.nanmean(v, 0) for f, v in comp.items()}, **{"each_"+f: v.astype(np.float16) for f, v in comp.items()},
+                        **{"mean_"+f: np.nanmean(v, 0) for f, v in comp.items()}, **{"sd_"+f: np.nanstd(v, 0) for f, v in comp.items()},
                         **{"slice_"+f: v for f, v in cut.items()})
     log("written")
 

@@ -2,6 +2,9 @@
 
 \subsection{Species and options}
 
+\nl{ptype} chooses the scheme: 0 no condensation, $q_v$ only (\S\ref{sec:pdef}); 5 Morrison; 6 saturation adjustment alone
+(\S\ref{sec:satadj}). \nl{ptype=1} declares $q_v,q_c,q_r$ but no Kessler process exists, so such a run stops at its start.
+
 \nl{ptype=5} is the two-moment scheme of Morrison et al.\ (2005, 2009) as in cm1-ucla
 (\fn{morrison.F}: \fn{GRAUPEL_INIT}, \fn{MP_GRAUPEL}, \fn{M2005MICRO_GRAUPEL}, \fn{satadj2}).
 It carries ten fields:
@@ -15,8 +18,8 @@ vapour & cloud & rain & ice & snow & graupel/hail & \multicolumn{4}{l}{number co
 \end{center}
 Cloud droplets have a constant number concentration \nl{ndcnst} (cm$^{-3}$). The options are
 \nl{ihail} (0: graupel, 1: hail) and \nl{irain} (warm rain after Khairoutdinov and Kogan 2000, or
-Seifert and Beheng 2001). \nl{ptype=0} carries $q_v$ only; \nl{ptype=1} declares
-$q_v,q_c,q_r$ but no Kessler process exists, so such a run stops at its start.
+Seifert and Beheng 2001). Inside the scheme the constants are those of \fn{morrison.F}; the conversions between $T$, $\theta$ and
+$p$ in the step list below use $R_d$ and $c_p$ of Table~\ref{tab:constants}.
 
 \impl{share/cm1k_config.cpp}{Config::from_namelist (switch on ptype)}
 \impl{microphysics/cm1k_morrison.hpp}{morrison::Options, morrison::Morrison}
@@ -28,11 +31,16 @@ The scheme runs once per step, after the Runge--Kutta stages, as the \fn{adjust}
 (\S\ref{sec:holdover}). For each column (\fn{Column::driver}):
 \begin{enumerate}
 \item $T = (\theta_0+\theta')(\pi_0+\pi')$ is formed and kept with $q_v$;
-\item negative condensate is filled from the vapour of its point, as far as there is vapour, and $T$ rises by the latent heat
-  (\fn{Column::refill}, \nl{fix_clip_water}, on by default as in cm1-ucla since \fn{c07c3ce});
-\item every species is clipped and rescaled to keep the column's mass (\fn{Column::pdefq}): values
+\item negative condensate, which the advection of the held-over tendencies can leave, is filled from the vapour of its point
+  (\fn{Column::refill}, \nl{fix_clip_water}, on by default as in cm1-ucla since \fn{c07c3ce}). For each of $q_c$, $q_r$, $q_i$, $q_s$, $q_g$ in turn that is negative,
+  \begin{equation}
+  \delta = \min(-q_x,\,q_v),\qquad q_x\mathrel{+}=\delta,\quad q_v\mathrel{-}=\delta,\quad T \mathrel{+}= \delta\,\frac{L-R_vT}{c_{vm}},
+  \end{equation}
+  with $L$ the latent heat of condensation for cloud and rain and of sublimation for ice, the form that the scheme uses for
+  condensation at constant volume. Without it the next item makes water wherever the column's sum is negative;
+\item vapour and the five condensate masses, not the number concentrations, are clipped and rescaled to keep the column's mass (\fn{Column::pdefq}): values
   below a threshold (0 for $q_v$, \fn{qsmall} for the others) are set to zero and the column is
-  multiplied by $\sum\rho q^\mathrm{before}/\sum\rho q^\mathrm{after}$, with double-precision sums;
+  multiplied by $\sum\rho q^\mathrm{before}/\sum\rho q^\mathrm{after}$, with double-precision sums. A column whose sum is negative is clipped and not rescaled;
 \item the scheme (\fn{Column::column}, \fn{Column::micro}) applies, level by level, the process
   rates of Morrison's scheme in the Fortran's order: above freezing, autoconversion, accretion,
   self-collection, rain evaporation and the melting of snow and graupel; below freezing in
@@ -51,7 +59,37 @@ The scheme runs once per step, after the Runge--Kutta stages, as the \fn{adjust}
 Surface rain accumulates in \fn{rain} (cm) and its rate in \fn{prate}.
 
 \impl{microphysics/cm1k_morrison_process.cpp}{MorrisonProcess::adjust}
-\impl{microphysics/cm1k_morrison.cpp}{Morrison::driver, Column::driver, Column::pdefq, Column::micro}
+\impl{microphysics/cm1k_morrison.cpp}{Morrison::driver, Column::driver, Column::refill, Column::pdefq, Column::micro}
+
+\paragraph{Falling droplets (RF02, \nl{testcase=5}).} In this case cloud water sediments with the speed of a log-normal
+distribution of droplets, Ackerman et al.\ (2009, their Eq.~7), in place of Morrison's gamma distribution:
+\begin{equation}
+V_c = 1.19\times10^8\Big(\frac{3}{4\pi\rho_wN_c}\Big)^{2/3}(\rho q_c)^{2/3}\,e^{5\ln^2\sigma_g},\qquad \sigma_g=1.5,
+\end{equation}
+with $\rho_w=997$\,kg/m$^3$ and $N_c$ (m$^{-3}$) $=10^6\,$\nl{ndcnst}.
+
+\impl{microphysics/cm1k_morrison.cpp}{Column::micro}
+\impl{microphysics/cm1k_morrison_params.cpp}{Params::init (coefficients fall_c1, fall_c2)}
+
+\subsection{Saturation adjustment alone, \texorpdfstring{\nl{ptype=6}}{ptype=6}}\label{sec:satadj}
+
+This carries vapour and one liquid species \fn{ql} that does not fall (\nl{v_t=0}); DYCOMS RF01 uses it. The \fn{adjust} hook first clips and rescales both species as above
+and then, where $q_l>10^{-12}$ or $q_v>q_{vs}$, iterates at constant density
+\begin{gather}
+\delta = \min\!\left[\frac{q_{vs}-q_v}{1+\dfrac{17.67\cdot243.5\;a\,q_{vs}}{(T-29.65)^2}},\ q_l\right],\qquad a=\frac{L_v(T)-R_vT}{c_{vm}},\\
+q_v\mathrel{+}=\delta,\quad q_l\mathrel{-}=\delta,\quad T\mathrel{-}=a\,\delta,\quad p=\rho(R_d+R_vq_v)T,
+\end{gather}
+with $a$ fixed at its first value and $q_{vs}$ recomputed from the new $T$ and $p$, until $T$ changes by at most $2\,$\fn{tsmall}. A hundred iterations without
+convergence stop the run. $\pi'$ and $\theta'$ follow from the last $p$ and $T$. The change of the state is held over to the next step like Morrison's (\S\ref{sec:holdover}).
+
+\impl{microphysics/cm1k_satadj.cpp}{SaturationAdjustment::adjust (kernel "satadj")}
+
+\subsection{Reflectivity}
+
+The reflectivity follows from the exponential distributions of rain, snow and graupel (Rayleigh, 10\,cm), as in CM1. It is a diagnostic only: \nl{output_dbz=1} writes its column maximum \fn{cref} and the mean
+profile, \nl{output_dbz=2} also the 3-D field \fn{dbz}.
+
+\impl{microphysics/cm1k_reflectivity.hpp}{Reflectivity::dbz, Reflectivity::melting_level}
 
 \subsection{Effective radii for radiation}
 

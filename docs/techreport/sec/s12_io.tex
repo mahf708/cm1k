@@ -2,8 +2,9 @@
 
 \subsection{Output files}
 
-All netCDF files are written collectively through PnetCDF in CDF-5 format, with CM1's file names,
-variable names, units and layout, so that analysis scripts written for CM1 read them.
+All netCDF files are written through PnetCDF, snapshots and restart files collectively, the statistics and profile files by rank 0. Restart files are CDF-5, the others CDF-2, except
+that a snapshot with a variable of 4\,GiB or more is CDF-5. The output has CM1's file names,
+variable names, units and layout, so that analysis scripts written for CM1 read it.
 \begin{center}\small
 \begin{tabular}{L{3.6cm}L{2.3cm}L{8.4cm}}
 \toprule
@@ -12,28 +13,38 @@ File & Interval & Contents\\
 \fn{cm1out_NNNNNN.nc} & \nl{tapfrq} & 2-D and 3-D fields at one time; number 1 is $t=0$. The \nl{output_*} switches choose the variables (\fn{writeout.F}, \fn{writeout_nc.F})\\
 \fn{cm1out_stats.nc} & \nl{statfrq} & domain extremes and integrals (\fn{statpack.F}), chosen by the \nl{stat_*} switches\\
 \fn{cm1out_diag.nc} & \nl{diagfrq} & horizontal means, variances and fluxes, cloud statistics (\fn{domaindiag.F})\\
-\fn{stats.txt} & \nl{statfrq} & a text summary: extremes, Courant number, $\Delta t$, dry mass\\
-\fn{profiles_NNNNNN.txt} & \nl{diagfrq} & means and variances, when built without netCDF\\
+\fn{stats.txt} & \nl{statfrq} & a text summary: step, time, extremes, Courant number, relative error of the dry mass\\
+\fn{profiles_NNNNNN.txt} & \nl{diagfrq} & means and variances, without netCDF (at build time or with \fn{--no-netcdf}); the number is the step\\
 \fn{restart_NNNNNNNN.nc} & \nl{rstfrq} & the restart file (below); \fn{_partNNNN} when split\\
+\fn{parcels_NNNNNNNN.bin} & \nl{tapfrq} & positions of the parcels (\S\ref{sec:parcels}); the number is the step\\
+\fn{cm1k.lock} & & held while a run writes, so that a second run into the same directory stops\\
 \bottomrule
 \end{tabular}
 \end{center}
-A variable that is switched on but not available (not ported, or its process is not in the run)
+An interval of 0 or less means never, where CM1 takes it as every step. A variable that is switched on but not available (not ported, or its process is not in the run)
 is left out and listed at start-up. \fn{cm1k_run --files N} splits each snapshot into $N$ files by
-bands of rows, and \fn{--stripes N} sets the Lustre striping of new files (default: one stripe per
-GB, at most four per node and 128). On Perlmutter, write
+bands of rows, and \fn{--stripes N} sets their Lustre striping (default: one stripe per
+GB, at most four per node and 128; for restart files \fn{--io-hint striping_factor=N}). On Perlmutter, write
 through the \fn{NcFile} wrapper only: PnetCDF 1.12.3 there writes zeros when it converts
 \fn{float} or \fn{int} to \fn{NC_DOUBLE}.
 
-Fields added since the first release: CAPE, CIN, LCL and LFC of a 500\,m mixed-layer parcel in
-the statistics; reflectivity \fn{dbz} and composite \fn{cref} (\nl{output_dbz}); fall speeds
-(\nl{output_fallvel}); running extremes such as \fn{sws} (\nl{output_sws}); 3-D cloud fraction
-and clear-sky fluxes with \nl{output_radten}; horizontal maps at three heights
-(\nl{output_maps}, \nl{map_z1}--\nl{map_z3}, group \fn{\&cm1k}). With \nl{budgets=1} (group
+Beside the model's state the files hold what the processes make. The snapshots have reflectivity \fn{dbz} and composite \fn{cref} (\nl{output_dbz}), the fall speeds of the
+species (\nl{output_fallvel}), RRTMG's heating rates and the main fluxes (\nl{output_radten=1}), all of them with the clear-sky ones (\nl{output_radten=2}; with \nl{output_radten_cldfra} also the 3-D cloud fraction), and horizontal maps at three heights
+(\nl{output_maps}, \nl{map_z1}--\nl{map_z3}, group \fn{\&cm1k}). The profile file \fn{cm1out_diag.nc} has CAPE, CIN, LCL and LFC of a parcel mixed over the
+lowest 500\,m, and the profiles of the large-scale forcing and nudging that are on.
+The state is checked every \nl{statfrq}: a NaN or an infinite value stops the run with the names of the fields.
+
+\paragraph{Running extremes.} Each of \nl{output_sws} (wind speed relative to the ground at the lowest level), \nl{output_svs} (vertical vorticity there), \nl{output_sps} (pressure perturbation there, the
+minimum), \nl{output_srs} and \nl{output_sgs} (rain and graupel there), \nl{output_sus} ($w$ at the first $w$ level at or above 5\,km) and \nl{output_shs} (updraft helicity from 2 to 5\,km) keeps a
+2-D field of the extreme since the start. With a moving grid a second copy (\fn{sws2}, \dots) stays with the ground (\S\ref{sec:forcing}).
+
+\impl{driver/cm1k_swaths.cpp}{Swaths::diagnose, Swaths::update}
+
+\paragraph{Budgets.} With \nl{budgets=1} (group
 \fn{\&cm1k}) cm1k writes domain-mean budgets per process of $\theta$, $q_v$, $u$, $v$, total water
-and energy (\fn{thb_*}, \fn{qvb_*}, \fn{ub_*}, \fn{vb_*}, \fn{wat_*}, \fn{ene_*}). These are
-cm1k's own and not CM1's per-term budgets; they change no result. A NaN in a statistic makes
-its extremes infinite, so a bad state shows in \fn{stats.txt}.
+and energy (\fn{thb_*}, \fn{qvb_*}, \fn{ub_*}, \fn{vb_*}, \fn{wat_*}, \fn{ene_*}), measured where the parts of the step meet, so that the terms add up to the change of the state: damping (for $u$ and $v$ with the
+geostrophic forcing), radiation, sub-grid scheme with the surface fluxes, large-scale forcing with nudging, any other process, the rest of the dynamics, microphysics. These are
+cm1k's own and not CM1's per-term budgets; they change no result.
 
 \impl{driver/cm1k_budget.hpp}{Budget::tendencies, Budget::state}
 
@@ -41,6 +52,20 @@ its extremes infinite, so a bad state shows in \fn{stats.txt}.
 \impl{io/cm1k_statpack.cpp}{statistics}
 \impl{io/cm1k_domaindiag.cpp}{domain_diagnostics}
 \impl{io/cm1k_ncfile.hpp}{NcFile}
+
+\subsection{Parcels}\label{sec:parcels}
+
+With \nl{iprcl=1} cm1k carries Lagrangian parcels. They start at \nl{prcl_start} (s) on a lattice of spacing \nl{prcl_dxy} in the horizontal and \nl{prcl_dz} in the vertical from
+\nl{prcl_z1} to \nl{prcl_z2} (m; group \fn{\&cm1k}, where CM1 sets the first positions in its source). After each step they move with Heun's method,
+\begin{equation}
+\mathbf x^{*}=\mathbf x^n+\Delta t\,\mathbf v(\mathbf x^n),\qquad
+\mathbf x^{n+1}=\mathbf x^n+\tfrac12\Delta t\,[\mathbf v(\mathbf x^n)+\mathbf v(\mathbf x^{*})],
+\end{equation}
+where $\mathbf v$ is the velocity of the last Runge--Kutta stage averaged over its acoustic steps, the one that moves the scalars, interpolated linearly in the three directions. Below the lowest scalar level, with
+\nl{bbc=3}, the horizontal wind is that of a neutral log layer. Parcels wrap around the periodic sides and stay between the ground and the model top. Every rank holds all positions, and a parcel is
+moved by the rank whose cells contain it. The file has the text \fn{cm1kprcl}, the number of parcels (int64), the time (float64), the step and the bytes per real (int32 each), then all $x$, all $y$, all $z$. \nl{prclfrq} must equal \nl{tapfrq}, so positions and snapshots belong together.
+
+\impl{driver/cm1k_parcels.cpp}{Parcels::seed, Parcels::move (kernel "parcels"), Parcels::write}
 
 \subsection{Restart}
 

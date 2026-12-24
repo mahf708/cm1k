@@ -9,6 +9,7 @@
 \usetikzlibrary{arrows.meta,positioning,calc}
 \usepackage{enumitem}
 \usepackage{microtype}
+\DisableLigatures[-]{encoding=T1,family=tt*}
 \usepackage[colorlinks=true,linkcolor=navy,urlcolor=navy,citecolor=navy]{hyperref}
 
 \definecolor{navy}{RGB}{24,42,84}
@@ -31,18 +32,21 @@
 \title{\textbf{cm1k: technical description of the model}\\[4pt]
 \large Equations, discretization, and where each one lives in the code}
 \author{Naser Mahfouz and Maria J. Chinita\\[2pt]\small(draft for the authors' review)}
-\date{cm1k \texttt{main} as of 20 December 2026; oracle \texttt{mchinita/cm1-ucla} at \texttt{78c10fc}}
+\date{cm1k \texttt{main} at \texttt{77b3e2e}, 24 December 2026; oracle \texttt{mchinita/cm1-ucla} at \texttt{f18f4d5}}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
 \noindent cm1k is a C++/Kokkos implementation of the UCLA version of Cloud Model~1 (CM1 r21.0 with
-the UCLA changes), restricted to the configuration used for large-eddy simulation of shallow
-cumulus over the ocean: the Bryan--Fritsch moist compressible equations on a doubly periodic
-C-grid without terrain, a three-stage Runge--Kutta step with split acoustic modes, fifth-order
-upwind or WENO advection, a Deardorff 1.5-order TKE closure, two surface-layer schemes, Morrison
-two-moment microphysics, RRTMG radiation, prescribed large-scale forcing and a translating grid.
+the UCLA changes), restricted to what large-eddy simulation on a flat, doubly periodic domain
+needs: the Bryan--Fritsch moist compressible equations on a C-grid, a three-stage Runge--Kutta
+step with split acoustic modes, fifth-order upwind, WENO or centred advection, a Deardorff
+1.5-order TKE closure, three surface-layer schemes, Morrison two-moment microphysics or
+saturation adjustment alone, RRTMG or a simple longwave scheme, and a translating grid.
+The large-scale forcing is that of a built-in case (BOMEX, RICO, DYCOMS-II RF01 and RF02, the SS11
+stratocumulus-to-cumulus transition, LBA) or is read from files that vary in time: subsidence,
+advection, geostrophic wind, nudging targets, sea-surface temperature and surface fluxes.
 This report states the equations each part solves in the discrete form the code uses, and names
 for every equation the file and function that implement it, so that a reader can go from a
 formula to the loop that computes it. It also lists which namelist options are accepted and which

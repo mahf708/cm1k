@@ -7,20 +7,36 @@ and the forcing profiles, then the 3-D fields.
 \impl{init/cm1k_init.cpp}{initialize_case, init_fields}
 
 \paragraph{Fields.} $u=u_0(z)$, $v=v_0(z)$, $w=0$, $\pi'=0$, $\theta'=0$, $q_v=q_{v0}(z)$, all
-other species zero; then optionally
+other species zero, except that cloud water starts from the base state's $q_{c0}(z)$ where the sounding has a cloud: DYCOMS
+(\nl{isnd=15}), and soundings from \fn{input_sounding} in $\theta_l$ and $q_t$ (\nl{fix_cloud_start=1}, the default). Then optionally
 \begin{itemize}
 \item a warm bubble (\nl{iinit=1}): $\theta' = \cos^2(\pi\beta/2)$\,K for $\beta<1$, with $\beta$ the
   distance from the domain centre at 1400\,m scaled by radii of 10\,km horizontally and 1400\,m
   vertically (\nl{iorigin} sets where $x=0$ is);
-\item random perturbations (\nl{irandp=1}) below 1600\,m (BOMEX) or 1000\,m (other cases):
-  $\theta' \mathrel{+}= 0.1\,(2r-1)$\,K, and for BOMEX also $q_v \mathrel{+}= 2.5\times10^{-5}(2r'-1)$.
+\item random perturbations (\nl{irandp=1}): on every scalar level at or below a height $z_p$, $\theta' \mathrel{+}= a_\theta(2r-1)$ and, where $a_q>0$,
+  $q_v \mathrel{+}= a_q(2r'-1)$, with $r$, $r'$ uniform in $[0,1)$. \nl{pert_ztop} (m), \nl{pert_th_amp} (K) and \nl{pert_qv_amp} (g/kg) set the three; without them
+  they are
+  \begin{center}\small
+  \begin{tabular}{lccc}
+  \toprule
+  Case & $z_p$ (m) & $a_\theta$ (K) & $a_q$ (g/kg)\\
+  \midrule
+  \nl{testcase=0} & all levels & 0.25 & 0\\
+  BOMEX (3) & 1600 & 0.1 & 0.025\\
+  MAGPIE composite (17) & none: \nl{pert_ztop} must be given & 0.1 & 0.025\\
+  LBA (20) & 1000 & 0.1 & 0.1\\
+  RICO, DYCOMS, SS11 (7, 4, 5, 16) & 1000 & 0.1 & 0\\
+  \bottomrule
+  \end{tabular}
+  \end{center}
 \end{itemize}
-Pressure and density follow from the equation of state. With TKE, BOMEX starts from
-$e = \max(0, 1-z/3000\,\mathrm{m})$\,m$^2$s$^{-2}$, other cases from zero.
+Pressure and density follow from the equation of state. With TKE, \nl{testcase} 3 and 17 start from
+$e = \max(0, 1-z/3000\,\mathrm{m})$\,m$^2$s$^{-2}$, 4 and 5 from 1\,m$^2$s$^{-2}$, the others from zero; $e$ is zero at the model top, and at the ground it has the
+value of the $w$ level above.
 
 \paragraph{Random numbers.} The Fortran draws its perturbations with gfortran's
-\fn{random_number} from a fixed seed, over the whole domain on every rank, $i$ fastest, two numbers
-per point for BOMEX. cm1k reproduces that generator (xoshiro256**) and its seeding exactly, so it
+\fn{random_number} from a fixed seed, over the whole domain on every rank, $i$ fastest, over $0{:}n_x{+}1$ and $0{:}n_y{+}1$ ($n_x{+}2$ and $n_y{+}2$ with \nl{testcase=0}). It draws two numbers
+per point where vapour is perturbed, two with \nl{testcase=0} (the second is not used), and one otherwise. cm1k reproduces that generator (xoshiro256**) and its seeding exactly, so it
 starts from the same perturbations as the Fortran. Each rank jumps directly to its own part of the
 sequence: the generator's state update is linear over GF(2), so a jump of any length is a
 $256\times256$ bit-matrix product (\fn{FortranRandom::skip}), and start-up does not grow with
@@ -55,9 +71,10 @@ $\theta$ and $q$ are advanced). A periodic direction with one rank is a local co
 \impl{share/cm1k_comm.cpp}{HaloExchange::start, HaloExchange::end}
 
 \paragraph{Exact global sums.} Sums that feed back into the state (the dry mass of
-\S\ref{sec:mass}) must not depend on the order of addition, or a different rank count or GPU
+\S\ref{sec:mass}, the domain means of \S\ref{sec:means}) must not depend on the order of addition, or a different rank count or GPU
 schedule would change the bits. \fn{ExactSum} splits each term $v\in[0,2^7)$ exactly into a high
-part with 24 fractional bits and a low part with 36 more, each accumulated in a 64-bit integer;
+part with 24 fractional bits and a low part with 36 more, each accumulated in a 64-bit integer, with a third integer for what the high one cannot hold in the
+sum over ranks;
 integer addition is associative, so the result is the same for any order, decomposition or
 device. Resolution is $2^{-60}$; \fn{sum_blocks} splits a sum into blocks of at most $2^{27}$
 terms and carries between them, so domains of any size are summed without overflow.
@@ -67,8 +84,8 @@ terms and carries between them, so domains of any size are summed without overfl
 
 \paragraph{Other ingredients of reproducibility.}
 \begin{itemize}
-\item \fn{share/cm1k_libm.hpp}: \fn{exp}, \fn{log} and \fn{pow} with glibc's algorithms in
-  both precisions, so that the device gives the bits of the CPU build.
+\item \fn{share/cm1k_libm.hpp}: \fn{exp}, \fn{log}, \fn{pow} with glibc's algorithms in
+  both precisions, and \fn{atan} in single, so that the device gives the bits of the CPU build.
 \item No fused multiply-add in device code unless \fn{CM1K_DEVICE_FMA=ON}.
 \item Each kernel evaluates its expression in the Fortran's order. Iteration-space tiling
   (\fn{box3}: 128$\times$2$\times$1 on HIP, 64$\times$4$\times$1 on CUDA) changes only the speed.
