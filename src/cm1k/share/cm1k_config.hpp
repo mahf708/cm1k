@@ -103,6 +103,7 @@ struct Config {
     Real cnstcd = 0, cnstce = 0, cnst_shflx = 0, cnst_lhflx = 0, cnst_znt = 0, cnst_ust = 0;
     Real tsk0 = 0;            // sea-surface temperature
     Real qsat_factor = 1;     // sfc_qsat_factor: saturation specific humidity over the sea relative to fresh water (salt: 0.98)
+    Real z0h = 0;             // sfc_z0h (&cm1k), sfcmodel = 3: roughness length for heat and moisture; 0: that of the scheme
   } surface;
   // RRTMG (radiation/cm1k_radiation.hpp); read if radopt = 2
   struct Radiation {

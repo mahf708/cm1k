@@ -1,7 +1,7 @@
 \section{Sub-grid turbulence}\label{sec:sgs}
 
-cm1k has CM1's 1.5-order TKE closure (Deardorff 1980; \nl{sgsmodel=1}) with the UCLA change that
-TKE diffuses with twice the eddy viscosity. The process \fn{Sgs} has two halves: at the end of a
+cm1k has CM1's 1.5-order TKE closure (Deardorff 1980; \nl{sgsmodel=1}) with the UCLA correction of
+its vertical diffusion: TKE diffuses with $2K_m$ in every direction, as in stock CM1, but the implicit vertical part takes $K_{mv}$ where r21.0 takes $K_{mh}$. The process \fn{Sgs} has two halves: at the end of a
 step (\fn{Sgs::diagnose}) it computes the eddy viscosities, the stresses and the TKE source from
 the new state; at the start of the next step (\fn{Sgs::add_tendencies}) it turns them into
 tendencies of $e$, $u$, $v$, $w$, $\theta$ and every water species.
@@ -137,8 +137,8 @@ Points to note when reading these kernels:
 \item The vertical diffusion of $w$ uses $K_{mh}$, as in the Fortran; with \nl{tconfig=1} this
   is the same array as $K_{mv}$. With \nl{tconfig=2} they differ, and \nl{fix_wdiff=1} (group
   \fn{\&cm1k}) uses $K_{mv}$.
-\item TKE diffuses with $2K_m$ (UCLA change A1), and with \nl{bbc=3} no TKE flux crosses the
-  surface; with \nl{bbc=1} the flux between levels 1 and 2 is included. The flux through the uppermost layer, towards $e=0$ at the top, always is; it is explicit.
+\item TKE diffuses with $2K_{mh}$ in the horizontal and $2K_{mv}$ in the vertical, and with \nl{bbc=3} no TKE flux crosses the
+  surface (both are change A1 in cm1-ucla's \fn{CHANGES_vs_r21.0.md}); with \nl{bbc=1} the flux between levels 1 and 2 is included. The flux through the uppermost layer, towards $e=0$ at the top, always is; it is explicit.
 \item The surface fluxes $F_\theta$ (\fn{thflux}) and $F_{q_v}$ (\fn{qvflux}) of
   \S\ref{sec:surface} enter $\theta$ and $q_v$ only, as $\Delta t\,\rho_f(1)F\,m_h(1)/(\rho\Delta z)$
   in the right-hand side of the lowest level, when \nl{bbc=3} and \nl{isfcflx=1}.

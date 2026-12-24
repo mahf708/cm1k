@@ -46,5 +46,6 @@ if (Python3_FOUND)
   # python3 is looked up when the test runs: GPU CI configures on one machine and tests on another, with Python elsewhere
   add_test(NAME check_private_inputs COMMAND env python3 ${CMAKE_SOURCE_DIR}/scripts/test_check_private_inputs.py)
   add_test(NAME iop2cm1k COMMAND env python3 ${CMAKE_SOURCE_DIR}/scripts/iop/test_iop2cm1k.py)
-  set_tests_properties(iop2cm1k PROPERTIES SKIP_RETURN_CODE 77)   # without numpy and scipy
+  add_test(NAME astex_make_case COMMAND env python3 ${CMAKE_SOURCE_DIR}/scripts/astex/test_make_case.py)
+  set_tests_properties(iop2cm1k astex_make_case PROPERTIES SKIP_RETURN_CODE 77)   # without numpy and scipy
 endif()

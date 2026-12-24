@@ -54,6 +54,11 @@ Config::Surface read_surface(const Config& c, const Namelist& nl) {
   s.qsat_factor = nl.getr("sfc_qsat_factor", 1.0_r);
   if (!(s.qsat_factor > 0.0_r && s.qsat_factor <= 1.0_r)) throw std::runtime_error("cm1k: sfc_qsat_factor must be above 0 and at most 1");
   if (s.tsk0 < 100.0_r) throw std::runtime_error("cm1k: tsk0 is less than 100 K");
+  if (nl.has("sfc_z0h")) {
+    s.z0h = nl.getr("sfc_z0h");
+    if (s.sfcmodel != 3) throw std::runtime_error("cm1k: sfc_z0h needs sfcmodel = 3");
+    if (!(s.z0h >= 0.0_r && s.z0h <= 0.1_r)) throw std::runtime_error("cm1k: sfc_z0h is a roughness length in m: 0 (that of the scheme) to 0.1");
+  }
   if (s.sfcmodel == 1) {
     s.cecd = nl.geti("cecd");
     s.set_flx = nl.geti("set_flx"); s.set_ust = nl.geti("set_ust");

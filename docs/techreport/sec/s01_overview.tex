@@ -58,7 +58,7 @@ Directory & Contents & Fortran origin\\
 
 \subsection{One time step}\label{sec:step}
 
-\fn{Model::step} (\fn{driver/cm1k_model.cpp}) is the whole step. Its order is CM1's main loop:
+\fn{Model::step} (\fn{driver/cm1k_model.cpp}) is the whole step. Its order is that of CM1's main loop, except that the surface scheme comes before the radiation (\S\ref{sec:surface}):
 
 \begin{enumerate}
 \item \fn{TimeControl::begin_step}: decide which output is due at the end of this step.

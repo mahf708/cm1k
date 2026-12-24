@@ -433,7 +433,7 @@ void Output::put_config(NcFile& f) const {
       {"cgs1", g.cgs1}, {"cgs2", g.cgs2}, {"cgs3", g.cgs3}, {"cgt1", g.cgt1}, {"cgt2", g.cgt2}, {"cgt3", g.cgt3}, {"rd", k.rd}, {"rv", k.rv},
       {"cp", k.cp}, {"g", k.g}, {"p00", phys::p00}, {"lv1", k.lv1}, {"lv2", k.lv2}};
   for (const auto& [n, v] : reals) f.att(G, n, float(v));
-  for (const char* n : {"ctrlat", "ctrlon", "cnst_znt", "dtrad", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm", "sfc_qsat_factor"}) if (m_nl.has(n)) f.att(G, n, float(m_nl.getr(n)));
+  for (const char* n : {"ctrlat", "ctrlon", "cnst_znt", "dtrad", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm", "sfc_qsat_factor", "sfc_z0h"}) if (m_nl.has(n)) f.att(G, n, float(m_nl.getr(n)));
 }
 
 #ifdef CM1K_HAVE_MPI

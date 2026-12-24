@@ -22,6 +22,7 @@
 | [17](17_magpie.md) MAGPIE | Does the composite case run, with the Fortran's bits? | yes on a CPU, in both precisions, also with forcing that changes in time; with made-up inputs GPUs give the bits of the CPU |
 | [19](19_dycoms.md) DYCOMS-II RF01, RF02 | Do the two stratocumulus cases run, with the Fortran's bits? | yes, on CPUs and GPUs; water path and entrainment of RF02 are within the observations, its surface rain is ten times too weak; RF01 entrains 40% too fast |
 | [20](20_lba.md) LBA | Does shallow-to-deep convection over land run, with the Fortran's bits? | yes, in both precisions, with storms |
+| [21](21_astex.md) ASTEX | Does the drizzling transition of the GASS/EUCLIPSE intercomparison run, and does it agree with its six LES? | it runs; the 40 h runs are on their way |
 
 Later reports correct earlier ones; a correction is marked with its date or a link in the earlier report.
 
