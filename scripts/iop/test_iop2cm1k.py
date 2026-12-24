@@ -110,6 +110,10 @@ with tempfile.TemporaryDirectory() as tmp:
         make(d/"iop.nc", **make_args)
         out = run(d, *args, ok=False)
         check(f"{what}: {out}", message in out)
+    make(d/"iop.nc")
+    run(d, "--hours", 6, "--top", 4000); one = profiles(o/"lsforce_tv.dat")[3]
+    run(d, "--hours", 6, "--top", 4000, "--omega-scale", 100); two = profiles(o/"lsforce_tv.dat")[3]
+    check("scale of omega", np.allclose(two[:, :, 0], 100*one[:, :, 0], rtol=1e-6) and (two[:, :, 1:] == one[:, :, 1:]).all())
     # levels in hPa; SST in degrees Celsius from a file with a record of zeros after the case, as that of MAGIC
     make(d/"iop.nc")
     run(d, "--hours", 6, "--top", 4000); pa = (o/"lsforce_tv.dat").read_text()

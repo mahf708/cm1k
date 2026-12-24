@@ -207,6 +207,7 @@ def parse(argv):
     p.add_argument("--advection", choices=("horizontal", "total", "none"), default="horizontal",
                    help="horizontal: divT, divq, and omega as subsidence; total: divT3d, divq3d, which hold the vertical part, and no subsidence; none: omega only")
     p.add_argument("--no-subsidence", action="store_true", help="wls = 0 with --advection horizontal")
+    p.add_argument("--omega-scale", type=float, default=1.0, help="factor on omega: 100 for a file that holds hPa/s under the name of Pa/s")
     p.add_argument("--steady", action="store_true", help="forcing, targets and surface of the start time for the whole run")
     p.add_argument("--geostrophic", choices=("file", "wind", "none"), default="none",
                    help="ug, vg: u_ls and v_ls of the file; its wind; none: no Coriolis force (fcor = 0)")
@@ -246,7 +247,7 @@ def main(argv=None):
     elif a.advection == "total": dT, dq = var("divT3d", "--advection total"), var("divq3d", "--advection total")
     else: dT, dq = zero, zero
     sinks = a.advection != "total" and not a.no_subsidence
-    omega = var("omega", "subsidence (or give --no-subsidence)") if sinks else zero
+    omega = var("omega", "subsidence (or give --no-subsidence)")*a.omega_scale if sinks else zero
     u, v = var("u", "the sounding"), var("v", "the sounding")
     ug, vg = (var("u_ls", "--geostrophic file"), var("v_ls", "--geostrophic file")) if a.geostrophic == "file" else (u, v)
 

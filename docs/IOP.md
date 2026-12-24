@@ -15,7 +15,7 @@ A value that comes later in a namelist replaces an earlier one.
 
 | Choice | Options |
 |---|---|
-| Vertical advection | `--advection horizontal` (default): `divT`, `divq`, and `omega` as subsidence. `total`: `divT3d`, `divq3d`, no subsidence. `none`: `omega` only. `--no-subsidence` |
+| Vertical advection | `--advection horizontal` (default): `divT`, `divq`, and `omega` as subsidence. `total`: `divT3d`, `divq3d`, no subsidence. `none`: `omega` only. `--no-subsidence`; `--omega-scale 100` for a file with hPa/s |
 | Coriolis force | `--geostrophic none` (default: `fcor = 0`), `file` (`u_ls`, `v_ls`), `wind` (`u`, `v`) |
 | Nudging of the domain mean | `--nudge-uv H`, `--nudge-tq H` (hours), `--nudge-tq-above Z1 Z2` |
 | Surface | `Tg`, `--sst-file` or `--sst`; `--fluxes` writes `sfcflux_tv.dat` from `shflx` and `lhflx` |
@@ -32,6 +32,8 @@ The case scripts of the library (`DPxx_SCREAM_SCRIPTS`) say which of these a cas
 - **Forcing and targets** are written every 20 m up to 1 km, then every 2% of the height, up to `--top`. `input_sounding` keeps the file's own levels
   to its top, because the radiation uses the part above the model.
 - **Time** is linear between the times of the file. The run must lie inside them.
+- **Not checked:** units that a file states wrongly. Compare the summary that the script prints with the paper of the case. The two GOAMAZON pulse files
+  seem to hold `omega` in hPa/s, labelled Pa/s (GoAmazon thread, 24 December 2026).
 - Missing values, a file that ends too low or too early, and wrong units stop the script. Nothing is extrapolated upward.
 
 Tests: `scripts/iop/test_iop2cm1k.py`, an isothermal atmosphere with known answers.
