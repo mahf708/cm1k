@@ -102,7 +102,8 @@ no error found in the pressure solver, the signs or the integral.
 
 - **The size of the dynamic term**, 3.5 in the paper against 1.23 ± 0.33. Leads, each with a test queued on Frontier:
   - *Dry pressure forces taken 50 m too low.* The archived `ShellAnalysis.ipynb` computes the dry pressure forces twice under the same file names. The second version is on the middle of the layers, and `TrajectoryInterpolation.ipynb` reads it as if on
-    their boundaries. There is no second version for the wet season. This would change the dry work alone, as seen; whether the paper used it we cannot tell.
+    their boundaries. There is no second version for the wet season. This would change the dry work alone, as seen. But in the saved notebook the second version has no
+    execution number and the first one has, so it was not run in that session; it may never have been used.
   - *Mean pressure of a level.* Their matrix is singular for it. An error there moves work between effective buoyancy and the dynamic term.
   - *Other parcels*: released at the start of the run, in a quarter of the domain. They have 1.8 times as many deep parcels in the dry as in the wet season, we have as many in both.
 - **50 m.** Both spin-ups are at 8 of 10 h on Frontier. Same physics, same analysis, shells of a fixed width in metres.
