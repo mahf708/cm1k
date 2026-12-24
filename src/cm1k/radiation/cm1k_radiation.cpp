@@ -365,11 +365,7 @@ void Radiation::update_above(const Model& m) {
   std::vector<Real> x[4];
   for (int q = 0; q < 4; ++q)
     for (std::size_t k = 0; k < f.z.size(); ++k) x[q].push_back(Real((q == 0 ? 0.01 : 1.0)*((1.0-a)*f.profile(q, n)[k]+a*f.profile(q, later)[k])));
-  const double top = double(m.grid().zh.to_host()(m.grid().b.nk));
-  std::size_t first = 0;                         // the last level at or below the highest one of the model
-  while (first + 1 < f.z.size() && f.z[first + 1] <= top) ++first;
-  const auto from = [&](const std::vector<Real>& v) { return std::vector<Real>(v.begin() + long(first), v.end()); };
-  m_scheme->set_background(from(x[0]), from(x[1]), from(x[2]), x[0], x[3]);
+  m_scheme->set_background(x[0], x[1], x[2], x[0], x[3]);     // looked up by pressure, above the model top only
 }
 
 void Radiation::call(Model& m) {

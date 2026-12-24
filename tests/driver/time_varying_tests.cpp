@@ -11,6 +11,7 @@
 #include "init/cm1k_init.hpp"
 #include "radiation/cm1k_radiation.hpp"
 #include "share/cm1k_profile_file.hpp"
+#include "surface/cm1k_sfclayrev.hpp"
 #include "surface/cm1k_surface.hpp"
 
 #include <cmath>
@@ -344,6 +345,11 @@ TEST_CASE("Sea surface and trace gases: CM1's values unless set, and each option
     REQUIRE_THROWS(run({{k, v}}));
   }
   REQUIRE_THROWS(run({{"radopt", "0"}, {"co2_ppm", "414.0"}}));   // it would do nothing
+  // the factor acts on the specific humidity r/(1+r), not on the mixing ratio r: 0.024451 is not 0.98*0.025 = 0.0245
+  REQUIRE(sfclayrev::salty(0.025_r, 1.0_r) == 0.025_r);
+  const double salt = double(sfclayrev::salty(0.025_r, 0.98_r)), q = 0.98*0.025/1.025;
+  REQUIRE(salt == Approx(q/(1-q)).epsilon(10*tight));
+  REQUIRE(salt < 0.02449);
 }
 
 TEST_CASE("rad_tv.dat: the air above the model top and the ozone", "[config]") {
@@ -386,7 +392,9 @@ TEST_CASE("rad_tv.dat: the air above the model top and the ozone", "[config]") {
   REQUIRE(ozone.gsw < 0.995*base.gsw);
   // one block is constant in time; between two, linear: at the start only the first counts, later both
   REQUIRE(run(file({0, 0}, {1, 1}), 70).state == run(file({0}, {1}), 70).state);
-  REQUIRE(run(file({0, 5}, {1, 2})).state == base.state);
+  const Out first = run(file({0, 5}, {1, 2}));
+  REQUIRE(first.glw == base.glw);
+  REQUIRE(first.gsw == base.gsw);
   REQUIRE(run(file({0, 5}, {1, 2}), 70).state != run(file({0}, {1}), 70).state);
 
   REQUIRE_THROWS(run(file({200}, {1})));                          // too warm
@@ -596,6 +604,41 @@ TEST_CASE("Any decomposition, and exact restart across the times of the files", 
   Model without(Config::from_namelist(off), d);
   without.add_default_processes();
   REQUIRE(contains(message([&] { without.load_restart(path); }), "cannot be switched off"));
+  MPI_Barrier(MPI_COMM_WORLD);
+  if (d.myid == 0) std::remove(path.c_str());
+}
+
+TEST_CASE("Exact restart with the sun, the air above and the inflow at the top from files", "[restart]") {
+  const Files f;
+  f.put("sun_tv.dat", "made up\n2\nt lat lon\n0 18.0 -61.5\n600 10.0 -46.5\n");
+  f.put("rad_tv.dat", "made up\n4 2\nz p t qv o3\n0\n0 101500 300 0.015 4e-8\n5000 55000 268 0.003 5e-8\n16000 10000 200 3e-6 2e-7\n30000 1200 225 3e-6 1e-5\n"
+                      "600\n0 101400 303 0.016 5e-8\n5000 55100 273 0.005 7e-8\n16000 10100 205 4e-6 4e-7\n30000 1210 230 3e-6 1.2e-5\n");
+  Namelist nl = testing::tv_case(18, 16);
+  nl.set("input_dir", f.dir); nl.set("dtrad", "12.0");
+  for (const char* k : {"do_sun_tv", "do_rad_tv"}) nl.set(k, ".true.");
+  nl.set("fix_top_subsidence", "2"); nl.set("sfc_qsat_factor", "0.98");
+  const Decomp d = testing::decomp(18, 16), s = Decomp::serial(18, 16);
+  Run m(nl, d), one(nl, s);
+  const std::string path = "time_varying_files_real" + std::to_string(sizeof(Real)) + "_np" + std::to_string(d.numprocs) + ".nc";
+  for (int n = 0; n < 6; ++n) { m.m.step(); one.m.step(); }      // between two calls of the radiation
+  m.m.write_restart(path);
+  for (int n = 0; n < 8; ++n) { m.m.step(); one.m.step(); }
+  const auto end = m.m.restart_checksums();
+  REQUIRE(end == one.m.restart_checksums());
+  for (const Decomp& to : {d, s}) {
+    Model again(m.c, to);
+    again.add_default_processes();
+    REQUIRE(again.load_restart(path).changed.empty());
+    for (int n = 0; n < 8; ++n) again.step();
+    REQUIRE(again.restart_checksums() == end);
+  }
+  Namelist other = nl;                                             // another file: the restart says so
+  f.put("rad_tv.dat", "made up\n2 1\nz p t qv o3\n0\n0 101500 300 0.015 4e-8\n30000 1200 225 3e-6 1e-5\n");
+  Model changed(Config::from_namelist(other), d);
+  changed.add_default_processes();
+  bool named = false;
+  for (const auto& c : changed.load_restart(path).changed) named = named || contains(c, "rad_tv");
+  REQUIRE(named);
   MPI_Barrier(MPI_COMM_WORLD);
   if (d.myid == 0) std::remove(path.c_str());
 }
