@@ -155,6 +155,7 @@ and prints a line if it differs from the file's: set the old value to continue a
 | `rad_index_seeds` | random cloud samples from the column's number, not from its pressure (report 07) |
 | `fix_swddni` | retired 22 Dec 2026: no effect but a warning, since `swddni` is bounded ([cm1-ucla 6](https://github.com/mchinita/cm1-ucla/issues/6)) |
 | `tke_shear` | 1: shear production of sub-grid TKE as in CM1 r21.1 and r22.0 (viscosity at the w level times averaged squared strain); 0: as in r21.0 and cm1-ucla (stress times strain). `epst` in the output is the latter in both (report 04) |
+| `rain_fall` | Morrison, 1: the fall speed of rain is the one that belongs to `irain` (Khairoutdinov-Kogan or Seifert-Beheng), half of Morrison's or less for drizzle below 0.1 mm; evaporation, accretion and ice processes unchanged; 0: Morrison's 842 D^0.8 |
 | `fix_wdiff` | vertical diffusion of w with the vertical viscosity, if `tconfig = 2` ([report 04](reports/04_turbulence_surface.md)) |
 | `fix_free_slip` | **on by default** (cm1-ucla `1915afa`): no stress at a free-slip boundary; 0 copies the stress of the next level (report 04) |
 | `fix_clip_water` | **on by default** since 23 Dec 2026 (cm1-ucla `c07c3ce`), Morrison only: negative condensate is refilled from the vapour of its point, with the latent heat, before CM1's clipping (`pdefq`) makes water; 0: CM1's clipping alone, as in all runs before that date ([issue 41](https://github.com/mahf708/cm1k/issues/41)) |

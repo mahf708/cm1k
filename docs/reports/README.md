@@ -22,7 +22,7 @@
 | [17](17_magpie.md) MAGPIE | Does the composite case run, with the Fortran's bits? | yes on a CPU, in both precisions, also with forcing that changes in time; with made-up inputs GPUs give the bits of the CPU |
 | [18](18_gate_rce.md) GATE giga-LES and RCE | Do the two deep-convection cases of E3SM run as in their papers? | GATE at 1600 to 400 m has the paper's rain and surface fluxes, 5 to 9% less CAPE; its forcing file already holds the radiative cooling, so the case runs without a radiation scheme. 100 m and RCE to come |
 | [19](19_dycoms.md) DYCOMS-II RF01, RF02 | Do the two stratocumulus cases run, with the Fortran's bits? | yes, on CPUs and GPUs; water path and entrainment of RF02 are within the observations, its surface rain is ten times too weak, partly because drizzle falls too fast in Morrison; RF01 entrains 40% too fast, through mixing at the inversion |
-| [20](20_lba.md) LBA | Does shallow-to-deep convection over land run, with the Fortran's bits? | yes, in both precisions, with storms |
+| [20](20_lba.md) LBA | Does shallow-to-deep convection over land run, with the Fortran's bits? | yes, in both precisions, with storms; at 154 km and 100 m its clouds reach 12 km as in Khairoutdinov and Randall (2006), up to an hour later |
 | [21](21_astex.md) ASTEX | Does the drizzling transition of the GASS/EUCLIPSE intercomparison run, and does it agree with its six LES? | it runs; the 40 h runs are on their way |
 
 Later reports correct earlier ones; a correction is marked with its date or a link in the earlier report.
