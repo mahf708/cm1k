@@ -250,6 +250,8 @@ TEST_CASE("Options of the radiation that are not ported are refused", "[radiatio
   REQUIRE(fails({{"dtrad", "0.0"}}));
   REQUIRE(fails({{"rad_fixed_sza", ".true."}, {"rad_sza_deg", "90.0"}}));
   REQUIRE(fails({{"rad_fixed_sza", ".true."}, {"rad_sza_deg", "-1.0"}}));
+  REQUIRE(fails({{"rad_fixed_sza", ".true."}, {"rad_sza_deg", "42.05"}, {"do_sun_tv", ".true."}}));
+  REQUIRE(fails({{"radopt", "0"}, {"rad_rcemip_ozone", "1"}}));
   REQUIRE(fails({{"rad_clearsky", ".true."}}));
   REQUIRE(fails({{"month", "13"}}));
   REQUIRE(fails({{"bbc", "1"}, {"sfcmodel", "0"}}));

@@ -97,6 +97,7 @@ Config::Radiation read_radiation(const Config& c, const Namelist& nl) {
     if (!(*x >= 0.0_r && *x <= 1.0e4_r)) throw std::runtime_error(std::string("cm1k: ") + name + " must be 0 to 10000 (parts per million by volume)");
   }
   if (nl.getb("do_sun_tv", false)) {
+    if (r.fixed_sza) throw std::runtime_error("cm1k: do_sun_tv moves the sun and rad_fixed_sza holds it, so only one of them can be set");
     const std::string path = nl.input_path("sun_tv.dat");
     const auto s = SeriesFile::read_columns(path, {"lat", "lon"});
     for (std::size_t n = 0; n < s[0].t.size(); ++n) {
@@ -324,7 +325,7 @@ Config Config::from_namelist(const Namelist& nl) {
   if (const int fs = nl.geti("rad_full_sun", 1); fs != 0 && fs != 1)
     throw std::runtime_error("cm1k: rad_full_sun must be 0 (stock RRTMG) or 1 (corrected), not " + std::to_string(fs));
   if (c.radopt != 0) c.radiation = read_radiation(c, nl);
-  else for (const char* k : {"do_sun_tv", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm"})
+  else for (const char* k : {"do_sun_tv", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm", "rad_rcemip_ozone"})
     if (k == std::string("do_sun_tv") ? nl.getb(k, false) : nl.has(k)) throw std::runtime_error(std::string("cm1k: ") + k + " needs radopt = 2");
   return c;
 }

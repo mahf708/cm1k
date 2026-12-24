@@ -154,7 +154,8 @@ def rce(a):
     zf = [0.0]+[0.5*(x+y) for x, y in zip(RCE_Z, RCE_Z[1:])]+[33250.0]
     return zf, dict(COMMON, icor=0, lspgrad=0, radopt=2, dtrad=300.0, year=2000, month=1, day=1, hour=0, minute=0, second=0, tsk0=float(a.sst),
                     timax=86400.0*a.days, rdalpha=1/3600.0, zd=25000.0, pert_ztop=400.0, pert_th_amp=0.1, dtl=min(6.0, 6.0*a.dx/1000.0), statfrq=3600.0, diagfrq=3600.0,
-                    tapfrq=86400.0, rstfrq=432000.0, rad_fixed_sza=".true.", rad_sza_deg=42.05, rad_fixed_solcon=551.58, rad_rcemip_ozone=1)
+                    tapfrq=86400.0, rstfrq=432000.0, rad_fixed_sza=".true.", rad_sza_deg=42.05, rad_fixed_solcon=551.58, rad_rcemip_ozone=1,
+                    sfc_albedo=0.07, co2_ppm=348.0, ch4_ppm=1.65, n2o_ppm=0.306)
 
 
 NEW = {"pert_ztop": "param2", "pert_th_amp": "param2", "rad_fixed_sza": "param11", "rad_sza_deg": "param11", "rad_fixed_solcon": "param11",

@@ -135,6 +135,10 @@ Fortran names, no valid halo, kept in the restart file:
 stock RRTMG leaves dark under a model top below about 12 km get their sunlight (report 07). 0 gives stock CM1.
 The hour angle counts `minute` and `second` of the start, as cm1-ucla does since `e640474`.
 
+`rad_fixed_sza`, `rad_sza_deg`, `rad_fixed_solcon` (`&param11`, as in cm1-ucla `a80574e`): the sun stands still at this zenith angle (0 up to, not including, 90 degrees),
+with this solar constant if it is above 0 (W/m2).
+RRTMG needs a model top at 4.5 hPa or more. Its longwave part takes at least two layers above the top; CM1 would take one between 4.5 and 6 hPa, and divide by zero.
+
 `CM1K_RRTMG_DATA_DIR` is where `RRTMG_LW_DATA` and `RRTMG_SW_DATA` are, if not in the working directory;
 `CM1K_RRTMG_SCRATCH_GIB` limits the memory of a call.
 
@@ -162,6 +166,7 @@ and prints a line if it differs from the file's: set the old value to continue a
 | `sfc_albedo`, `sfc_emiss` | of the sea, for the radiation; CM1 takes 0.08 and 0.98 from `LANDUSE.TBL` |
 | `sfc_qsat_factor` | saturation humidity at the sea surface relative to fresh water (0.98 for salt water); 1 in CM1. Both surface schemes |
 | `co2_ppm`, `ch4_ppm`, `n2o_ppm` | parts per million by volume for RRTMG; CM1 takes CO2 from the year (414 in 2020) and 1.774 and 0.319 for the others |
+| `rad_rcemip_ozone` | 1: RRTMG takes the ozone of RCEMIP (Wing et al. 2018, their equation 1), a function of pressure alone, instead of the annual mean of CM1's table. The CFCs stay as in CM1 |
 | `budgets` | budgets of theta, vapour, wind, water and energy in the output ([report 06](reports/06_io.md)). Changes no results |
 
 `input_dir` (or `cm1k_run --input-dir DIR`): the directory of the input files of the case, if not that of the namelist ([MAGPIE.md](MAGPIE.md)).
