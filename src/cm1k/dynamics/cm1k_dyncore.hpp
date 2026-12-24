@@ -47,6 +47,7 @@ public:
 
   // Domain means at the start of the step, set by begin_tendencies() with irdamp = 2 or nudging
   const DomainMeans& means() const { return m_means; }
+  void set_above(Real theta, Real qv, Real u, Real v) { m_adv.set_above(theta, qv, u, v); }
 
   // Levels where species n (1..numq) of the "a" arrays is not zero on some rank
   const Levels& species_levels(int n) const { return m_now[n - 1]; }

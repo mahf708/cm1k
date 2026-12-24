@@ -110,5 +110,5 @@ cm1k_validate . init --tol 0;  cm1k_validate . stages 1 2 12 --tol 0;  cm1k_vali
 - The high-frequency output (`hifrqfrq`, `hf_*`) is not ported. With `adapt_dt = 1` the time step also ends on output times, so set
   `hifrqfrq` to a negative number in the Fortran for a comparison bit for bit.
 - Not ported, and refused: `do_lsforce`, `do_qrfrc`, `rad_fixed_sza`, `rad_clearsky`.
-- `do_lsforce_tv` works with `testcase` 0 or 17 only, as in the Fortran.
+- `do_lsforce_tv` works with `testcase` 0 or 17 only, as in the Fortran. Cases from public data use 0; it takes radiation and `snd_thl_qt` too.
 - cm1k has no reader for the Fortran's restart files. It starts from the initial state, or from its own restart files.

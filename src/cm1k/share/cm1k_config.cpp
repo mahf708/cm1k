@@ -51,6 +51,8 @@ Config::Surface read_surface(const Config& c, const Namelist& nl) {
   if (s.lu0 != 16 && !(s.lu0 == 13 && s.sfcmodel == 5)) unported("lu0 = " + std::to_string(s.lu0) + " (only 16, and 13 with sfcmodel = 5)");
   require(nl, "pertflx", 0);
   if (nl.getr("xland0") != 2.0_r) unported("xland0 /= 2 (land)");
+  s.qsat_factor = nl.getr("sfc_qsat_factor", 1.0_r);
+  if (!(s.qsat_factor > 0.0_r && s.qsat_factor <= 1.0_r)) throw std::runtime_error("cm1k: sfc_qsat_factor must be above 0 and at most 1");
   if (s.tsk0 < 100.0_r) throw std::runtime_error("cm1k: tsk0 is less than 100 K");
   if (nl.has("sfc_z0h")) {
     s.z0h = nl.getr("sfc_z0h");
@@ -101,6 +103,35 @@ Config::Radiation read_radiation(const Config& c, const Namelist& nl) {
   r.fix_swddni = nl.geti("fix_swddni", 0) != 0;
   r.index_seeds = nl.geti("rad_index_seeds", 0) != 0;
   r.keep_cldfra = nl.geti("output_radten", 0) >= 1 && nl.geti("output_radten_cldfra", 0) >= 1;
+  r.albedo = nl.getr("sfc_albedo", r.albedo); r.emiss = nl.getr("sfc_emiss", r.emiss);
+  if (!(r.albedo >= 0.0_r && r.albedo <= 1.0_r && r.emiss >= 0.0_r && r.emiss <= 1.0_r)) throw std::runtime_error("cm1k: sfc_albedo and sfc_emiss must be 0 to 1");
+  const std::pair<const char*, Real*> gases[] = {{"co2_ppm", &r.co2_ppm}, {"ch4_ppm", &r.ch4_ppm}, {"n2o_ppm", &r.n2o_ppm}};   // a named array: for nvcc
+  for (const auto& [name, x] : gases) {
+    if (!nl.has(name)) continue;
+    *x = nl.getr(name);
+    if (!(*x >= 0.0_r && *x <= 1.0e4_r)) throw std::runtime_error(std::string("cm1k: ") + name + " must be 0 to 10000 (parts per million by volume)");
+  }
+  if (nl.getb("do_rad_tv", false)) {
+    const std::string path = nl.input_path("rad_tv.dat");
+    const auto f = std::make_shared<ProfileFile>(ProfileFile::read(path, {"p", "t", "qv", "o3"}, 1));
+    for (int n = 0; n < f->nt(); ++n)
+      for (int k = 0; k < f->nz(); ++k) {
+        const double p = f->profile(0, n)[k], t = f->profile(1, n)[k], q = f->profile(2, n)[k], o3 = f->profile(3, n)[k];
+        if (!(p > 0.0 && p < 1.1e5 && (k == 0 || p < f->profile(0, n)[k - 1]))) throw std::runtime_error("cm1k: " + path + ": the pressure must fall with height, between 110000 and 0 Pa");
+        if (!(t >= 120.0 && t <= 350.0 && q >= 0.0 && q <= 0.1 && o3 >= 0.0 && o3 <= 1.0e-4)) throw std::runtime_error("cm1k: " + path + ": temperature, vapour or ozone out of range (K, kg/kg)");
+      }
+    r.above_tv = f;
+  }
+  if (nl.getb("do_sun_tv", false)) {
+    const std::string path = nl.input_path("sun_tv.dat");
+    const auto s = SeriesFile::read_columns(path, {"lat", "lon"});
+    for (std::size_t n = 0; n < s[0].t.size(); ++n) {
+      if (!(std::fabs(s[0].x[n]) <= 90.0 && std::fabs(s[1].x[n]) <= 360.0)) throw std::runtime_error("cm1k: " + path + ": a latitude is outside -90 to 90 or a longitude outside -360 to 360 degrees");
+      if (n > 0 && std::fabs(s[1].x[n]-s[1].x[n - 1]) > 180.0) throw std::runtime_error("cm1k: " + path + ": the longitude jumps by more than 180 degrees (go on past 180 or below -180 instead)");
+    }
+    r.lat_tv = std::make_shared<SeriesFile>(s[0]);
+    r.lon_tv = std::make_shared<SeriesFile>(s[1]);
+  }
   if (!(r.dtrad > 0.0_r)) throw std::runtime_error("cm1k: dtrad must be positive");
   if (r.month < 1 || r.month > 12) throw std::runtime_error("cm1k: month must be 1 to 12");
   if (const char* e = std::getenv("CM1K_RRTMG_SCRATCH_GIB")) r.scratch_gib = std::atof(e);
@@ -299,7 +330,6 @@ Config Config::from_namelist(const Namelist& nl) {
   if (isnd == 16 && c.testcase != 16 && c.testcase != 17) unported("isnd = 16 with testcase = " + std::to_string(c.testcase) + " (only 16 and 17)");
   if (c.testcase == 20 && (isnd != 7 || thl_qt != 0)) unported("testcase = 20 without isnd = 7, or with snd_thl_qt = 1");
   if (isnd == 7 && c.testcase != 0 && c.testcase != 17 && c.testcase != 20) unported("isnd = 7 with testcase = " + std::to_string(c.testcase) + " (only 0, 17 and 20)");
-  if (isnd == 7 && c.testcase == 0 && (thl_qt == 1 || c.radopt != 0)) unported("testcase = 0 and isnd = 7 with snd_thl_qt = 1 or radiation");
   require_01("snd_thl_qt", thl_qt);
   if (thl_qt == 1 && isnd != 7 && isnd != 16) throw std::runtime_error("cm1k: snd_thl_qt = 1 needs a sounding from input_sounding (isnd = 7 or 16)");
   // (isnd = 16 always means theta_l and total water: param.F sets snd_thl_qt)
@@ -339,12 +369,17 @@ Config Config::from_namelist(const Namelist& nl) {
   c.budgets = nl.geti("budgets", 0) != 0;
   c.tke_shear = nl.geti("tke_shear", 0);
   require_01("tke_shear", c.tke_shear);
+  c.rain_fall = nl.geti("rain_fall", 0);
+  require_01("rain_fall", c.rain_fall);
+  if (c.rain_fall == 1 && c.ptype != 5) unported("rain_fall = 1 without ptype = 5");
   c.fix_wdiff = nl.geti("fix_wdiff", 0) != 0;
   c.fix_free_slip = nl.geti("fix_free_slip", 1) != 0;   // on since cm1-ucla 1915afa (22 Dec 2026)
   c.fix_calm_znt = nl.geti("fix_calm_znt", 1) != 0;
   c.fix_cloud_start = !c.sounding.empty() && c.sounding.thetal_qt && nl.geti("fix_cloud_start", 1) != 0;   // theta_l soundings have a cloud; on since cm1-ucla f18f4d5 (22 Dec 2026)
   c.fix_clip_water = c.ptype == 5 && nl.geti("fix_clip_water", 1) != 0;   // Morrison only; on since cm1-ucla c07c3ce (23 Dec 2026)
-  c.fix_top_subsidence = nl.geti("fix_top_subsidence", 0) != 0;
+  c.fix_top_subsidence = nl.geti("fix_top_subsidence", 0);
+  if (c.fix_top_subsidence < 0 || c.fix_top_subsidence > 2) throw std::runtime_error("cm1k: fix_top_subsidence must be 0, 1 or 2");
+  if (c.fix_top_subsidence == 2 && !c.lsnudge_tv) throw std::runtime_error("cm1k: fix_top_subsidence = 2 takes the air above the top from lsnudge_tv.dat: it needs do_lsnudge_tv (the rates may be 0)");
   c.homog_vapour = nl.geti("homog_vapour", 1) != 0;
   c.fix_homog_means = nl.geti("fix_homog_means", 0) != 0;
   if (!c.homog_vapour && !c.subcloud_homog) throw std::runtime_error("cm1k: homog_vapour = 0 needs do_subcloud_homog = .true.");
@@ -352,6 +387,8 @@ Config Config::from_namelist(const Namelist& nl) {
   if (const int fs = nl.geti("rad_full_sun", 1); fs != 0 && fs != 1)
     throw std::runtime_error("cm1k: rad_full_sun must be 0 (stock RRTMG) or 1 (corrected), not " + std::to_string(fs));
   if (c.radopt != 0) c.radiation = read_radiation(c, nl);
+  else for (const char* k : {"do_sun_tv", "do_rad_tv", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm"})
+    if (std::string(k).rfind("do_", 0) == 0 ? nl.getb(k, false) : nl.has(k)) throw std::runtime_error(std::string("cm1k: ") + k + " needs radopt = 2");
   return c;
 }
 

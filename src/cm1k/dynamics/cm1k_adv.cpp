@@ -110,7 +110,7 @@ struct Subsidence {
   int nk;
   Real rdz;
   FArray1 wprof, c1, c2, mh, rr0, rf0;
-  Real above_top;       // the start profile one level above the top; fix_top_subsidence
+  Real above_top;       // the start profile, or that of lsnudge_tv.dat now, one level above the top; fix_top_subsidence
 
   // through the w level k at offset n from the pencil's point
   KOKKOS_FORCEINLINE_FUNCTION Real flux(int k, int n, const Pencil& a, Real weps) const {
@@ -134,7 +134,7 @@ struct Subsidence {
 };
 
 Subsidence subsidence(const Config& c, const Grid& g, const FArray1& wprof, Real above_top) {
-  return {c.dolsw, c.fix_top_subsidence, g.b.nk, g.rdz, wprof, g.c1, g.c2, g.mh, g.rr0, g.rf0, above_top};
+  return {c.dolsw, c.fix_top_subsidence != 0, g.b.nk, g.rdz, wprof, g.c1, g.c2, g.mh, g.rr0, g.rf0, above_top};
 }
 
 //------------------------------------------------------------------------------

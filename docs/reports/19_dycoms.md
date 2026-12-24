@@ -22,6 +22,9 @@ Against `a80574e`, 32 x 32 columns with the levels of the case, tolerance 0 (`or
 | Steps 1 and 2 stage by stage, steps 5 (DP), 10 (DP) and 20 (SP, DP; DP on 2 ranks) | identical | identical |
 | Step 900, SP, 2 ranks (15 and 30 minutes; w up to 1.6 and 1.8 m/s, rain in RF02) | identical | identical |
 
+Six hours in double precision with the adaptive step (job 6225226): RF02 has the same bits in all model fields at the seven hourly outputs and in all shared statistics at 361 times; RF01 to 2.9 h, where the Fortran
+run reached its time limit.
+
 On Frontier's GPUs (job 6225229, against the Fortran at `1915afa`, which needs `fix_clip_water = 0`), both cases, SP and DP:
 
 - First state, steps 1, 2 and 1800 stage by stage, whole runs to steps 20, 900 and 1800 on 1 and 4 GPUs: identical. 1800 steps are 30 minutes of RF01 and 60 of RF02.
@@ -76,15 +79,82 @@ The Fortran also reads outside its column when no level, or the top level, holds
 - Water path 110 g/m2: observed about 100 ± 20. Entrainment 6.8 mm/s: observed 6.0 to 7.6 (both as quoted in [this study](https://cdn.knmi.nl/system/data_center_publications/files/000/067/925/original/2007jd008536.pdf)).
 - **Surface rain is about ten times too weak:** 0.03 mm/day against 0.35 ± 0.11 ([radar, Table 1](https://pure.mpg.de/pubman/item/item_1587523_4/component/file_1587591/JAS-3355.pdf)). The models of the paper
   have a mean near the low end of the measured range and a median of about half that, so cm1k is low among them too. Both rain schemes give the same. Only 25 droplets per cm3, less than half of the
-  58 observed, rain enough, and then entrainment is too weak (5.0). Cause not looked into; the bits are those of the Fortran, so it is CM1's.
+  58 observed, rain enough, and then entrainment is too weak (5.0). The bits are those of the Fortran, so it is CM1's; the cause is below.
 - The largest variance of w is about 0.3 m2/s2, against 0.48 to 0.51 measured. The mean of the paper's models has the same gap.
 - Without rain and droplet fall entrainment is 27% stronger and the water path 34 g/m2 lower. Same direction as the test of one model in the paper (6.7 mm/s without droplet fall, 5.0 with it). This run removes
   both processes, so it does not separate them.
 
 The numbers of the papers were read from the PDFs by a tool, not checked by eye. Data and figure: `scripts/dycoms/`; runs: `/lustre/orion/cli115/proj-shared/mahf708/cm1k/dycoms/runs` (Frontier).
 
+## Where RF02 loses its rain
+
+Too little rain forms in the cloud. Drizzle falls too fast in the scheme and leaves the cloud before it has collected much cloud water; that is a part of the gap, and a cloud about 60 m thinner than observed
+goes with much of the rest. Evaporation is not the main cause. No set-up tested here matches rain at cloud base, rain at the surface and entrainment together.
+
+**Budget** (hours 2 to 6, 3 seeds, mm/day; rates summed inside Morrison in a private build that keeps the bits; closes to 0.2%)
+
+| | Khairoutdinov-Kogan (shipped, `irain = 0`) | Seifert-Beheng (`irain = 1`) | Observed |
+|---|---|---|---|
+| Autoconversion | 0.123 | 0.058 | |
+| Accretion | 0.125 | 0.064 | |
+| Evaporation in and below cloud | 0.219 | 0.089 | |
+| Largest rain flux | 0.248, at 620 m | 0.127, at 579 m | 1.29 ± 0.14, cloud base |
+| Surface | 0.030 | 0.034 | 0.35 ± 0.11 |
+
+All the rain that forms, 0.25, is less than what was observed to reach the ground, 0.35. Without evaporation below cloud the surface gets 0.24, and the flux in the cloud stays at 0.27.
+
+**The fall speed.** Morrison uses 842 D^0.8 for rain of every size. For drops of 50 to 100 µm (mean-volume diameter) that gives 0.56 to 0.98 m/s by mass; the speeds published with Khairoutdinov-Kogan's rates give
+0.10 to 0.40. Beard's (1976) speeds integrated over Morrison's exponential spectrum give 0.31 to 0.80 (Morrison 1.8 to 1.2 times too fast), and by number 0.04 to 0.13 (4.3 to 2.4 times too fast);
+runs with these are under way. The option `rain_fall = 1` (off by default; run with commit `895a5ba`) takes the speeds that belong to each scheme. codex found no error in the rates, units, drop sizes or
+evaporation, and also named this speed.
+
+![Rain in RF02](img/19_rain.png)
+
+*Each mark is the mean of three seeds. "Half mixing": sub-grid mixing of heat and water halved; "WENO off": for scalars; "KK, both" and "SB, both": the two together; "both × 2": autoconversion and accretion doubled.*
+
+| RF02, hours 2 to 6, 3 seeds | Water path (g/m2) | Largest rain flux | Surface rain | Evaporated | Entrainment (mm/s) |
+|---|---|---|---|---|---|
+| Observed | 100 ± 20 | 1.29 ± 0.14 | 0.35 ± 0.11 | 73% | 6.0 to 7.6 |
+| Shipped | 110 | 0.25 | 0.030 | 88% | 6.8 |
+| Autoconversion x 2 / accretion x 2 / both | 104 / 102 / 88 | 0.46 / 0.47 / 0.78 | 0.06 / 0.10 / 0.20 | 87 / 79 / 75% | 6.7 / 6.7 / 6.6 |
+| WENO off / half mixing | 135 / 129 | 0.37 / 0.36 | 0.06 / 0.05 | 85 / 87% | 5.9 / 5.9 |
+| dx = 25 m / domain x 2 | 105 / 108 | 0.25 / 0.24 | 0.03 / 0.03 | 88 / 89% | 6.8 / 6.8 |
+| `rain_fall = 1`, Khairoutdinov-Kogan | 105 | 0.64 | 0.033 | 95% | 6.7 |
+| + WENO off / half mixing / both | 124 / 119 / 135 | 0.98 / 1.01 / 1.31 | 0.09 / 0.10 / 0.19 | 91 / 90 / 86% | 5.9 / 5.8 / 5.1 |
+| `rain_fall = 1`, Seifert-Beheng | 99 | 0.34 | 0.20 | 40% | 6.7 |
+| + WENO off / half mixing / both | 117 / 114 / 123 | 0.60 / 0.56 / 0.85 | 0.39 / 0.34 / 0.56 | 36 / 40 / 34% | 5.8 / 5.7 / 5.0 |
+
+- `rain_fall = 1` raises the largest flux 2.5 times with either scheme and leaves entrainment as it was. The two schemes then miss in opposite ways: Khairoutdinov-Kogan loses too much below cloud, Seifert-Beheng makes too little.
+- Our cloud is 303 m deep (base 539 m, top 842 m), the observed one 360 m (top 800 m), at about the same water path. Drizzle at cloud base is often scaled as depth³/N. The observed flux divided by that is 0.16
+  (mm/day per 10⁵ m³ cm³), the shipped run's 0.05, and with Khairoutdinov-Kogan's fall speed 0.15. So the depth could account for what is left at cloud base. This is a hint: the ratio varies between 0.15 and 0.22 among our own runs.
+- Less mixing gives more rain through a thicker cloud, but lowers entrainment below the observed range.
+- No effect beyond the seeds: 25 m columns, a doubled domain, and with `rain_fall = 1` domains up to 25.6 km (1 seed).
+- 4th-order centred advection for everything is not usable here: a quarter to a third of the variance of w under the inversion is grid noise, and the water path falls to 39 g/m2.
+- Observed rain is patchy: 6.6% of the path at 70 m had at least 1 mm/day and carried 85% of the rain. Shipped run: under 0.05%. With `rain_fall = 1`: 0.6 to 1.6% of the area with 18 to 38% (Khairoutdinov-Kogan),
+  2.6 to 5.2% with 20 to 30% (Seifert-Beheng).
+- The observed value at cloud base comes from a radar relation fitted to droplets and drizzle together. Droplet sedimentation, not counted above, is 0.04 mm/day at our cloud base but 0.77 at the height of the largest rain flux.
+
+## Why RF01 entrains too fast
+
+The mixing of heat and water at the inversion, by the scalar advection (WENO) and the sub-grid scheme together, not the radiation or the grid. Runs of 6 h, 3 seeds each, hours 2 to 6 (job 6225954):
+
+| RF01 | Water path (g/m2) | Entrainment (mm/s) | Largest variance of w (m2/s2) |
+|---|---|---|---|
+| Observed | about 60 | 3.9 ± 1 | |
+| Shipped | 44 | 5.4 | 0.41 |
+| Half sub-grid mixing of heat and water / none above 200 m | 49 / 57 | 5.1 / 4.7 | 0.45 / 0.51 |
+| WENO off for scalars | 56 | 4.9 | 0.47 |
+| WENO off and half mixing / none above 200 m | 62 / 70 | 4.6 / 4.1 | 0.48 / 0.51 |
+| dz = 2.5 m / dx = 17.5 m / half time step | 48 / 41 / 38 | 5.1 / 5.3 / 5.2 | 0.46 / 0.40 / 0.38 |
+
+- The net longwave flux jumps by 69 W/m2 across the cloud top, as the formula of the case gives for this water path (68).
+- Not a cure for both cases: the changes that bring RF01 towards the observations take RF02, which was right, below its range (5.9 with either, 5.1 with both and `rain_fall = 1`).
+- Centred advection also slows entrainment (3.3 to 4.0), but only because half of the cloud is gone.
+
+Runs of these two sections: `/lustre/orion/cli115/proj-shared/mahf708/cm1k/dycoms/rain` and `rf01x`; figure: `scripts/dycoms/plot_rain.py`.
+
 ## What stays open
 
 - `budgets = 1`: the energy budget has a residual for these two cases, because their latent heat does not change with temperature (`lv2 = 0`) while the budget's formula assumes the usual constants. The water budget closes.
-- Why RF02 rains so little. The Fortran in double precision over the full 6 h with the adaptive step is still queued (job 6225226).
+- Why RF02's cloud is thinner than observed although its entrainment is right, and why Khairoutdinov-Kogan with its own fall speed loses 95% of the rain below cloud. A spectral (bin) scheme would show how much is due to the bulk scheme.
 - `ptype = 6`: no `rain` field, and no fall speed.

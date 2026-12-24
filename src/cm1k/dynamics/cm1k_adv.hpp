@@ -88,6 +88,9 @@ public:
   void moisture(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t, const std::vector<Levels>& levels);
   void tke(int nrk, Real dt, const MassFlux& f, const State& s, const Tendencies& t);
 
+  // Theta (K), vapour (kg/kg) and wind (of the grid) one level above the top, which subsidence brings in (fix_top_subsidence = 2)
+  void set_above(Real theta, Real qv, Real u, Real v) { m_above = {theta-phys::th0r, qv, u, v}; }
+
 private:
   Config m_c;
   Grid m_g;

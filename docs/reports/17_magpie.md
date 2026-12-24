@@ -4,7 +4,8 @@
 tests and agreement, and no profile, setting or result of the case. How to run it, for those with access: [MAGPIE.md](../MAGPIE.md).
 
 **Verdict:** cm1k runs the case from its own files and has the same bits as the Fortran in every model field compared, on a CPU, in both precisions.
-With made-up inputs GPUs give the bits of the CPU. Not done: the case itself on a GPU, the full domain, and anything longer than one model hour.
+With made-up inputs GPUs give the bits of the CPU. The case itself has the same checksums on Frontier's GPUs and CPUs, and a 20 m pilot of
+twelve model hours ran on 256 GPUs (last section). Not done: a comparison of a long run with the Fortran's statistics.
 
 ## Reference
 
@@ -93,38 +94,52 @@ which shares the changed sounding code, was compared with `f18f4d5` again (16 x 
 
 ## Differences and open points
 
-1. The case itself has not run on a GPU, only the made-up one (above).
+1. ~~The case itself has not run on a GPU.~~ Done on 24 December, see the pilot.
 2. `hf_*` output is not ported. With an adaptive step it also changes the step, so a comparison bit for bit needs it off in the Fortran.
 3. `dbz` in the diagnostics file at t = 0: the Fortran writes 0, cm1k the reflectivity of clear air. No effect on the run.
 4. Variables of the profiles file that only the Fortran writes: budgets of w, conditional budgets, column precipitation by species and some surface-layer scales, as before. cm1k also has no `output_coldpool` and `dissten`.
-5. The largest comparison is 32 x 32 columns. Neither the organization of the clouds nor the time step under deep updraughts can be judged from that.
+5. The largest comparison with the Fortran is 32 x 32 columns. Neither the organization of the clouds nor the time step under deep updraughts can be judged from that.
 6. The ice code was not tested here. It has its own comparisons ([report 02](02_morrison.md)).
 7. The Fortran perturbs the start of this case up to a default height. cm1k has no default and asks for `pert_ztop` ([MAGPIE.md](../MAGPIE.md)).
 
-## The 20 m pilot: a proposal, not started
+## The 20 m pilot (24 Dec 2026)
 
-Issue 20 asks for 20 m up to 8 km on 16 to 32 nodes, with clouds, to see time step, memory and load balance. The estimates scale the RICO-like runs of
-[report 10](10_scaling.md) by points; only the pilot can replace them. This is separate from the trillion-point runs ([report 13](13_tera.md)).
+51.2 km x 51.2 km at 20 m, 2560 x 2560 columns on the case's own levels, twelve model hours, adaptive step, single precision, cm1k `984dc5a`,
+32 Frontier nodes (256 GPUs, 160 x 160 columns each). It ran to the end, in legs of three hours joined by restart files, for **66 node-hours**, tests included.
+All fields stayed finite; dry mass drifted by less than 3e-9. This report gives its cost only. Clouds and rain were still growing at the end, so the cost of a later state can differ.
 
-**Step 0, half a node-hour.** The 32 x 32 comparison on one Frontier GPU; then one node with the subdomain of a production run,
-400 x 400 x 400 per GPU (64 million points), ten model minutes, one snapshot and one restart file.
+**Before it, on one node:** the case on 32 x 32 columns, 120 steps, has the same checksums on 1 GPU, 4 GPUs and 4 CPU ranks, and after a restart at step 60.
 
-**Step 1.** 51.2 km x 51.2 km x 8 km, 2560 x 2560 x 400 = 2.6e9 points at 20 m in all directions, 32 nodes (256 GPUs, 160 x 160 columns each), twelve model hours, adaptive step.
+| Model hours | 0 to 3 | 3 to 6 | 6 to 9 | 9 to 12 |
+|---|---|---|---|---|
+| Mean time step (s) | 1.76 | 1.75 | 1.65 | 1.51 |
+| Wall time per step (s) | 0.274 | 0.281 | 0.272 | 0.260 |
+| One radiation call (s) | 0.43 | 0.48 | 0.49 | 0.35 |
 
-| Quantity | Estimate | From |
+| Quantity | Guessed before | Measured |
 |---|---|---|
-| Time step | 1 to 1.8 s | 1 s in report 10; 1.8 s is a guess for weak updraughts. A 20 m/s updraught gives 1 s at Courant number 1 |
-| Acoustic steps | about 30 per second of model time | horizontal spacing; their share is 45% of a step at 1 s |
-| Speed | 0.33 s per step of 1 s with clouds | 0.185 s for 8.0 million points per GPU, times 1.28 for points, times 1.27 for clouds, plus a radiation call of 1.1 s every 60 s |
-| Twelve hours | 3.9 h of wall time, **126 node-hours** at 1 s; about 95 at 1.8 s | the same on 16 nodes, in twice the time |
-| Jobs | 3, continued from restart files | 2 h limit below 92 nodes |
-| Memory | about 10 GiB of 64 per GPU | 381 bytes per point plus 6 GiB; step 0 measures a full GPU, about 30 GiB |
-| Load balance | the slowest GPU perhaps 20 to 40% above the mean | a guess: clouds cost 27% on average, and a tile of 3.2 km can be all cloud or all clear. The pilot reports time per GPU |
-| Files | 264 GB per snapshot, 297 GB per restart file; 1.7 TB for 4 and 2 | 101 and 113 bytes per point |
+| Time step | 1 to 1.8 s | 1.5 to 1.8 s, never below 1.28 s; it shortens as the clouds deepen |
+| Wall time per step | 0.21 s, scaled from [report 10](10_scaling.md) to these levels | 0.26 to 0.28 s, a third more: the estimate left out the acoustic steps (below) |
+| Extra cost of clouds per step | 27% | about 0.03 s (Morrison, some advection), 10%. The time per step hides it, because the shorter steps with clouds have fewer acoustic steps |
+| Load balance | slowest GPU 20 to 40% above the mean | **4%**, over 100 cloudy steps after hour 12 |
+| Memory per GPU | about 10 GiB | not measured in the pilot; 21.4 of 64 GiB on one node with 6 times the columns per GPU |
+| Files | | about 1 TB in all; a snapshot in 4 s and a restart file in 9 s, both at 21 GB/s |
 
-Budget: **150 node-hours**, 250 with one repeat. Stop if the step stays below 0.5 s, if a field is not finite, or if the wall time is twice the estimate.
+- **Why the estimate was low.** The number of acoustic steps per time step follows dt/dx. The pilot took 40 to 54; the RICO-like runs of report 10 took 30, and the estimate
+  scaled them by points alone. With equal counts the two cases cost nearly the same (clear sky, one GPU, 160 x 160 columns, the same levels, 200 steps, job 6226418):
 
-To decide before it starts:
-- **The vertical grid.** The estimates are for the uniform 20 m grid to 8 km of the issue. The case's own levels, with only `nx` and `ny` changed, need fewer points and no new
-  damping layer, and are now the better choice.
-- Whether the private files may be on Frontier. They would go to a directory that only its owner can read, not to the shared project folder, and so would all output.
+  | Run | Acoustic steps | Time per step (s) | Without radiation (s) |
+  |---|---|---|---|
+  | MAGPIE, 1.7 s | 52 | 0.215 | 0.207 |
+  | RICO, 3.4 s (40 m) | 52 | 0.236, 0.241 | 0.196, 0.201 |
+  | MAGPIE, 1 s | 30 | 0.146 | 0.142 |
+  | RICO, 2 s (40 m) | 30 | 0.157 | 0.136 |
+
+  So a step costs about 3.1 ms per acoustic step plus 0.05 s here. Clouds add about 0.03 s, and eight GPUs on a node about 0.02 s over one. That gives 0.26 s at 1.7 s, as measured.
+  At 20 m there are about 30 acoustic steps per second of model time whatever the time step, so a longer time step saves only the rest.
+- Forcing, nudging and damping to the mean cost 3%. The domain means behind them run one small kernel per level, 12 ms per step with the timer on; one kernel for all levels could save up to 5%. Not done.
+- On one node, 400 x 400 columns per GPU took 1.50 s per step and 160 x 160 took 0.237 s: 6.3 times the time for 6.25 times the columns. Memory allows the
+  larger tile, so a run may use fewer nodes for the same node-hours and take longer.
+- 200 km x 200 km with the same share per GPU is 16 times the columns: about 1000 node-hours for twelve model hours on 512 nodes, if the time per step
+  holds there. That is an extrapolation.
+- The input files and all output are in a directory that only its owner can read.

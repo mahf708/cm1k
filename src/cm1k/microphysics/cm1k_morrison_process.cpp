@@ -28,6 +28,7 @@ void MorrisonProcess::initialize(Model& m) {
   morrison::Options o;
   o.ihail = c.ihail;
   o.irain = c.irain;
+  o.rain_fall = c.rain_fall;
   o.ndcnst = c.ndcnst;
   o.radopt = c.radopt;
   o.fix_clip_water = c.fix_clip_water;

@@ -22,6 +22,10 @@ struct Sun {
 };
 Sun sun_at(const Config::Radiation& o, int testcase, double mtime, Real dtrad);
 
+// The options with ctrlat and ctrlon at the middle of the radiation interval, where coszen is taken (do_sun_tv;
+// at the last time of the file after it)
+Config::Radiation at_position(Config::Radiation o, double mtime, Real dtrad);
+
 // The atmosphere above the model top for RRTMG, from the input_sounding of the
 // run (rad_background_from_sounding): starts at the top scalar level, height ztm
 // and Exner function pitop, and goes on with the sounding's levels above it.
@@ -74,6 +78,7 @@ public:
   static double next_call_after(int nstep, double mtime, Real dt, Real dtrad);
 
 private:
+  void update_above(const Model& m);     // do_rad_tv
   std::vector<std::pair<const char*, FArray2*>> fluxes();
   std::unique_ptr<rrtmg::Rrtmg> m_scheme;
   rrtmg::LwOutput m_lw;
