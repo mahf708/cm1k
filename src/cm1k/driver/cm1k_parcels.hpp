@@ -10,8 +10,8 @@
 namespace cm1k {
 
 // Buffers for fill_two_halo_points, allocated once per run. With new ones for
-// every exchange two runs on Frontier could not allocate GPU memory any more
-// after 10,200 steps; probably MPI there keeps hold of buffers it has been given.
+// every exchange the memory in use on Frontier's GPUs grew at every step (14 MiB
+// in a test with 1200 x 48 x 200 points on 16 GPUs) until the run stopped.
 struct ParcelHalo {
   using Buffer = Kokkos::View<Real*, Device>;
   Buffer out, in;
