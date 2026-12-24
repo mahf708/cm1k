@@ -226,6 +226,12 @@ void read_time_varying(Config& c, const Namelist& nl) {
     c.shflx_tv = std::make_shared<SeriesFile>(s[0]);
     c.lhflx_tv = std::make_shared<SeriesFile>(s[1]);
   }
+  if (nl.getb("do_ps_tv", false)) {
+    if (c.apmasscon != 1) throw std::runtime_error("cm1k: do_ps_tv needs apmasscon = 1, whose dry mass it moves");
+    const std::string path = nl.input_path("ps_tv.dat");
+    c.ps_tv = std::make_shared<SeriesFile>(SeriesFile::read(path, "ps"));
+    for (double x : c.ps_tv->x) if (!(x >= 5.0e4 && x <= 1.1e5)) throw std::runtime_error("cm1k: " + path + ": a pressure is outside 50000 to 110000 Pa");
+  }
   if (nl.getb("do_sst_tv", false)) {
     if (c.bbc != 3) throw std::runtime_error("cm1k: do_sst_tv needs a surface model (bbc = 3)");
     for (int t : {1, 2, 9, 11, 14, 16, 20})
