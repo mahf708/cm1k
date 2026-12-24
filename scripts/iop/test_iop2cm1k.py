@@ -97,6 +97,18 @@ with tempfile.TemporaryDirectory() as tmp:
     check("mixing ratio", near(s[:, 2], 1000*0.01/0.99, 1e-3))
     check("virtual temperature", np.allclose(s[:, 0], zl*(1 + (461.5/RD - 1)*0.01), atol=12.0))
     check("vapour tendency", near(profiles(o/"lsforce_tv.dat")[3][0, :, 2], 1e-8/0.99**2, 1e-14))
+    # cloud water of the file: theta_l and total water. 1 g/kg at every level
+    make(d/"iop.nc", q=0.01)
+    f = netcdf_file(d/"iop.nc", "a"); f.createVariable("CLDLIQ", "d", ("time", "lev", "lat", "lon"))[:] = 0.001; f.close()
+    run(d, "--hours", 6, "--top", 4000)
+    l = np.loadtxt((o/"input_sounding").read_text().splitlines()[1:])
+    check("total water", near(l[:, 2], 1000*0.011/0.99, 1e-3) and "snd_thl_qt = 1" in (o/"iop.nml").read_text())
+    check("theta_l", np.allclose(l[:, 1], s[:, 1]*(1 - 2.501e6*0.001/0.99/(CP*T0)), atol=1e-3))
+    # a fill value given as text, a level without pressure, as in DYCOMSrf01
+    make(d/"iop.nc", lev=np.r_[0.0, lev[1:]])
+    f = netcdf_file(d/"iop.nc", "a"); f.variables["T"].missing_value = "-9999.f"; f.close()
+    run(d, "--hours", 6, "--top", 4000, "--liquid")
+    check("level at p = 0", "inf" not in (o/"input_sounding").read_text() and "snd_thl_qt = 1" in (o/"iop.nml").read_text())
     # what must stop
     for what, make_args, args, message in (
         ("too long", {}, ("--hours", 13, "--top", 4000), "the run needs"),

@@ -16,12 +16,19 @@ import argparse, datetime as dt, math, pathlib, sys
 import numpy as np
 
 # cm1k's constants (share/cm1k_constants.hpp), so that the heights fit the pressure that the model makes from the sounding
-G, RD, RV, CP, P00 = 9.81, 287.04, 461.5, 1005.7, 100000.0
+G, RD, RV, CP, P00, XLV = 9.81, 287.04, 461.5, 1005.7, 100000.0, 2501000.0
 OMEGA = 7.2921e-5
 
 
 def fail(what):
     sys.exit("iop2cm1k: " + what)
+
+
+def number(a):
+    """an attribute as a number; that of DYCOMSrf01 is the text -9999.f"""
+    a = np.ravel(a)[0]
+    a = a.decode() if isinstance(a, bytes) else a
+    return float(a.strip().rstrip("fFdD") if isinstance(a, str) else a)
 
 
 class File:
@@ -48,9 +55,9 @@ class File:
         v = self.f.variables[name]
         x, att = np.array(v[index] if v.shape else v[...], dtype=float), self.att(v)
         for a in ("_FillValue", "missing_value"):
-            if a in att: x[x == float(np.ravel(att[a])[0])] = np.nan
+            if a in att: x[x == number(att[a])] = np.nan
         x[np.abs(x) > 1e30] = np.nan
-        return v.dimensions, x*float(np.ravel(att.get("scale_factor", 1))[0]) + float(np.ravel(att.get("add_offset", 0))[0])
+        return v.dimensions, x*number(att.get("scale_factor", 1)) + number(att.get("add_offset", 0))
 
 
 class Iop:
@@ -90,7 +97,7 @@ class Column:
     """One time: the levels above the ground with their heights (m), from the weight of the moist air."""
     def __init__(self, iop, n, ps, T, q):
         good = np.isfinite(T) & np.isfinite(q)
-        above = iop.p < ps
+        above = (iop.p < ps) & (iop.p > 0)
         keep = above & good
         idx = np.flatnonzero(keep)
         if len(idx) < 3: fail(f"fewer than three levels with T and q at time {iop.t[n]:.0f} s")
@@ -218,6 +225,8 @@ def parse(argv):
     p.add_argument("--sst-file", help="surface temperature from this file instead of Tg")
     p.add_argument("--sst", type=float, help="constant surface temperature (K) instead of Tg")
     p.add_argument("--surface-air", action="store_true", help="sounding at the ground from Tsair and qsrf, not from the lowest level")
+    p.add_argument("--liquid", action="store_true", help="T and q of the file are those of air without condensation (theta_l and total water, as in DYCOMSrf01): "
+                   "cm1k makes the cloud of the start from them. A file with CLDLIQ gets this treatment by itself")
     p.add_argument("--extra", type=pathlib.Path, help="text file with z (m), theta tendency (K/day) and, if wanted, vapour tendency (g/kg/day), added to the advection; linear in between, constant outside")
     p.add_argument("--namelist", type=pathlib.Path, help="base namelist: writes DIR/namelist.input, base and iop.nml in one")
     return p.parse_args(argv)
@@ -306,8 +315,13 @@ def main(argv=None):
     c = Column(iop, 0 if single else int(use[0]), f0(ps), f0(T), f0(q))
     s = lambda y: c.at(f0(y), c.z)
     us, vs = s(u), s(v)
+    theta, water, liquid = c.theta.copy(), c.r.copy(), a.liquid
+    if "CLDLIQ" in iop.f and not a.liquid:
+        rc = np.nan_to_num(f0(iop.profiles("CLDLIQ"))[c.keep])/(1 - c.q)
+        liquid = bool(rc.max() > 0)
+        theta, water = theta*(1 - XLV*rc/(CP*c.T)), water + rc                   # as cm1k takes them apart (init/cm1k_init.cpp)
     ok = np.isfinite(us) & np.isfinite(vs)
-    th0, r0 = c.theta[0], c.r[0]
+    th0, r0 = theta[0], water[0]
     if a.surface_air:
         if "Tsair" not in iop.f: fail("the file has no Tsair, which --surface-air needs")
         th0 = f0(iop.series("Tsair"))*(P00/c.ps)**(RD/CP)
@@ -315,11 +329,11 @@ def main(argv=None):
     if not (200 < th0 < 350 and 0 <= r0 < 0.05): fail("no valid air temperature or vapour at the ground")
     with open(a.out/"input_sounding", "w") as f:
         f.write(f"{c.ps/100:.3f} {th0:.4f} {1000*r0:.6g}\n")
-        for k in np.flatnonzero(ok): f.write(f"{c.z[k]:.2f} {c.theta[k]:.4f} {1000*c.r[k]:.6g} {us[k]:.4f} {vs[k]:.4f}\n")
+        for k in np.flatnonzero(ok): f.write(f"{c.z[k]:.2f} {theta[k]:.4f} {1000*water[k]:.6g} {us[k]:.4f} {vs[k]:.4f}\n")
 
     fcor = 0.0 if a.geostrophic == "none" else 2*OMEGA*math.sin(math.radians(iop.lat))
     lon = None if iop.lon is None else (iop.lon + 180) % 360 - 180
-    nml = [("param1", f"timax = {end:.1f}"), ("param2", "isnd = 7, icor = 1, lspgrad = 2"), ("param3", f"fcor = {fcor:.6e}")]
+    nml = [("param1", f"timax = {end:.1f}"), ("param2", f"isnd = 7, snd_thl_qt = {int(liquid)}, icor = 1, lspgrad = 2"), ("param3", f"fcor = {fcor:.6e}")]
     if lon is not None:
         nml.append(("param11", f"ctrlat = {iop.lat:.3f}, ctrlon = {lon:.3f}, year = {start.year}, month = {start.month}, day = {start.day}, "
                                f"hour = {start.hour}, minute = {start.minute}, second = {start.second}"))
@@ -334,6 +348,8 @@ def main(argv=None):
     print(f"{title}\n  {len(t)} times over {end/3600:.2f} h, {len(z)} heights to {z[-1]:.0f} m; sounding to {c.z[ok][-1]:.0f} m")
     print(f"  start: ps {c.ps/100:.1f} hPa, surface {sst[0]:.2f} K (end {sst[-1]:.2f}), lowest level {c.z[0]:.0f} m; largest subsidence {1000*x['w'][0][top]:.2f} mm/s at {z[top]:.0f} m")
     print(f"  advection up to {np.abs(x['dth']).max()*86400:.2f} K/day and {np.abs(x['dqv']).max()*86400e3:.2f} g/kg/day")
+    if liquid: print("  the sounding holds theta_l and total water (snd_thl_qt = 1): the start has a cloud")
+    if liquid and a.nudge_tq: print("  WARNING: the targets for theta and vapour are the file's, also in the cloud: do not nudge there")
     if a.advection == "horizontal" and a.no_subsidence and "omega" in iop.f and np.nanmax(np.abs(iop.profiles("omega"))) > 0:
         print("  note: the file has a vertical velocity that this run does not use")
     if a.advection == "horizontal" and sinks and "divT3d" in iop.f:
