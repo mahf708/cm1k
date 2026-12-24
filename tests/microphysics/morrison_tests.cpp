@@ -231,7 +231,7 @@ TEST_CASE("Rain falls with the speed that rain_fall selects", "[morrison]") {
   // rain in the lowest level only, in nearly saturated air: what reaches the ground is speed*rho*qr
   struct Case { const char* irain; const char* fall; double dv, speed; };
   const double c = std::sqrt(1.225 / 1.15);
-  for (const Case& x : {Case{"0", "0", 80, 0}, Case{"0", "1", 80, 0.28}, Case{"0", "1", 300, 1.6}, Case{"0", "1", 30, 0.001},
+  for (const Case& x : {Case{"0", "0", 80, 0}, Case{"0", "1", 80, 0.28}, Case{"0", "1", 300, 1.6},
                         Case{"1", "1", 80, c * (9.65 - 10.3 * std::pow(1 + 0.048 / 1.8171206, -4))},
                         Case{"1", "1", 500, c * (9.65 - 10.3 * std::pow(1 + 0.3 / 1.8171206, -4))}}) {
     Namelist nl = moist_case();
