@@ -105,7 +105,7 @@ All the rain that forms, 0.25, is less than what was observed to reach the groun
 
 **The fall speed.** Morrison uses 842 D^0.8 for rain of every size. For drops of 50 to 100 µm (mean-volume diameter) that gives 0.56 to 0.98 m/s by mass; the speeds published with Khairoutdinov-Kogan's rates give
 0.10 to 0.40. Beard's (1976) speeds integrated over Morrison's exponential spectrum give 0.31 to 0.80 (Morrison 1.8 to 1.2 times too fast), and by number 0.04 to 0.13 (4.3 to 2.4 times too fast);
-runs with these are under way. The option `rain_fall = 1` (branch `claude/project-thread-2fksx4`, commit `895a5ba`, off by default) takes the speeds that belong to each scheme. codex found no error in the rates, units, drop sizes or
+runs with these are under way. The option `rain_fall = 1` (off by default; run with commit `895a5ba`) takes the speeds that belong to each scheme. codex found no error in the rates, units, drop sizes or
 evaporation, and also named this speed.
 
 ![Rain in RF02](img/19_rain.png)

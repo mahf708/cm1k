@@ -369,6 +369,9 @@ Config Config::from_namelist(const Namelist& nl) {
   c.budgets = nl.geti("budgets", 0) != 0;
   c.tke_shear = nl.geti("tke_shear", 0);
   require_01("tke_shear", c.tke_shear);
+  c.rain_fall = nl.geti("rain_fall", 0);
+  if (c.rain_fall < 0 || c.rain_fall > 2) unported("rain_fall = " + std::to_string(c.rain_fall));
+  if (c.rain_fall != 0 && c.ptype != 5) unported("rain_fall without ptype = 5");
   c.fix_wdiff = nl.geti("fix_wdiff", 0) != 0;
   c.fix_free_slip = nl.geti("fix_free_slip", 1) != 0;   // on since cm1-ucla 1915afa (22 Dec 2026)
   c.fix_calm_znt = nl.geti("fix_calm_znt", 1) != 0;

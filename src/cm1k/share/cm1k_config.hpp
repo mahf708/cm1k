@@ -45,6 +45,8 @@ struct Config {
   // Shear production of sub-grid TKE. 0: stress times strain rate where the stresses are, then averaged
   // (r21.0, cm1-ucla); 1: viscosity at the w level times averaged squared strain (CM1 to r19, and from r21.1)
   int tke_shear = 0;
+  // Morrison: fall of rain. 0: 842*D**0.8 (CM1); 1: the formula that belongs to irain; 2: Beard (1976)
+  int rain_fall = 0;
   // corrections of CM1's formulas (docs/reports/04_turbulence_surface.md)
   bool fix_wdiff = false;             // vertical diffusion of w with the vertical viscosity (tconfig = 2)
   bool fix_free_slip = true;          // no stress at a free-slip boundary (cm1-ucla 1915afa); 0: that of the level next to it

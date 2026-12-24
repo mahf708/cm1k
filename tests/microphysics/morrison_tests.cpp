@@ -226,3 +226,48 @@ TEST_CASE("Negative cloud water in a clear column is filled from the vapour", "[
     }
   }
 }
+
+TEST_CASE("Rain falls with the speed that rain_fall selects", "[morrison]") {
+  // rain in the lowest level only, in supersaturated air, where none evaporates: what it loses in a short step has fallen out
+  struct Case { const char* irain; const char* fall; double dv, speed, number; };   // speeds of mass and number
+  const double c = std::sqrt(1.225 / 1.15);
+  for (const Case& x : {Case{"0", "0", 80, 0, 0}, Case{"0", "1", 80, 0.28, 0.18}, Case{"0", "1", 300, 1.6, 0.95},
+                        Case{"1", "1", 80, c * (9.65 - 10.3 * std::pow(1 + 0.048 / 1.8171206, -4)), 0.001},
+                        Case{"1", "1", 500, c * (9.65 - 10.3 * std::pow(1 + 0.3 / 1.8171206, -4)), c * (9.65 - 10.3 / (1 + 0.3 / 1.8171206))},
+                        // Beard's speeds, integrated over the exponential spectrum outside cm1k
+                        Case{"0", "2", 40, 0.223, 0.027}, Case{"0", "2", 100, 0.801, 0.128}, Case{"1", "2", 200, 1.766, 0.346}, Case{"0", "2", 1200, 7.061, 2.413}}) {
+    Namelist nl = moist_case();
+    nl.set("irain", x.irain);
+    nl.set("rain_fall", x.fall);
+    const Config cfg = Config::from_namelist(nl);
+    Model m(cfg, testing::decomp(cfg.nx, cfg.ny));
+    const auto& b = m.grid().b;
+    const auto pi0 = m.grid().pi0, th0 = m.grid().th0, rmh = m.grid().rmh;
+    const auto th3d = m.state().th3d, pp3d = m.state().pp3d, rho = m.state().rho, prs = m.state().prs;
+    const auto q3d = m.state().q3d;
+    const Real qr = 1.0e-6_r, mass = Real(3.14159265 / 6 * 997 * std::pow(x.dv * 1e-6, 3));
+    const Real t = 295.0_r, p = 1.15_r * 287.04_r * 295.0_r;
+    const Real es = 611.2_r * std::exp(17.67_r * (t - 273.15_r) / (t - 29.65_r)), qv = 1.01_r * 0.62197_r * es / (p - es);
+    Kokkos::parallel_for(Kokkos::RangePolicy<ExeSpace>(b.kb, b.ke + 1), KOKKOS_LAMBDA(int k) { rmh(k) = 1.0_r; th0(k) = t; pi0(k) = 1.0_r; });
+    Kokkos::parallel_for(box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+      for (int n = 1; n <= numq; ++n) q3d(i, j, k, n) = 0.0_r;
+      q3d(i, j, k, nqv) = qv;
+      if (k == 1) { q3d(i, j, k, nqr) = qr; q3d(i, j, k, nncr) = qr / mass; }
+      prs(i, j, k) = p;
+      rho(i, j, k) = 1.15_r;
+      th3d(i, j, k) = pp3d(i, j, k) = 0.0_r;
+    });
+    MorrisonProcess proc;
+    proc.initialize(m);
+    proc.adjust(m);
+    const auto q = m.state().q3d.to_host();
+    const double levels = m.grid().dz / m.dt();
+    const double speed = (1 - double(q(1, 1, 1, nqr)) / qr) * levels, number = (1 - double(q(1, 1, 1, nncr)) * mass / qr) * levels;
+    INFO("irain " << x.irain << " rain_fall " << x.fall << " diameter " << x.dv << " speeds " << speed << " " << number);
+    if (x.speed == 0) REQUIRE(speed > 0.7);                        // Morrison's 842*D**0.8
+    else {
+      REQUIRE(speed == Approx(x.speed).epsilon(0.03));
+      REQUIRE(number == Approx(x.number).epsilon(0.03).margin(0.01));
+    }
+  }
+}
