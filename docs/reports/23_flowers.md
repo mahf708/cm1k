@@ -6,7 +6,7 @@ On 2 February 2020 the trade cumulus east of Barbados formed "flowers": stratifo
 
 **Verdict: cm1k makes flowers, but the first cloud event is weak and the second strong.** In the first event (hours 54 to 72) the liquid water path peaks at 15 g/m²,
 inside the 13 to 41 g/m² of the four LES, while the rain is below all of them. After hour 72 the clouds grow again and by hour 83 the largest is wider than MONC's. Total rain is inside their range.
-Moisture gathers in patches about five hours later than in MONC. We do not know why: less diffusive advection of water and heat, the first suspect, makes the event worse. MONC is ahead already at hour 48.
+Moisture gathers in patches about five hours later than in MONC. We do not know why. MONC is ahead already at hour 48, and cm1k's motion near the sea is the weakest of all five models from hour 2; subgrid mixing is the present suspect.
 **Not done yet:** a second member, the search in the first two days, the end of the rain test, and a larger domain.
 
 ## Runs
@@ -86,11 +86,12 @@ cm1k's patches run about five hours behind. Its updrafts are weaker as well: the
 | Spread of column vapour, 9.6 km blocks, hour 63 (kg/m²) | 0.94 | 0.10 | 0.93 | 2.57 |
 | Cover above 0.001 kg/m², hour 60 | 0.09 | 0.23 | 0.09 | 0.07 |
 
-- **Advection.** We had guessed that the 5th-order upwind scheme damps the small eddies too much. Centred advection of scalars does give more cloud water until hour 58, but as many thin clouds, and the moist patches never form. So the guess does not hold, at least from hour 48 on.
+- **Advection: not a clean test.** The 6th-order centred scheme has no diffusion, and above the clouds there is next to no subgrid mixing, so noise at the grid scale grows there: vertical motion above 3.5 km was the strongest in the domain in 53 of 288 records, up to 15 m/s,
+  and never in the full run. By hour 54 that noise was gone, but it may have disturbed the clouds. They stayed small, thin and scattered; whether the scheme or the noise did it, this run cannot say. Our guess that the 5th-order upwind scheme damps the small eddies too much is neither shown nor refuted.
 - **Rain scheme.** A small step towards the others. Rain is still a third of MONC's, and the patches do not form earlier.
 - MONC has nearly twice our spread at hour 48, before any rain in either model. The difference therefore starts in the first two days, where neither test looks. MONC is the only model with maps, so "late" is measured against one run.
 
-Centred advection from the start overshoots as well. Small box from hour 0, values at hour 23.5:
+Centred advection from hour 0 in the small box, values at hour 23.5. The same noise appears for short times (up to 5 m/s), so the numbers are indications:
 
 | | WENO (as in the full run) | Momentum centred | Momentum and scalars centred | SAM-UW / MicroHH / DALES |
 |---|---|---|---|---|
@@ -100,7 +101,23 @@ Centred advection from the start overshoots as well. Small box from hour 0, valu
 | Columns with cloud | 0.11 | 0.09 | 0.22 | defined differently |
 | Liquid water path (g/m²) | 5.0 | 3.1 | 4.9 | |
 
-With both centred the motion in the cloud layer is within the range of the others, but below cloud it is too strong, the moisture varies too little, and the cloud cover doubles without more water. Centred scalars alone are running.
+With both centred the motion in the cloud layer is within the range of the others, but below cloud it is too strong, the moisture varies too little, and the cloud cover doubles without more water. With centred scalars alone the noise reached 31 m/s and the run failed at hour 18.
+A fair test needs some diffusion of the noise above the clouds; cm1k has none for these schemes.
+
+**Hours 0 to 48**, where the gap opens (all runs with WENO):
+
+| Hour | Column vapour between 9.6 km blocks, cm1k / MONC (kg/m²) | Between 19.2 km blocks | Share of the variance at wavelengths above 10 km |
+|---|---|---|---|
+| 6 | 0.035 / 0.045 | 0.011 / 0.015 | 0.08 / 0.13 |
+| 12 | 0.055 / 0.075 | 0.026 / 0.030 | 0.12 / 0.25 |
+| 18 | 0.049 / 0.085 | 0.030 / 0.037 | 0.13 / 0.38 |
+| 30 | 0.10 / 0.22 | 0.06 / 0.11 | 0.19 / 0.54 |
+| 48 | 0.14 / 0.26 | 0.09 / 0.18 | 0.16 / 0.40 |
+
+- cm1k falls behind near the sea first. From hour 2 its vertical motion below 200 m is the weakest of the five models (hour 12: 0.21 m/s, the others 0.23 to 0.29), and its 10 m wind is mostly the lowest (hour 12: 6.5 m/s, the others 6.8 to 7.4). The spread of total water at 400 to 700 m follows from about hour 8.
+- MONC may be partly the outlier: the paper's Fig. 15d shows no early growth in MicroHH, which still has a strong first event.
+- The first noise is an unlikely cause: MicroHH starts with the least. In four MicroHH runs of the archive with other random numbers the first peak of the liquid water path ranges from 43 to 55 g/m².
+- **Suspect, not shown: subgrid mixing.** The case uses separate horizontal and vertical mixing lengths (`tconfig = 2`). Compared with MicroHH, the only model with viscosity in the archive, the vertical viscosity below 700 m is 3 to 7 times lower and the horizontal one in the lowest 60 m about twice as high.
 
 ## A crash found on the way
 
@@ -120,7 +137,7 @@ The paper has no test of domain size, and its flowers are half as wide as the ob
 
 ## Open
 
-1. Where the moisture spread falls behind in hours 0 to 48, and whether subgrid mixing does it.
+1. Whether one mixing length in all directions (`tconfig = 1`) strengthens the motion near the sea: first in the small box, then in the large one.
 2. A second member, to know how much of the first event is chance.
 3. A larger domain.
 
