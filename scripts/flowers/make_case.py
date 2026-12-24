@@ -13,7 +13,7 @@ The forcing file is in the authors' archive, https://doi.org/10.5281/zenodo.1421
   lsnudge_tv.dat, lsnudge_tv_rate.dat   ERA5 as the target above 5 km, 1 h, as in SAM and DALES (MicroHH and MONC: --no-nudging,
                      rates of 0); also the air that subsidence brings in at the top (fix_top_subsidence = 2)
   rad_tv.dat         ERA5's pressure, temperature, vapour and ozone up to 70 km, for the radiation: above the model top, ozone everywhere
-  sst_tv.dat, sun_tv.dat, namelist.input
+  sst_tv.dat, sun_tv.dat, ps_tv.dat, namelist.input
 
 Conversions: theta = T (1000 hPa/p)^(R/cp) and its tendency with the file's pressure; w = -omega/(rho g) with moist air; specific
 humidity q to mixing ratio q/(1 - q), its tendency divided by (1 - q)^2. ERA5's own cloud water is left out.
@@ -83,7 +83,7 @@ NAMELIST = """ &param0
  do_lsforce_tv = .true., do_lsnudge_tv = .true., do_sst_tv = .true.,
  /
  &cm1k
- do_sun_tv = .true., do_rad_tv = .true., sfc_albedo = 0.06, sfc_emiss = 0.95, sfc_qsat_factor = 0.98, co2_ppm = 414.0, ch4_ppm = 1.879, n2o_ppm = 0.3328,
+ do_ps_tv = .true., do_sun_tv = .true., do_rad_tv = .true., sfc_albedo = 0.06, sfc_emiss = 0.95, sfc_qsat_factor = 0.98, co2_ppm = 414.0, ch4_ppm = 1.879, n2o_ppm = 0.3328,
  fix_top_subsidence = 2, output_maps = 1, map_z1 = 200.0, map_z2 = 600.0, map_z3 = 1500.0,
  /
 """
@@ -193,6 +193,7 @@ def main():
     above = {n: on_levels(zr, h, x[n]) for n in ("t", "qv", "o3")}
     write_profiles(a.dir/"rad_tv.dat", note, zr, times, {"p": np.exp(on_levels(zr, h, np.log(x["p"]))), **above})
     write_series(a.dir/"sst_tv.dat", note, times, {"tsk": flat["open_sst"]})
+    write_series(a.dir/"ps_tv.dat", note, times, {"ps": flat["ps"]})
     write_series(a.dir/"sun_tv.dat", note, times, {"lat": flat["lat_traj"], "lon": flat["lon_traj"]})
     text = NAMELIST.format(nx=nx, nz=len(LEVELS), dx=a.dx, timax=times[-1], sst=flat["open_sst"][0], lat=flat["lat_traj"][0], lon=flat["lon_traj"][0])
     (a.dir/"namelist.input").write_text(set_values(text, a.sets))
