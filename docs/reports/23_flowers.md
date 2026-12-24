@@ -6,8 +6,8 @@ On 2 February 2020 the trade cumulus east of Barbados formed "flowers": stratifo
 
 **Verdict: cm1k makes flowers, but the first cloud event is weak and the second strong.** In the first event (hours 54 to 72) the liquid water path peaks at 15 g/m²,
 inside the 13 to 41 g/m² of the four LES, while the rain is below all of them. After hour 72 the clouds grow again and by hour 83 the largest is wider than MONC's. Total rain is inside their range.
-Moisture gathers in patches about five hours later than in MONC. We do not know why yet; the advection scheme is the first suspect.
-**Not done yet:** the tests of advection and rain to hour 72, and a larger domain.
+Moisture gathers in patches about five hours later than in MONC. We do not know why: less diffusive advection of water and heat, the first suspect, makes the event worse. MONC is ahead already at hour 48.
+**Not done yet:** a second member, the search in the first two days, the end of the rain test, and a larger domain.
 
 ## Runs
 
@@ -65,7 +65,6 @@ What it is not, as far as one run can say:
 - **The mean state.** At hour 48 the column holds 20.2 kg/m² of vapour (the others 20.1 to 20.3), and the inversion is at 1270 m, between SAM-UW and MicroHH. Below 500 m cm1k is 0.2 to 0.8 g/kg drier.
 - **The surface fluxes.** The roughness of the scheme lies between those of SAM-UW and MicroHH.
 - **The surface pressure.** With a closed lid it drifted up to 11 hPa above ERA5 as the column warmed. `do_ps_tv` holds it within 0.2 hPa. In the small box the mean liquid water path of hours 60 to 66 went from 7 to 8.8 g/m², still without rain.
-- **The rain scheme's effect on cloud water, up to hour 60.** With Seifert-Beheng rain from hour 48 the cloud water is nearly the same until then. The event itself is not compared yet.
 
 What is different is the pattern of moisture. The spread of column vapour between blocks of 9.6 km:
 
@@ -77,8 +76,21 @@ What is different is the pattern of moisture. The spread of column vapour betwee
 
 cm1k's patches run about five hours behind. Its updrafts are weaker as well: the spread of vertical velocity between 800 and 1500 m at hour 12 is 0.14 m/s, against 0.19 to 0.27 m/s.
 
-**Guess, not shown:** the 5th-order upwind advection damps the smallest eddies, which at 150 m are the ones that carry the clouds. A test with centred scalar advection from hour 48 has 30 to 50% more
-cloud water by hour 58, which fits. But centred schemes are noisy at the grid scale, so more cloud water is not by itself better, and centred advection of everything overshoots. Small box from hour 0, values at hour 23.5:
+**Two tests from hour 48**, in the large box (hour of the peak in brackets):
+
+| Hours 54 to 72 | Full run (WENO, KK2000 rain) | Centred advection of scalars | Seifert-Beheng rain, to hour 65 so far | MONC |
+|---|---|---|---|---|
+| Largest LWP (g/m²) | 15.1 (63.0) | 14.1 (61.5) | 15.9 (63.5) | 19.3 (61.0) |
+| Largest rain (mm/day) | 0.06 (65.5) | 0.00 | 0.15 (65.0) | 0.46 (61.0) |
+| Largest cloud (km) | 12.6 (65.5) | 3.2 (60.0) | 15.6 (65.0) | 20.2 (66.5) |
+| Spread of column vapour, 9.6 km blocks, hour 63 (kg/m²) | 0.94 | 0.10 | 0.93 | 2.57 |
+| Cover above 0.001 kg/m², hour 60 | 0.09 | 0.23 | 0.09 | 0.07 |
+
+- **Advection.** We had guessed that the 5th-order upwind scheme damps the small eddies too much. Centred advection of scalars does give more cloud water until hour 58, but as many thin clouds, and the moist patches never form. So the guess does not hold, at least from hour 48 on.
+- **Rain scheme.** A small step towards the others. Rain is still a third of MONC's, and the patches do not form earlier.
+- MONC has nearly twice our spread at hour 48, before any rain in either model. The difference therefore starts in the first two days, where neither test looks. MONC is the only model with maps, so "late" is measured against one run.
+
+Centred advection from the start overshoots as well. Small box from hour 0, values at hour 23.5:
 
 | | WENO (as in the full run) | Momentum centred | Momentum and scalars centred | SAM-UW / MicroHH / DALES |
 |---|---|---|---|---|
@@ -88,7 +100,7 @@ cloud water by hour 58, which fits. But centred schemes are noisy at the grid sc
 | Columns with cloud | 0.11 | 0.09 | 0.22 | defined differently |
 | Liquid water path (g/m²) | 5.0 | 3.1 | 4.9 | |
 
-With both centred the motion in the cloud layer is within the range of the others, but below cloud it is too strong, the moisture varies too little, and the cloud cover doubles without more water. Centred scalars alone are still to run.
+With both centred the motion in the cloud layer is within the range of the others, but below cloud it is too strong, the moisture varies too little, and the cloud cover doubles without more water. Centred scalars alone are running.
 
 ## A crash found on the way
 
@@ -108,8 +120,8 @@ The paper has no test of domain size, and its flowers are half as wide as the ob
 
 ## Open
 
-1. Hours 54 to 72 with centred scalar advection, and with Seifert-Beheng rain, both from hour 48.
-2. If advection is the cause: a full run with the better scheme from hour 0, and a second member to measure the spread.
+1. Where the moisture spread falls behind in hours 0 to 48, and whether subgrid mixing does it.
+2. A second member, to know how much of the first event is chance.
 3. A larger domain.
 
 ## Scripts
