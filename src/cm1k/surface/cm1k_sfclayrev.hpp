@@ -92,6 +92,7 @@ struct Tables {
 struct Params {
   Real cp, g, rovcp, ep1, ep2, karman, p1000mb;
   Real vsgd;            // subgrid gustiness of coarse grids (Mahrt and Sun 1995)
+  Real qsat_factor;     // saturation humidity over the sea relative to fresh water
   bool set_znt;         // keep znt instead of the Charnock relation
 };
 
@@ -117,7 +118,7 @@ KOKKOS_INLINE_FUNCTION Output column(const Tables& f, const Params& c, const Inp
   const Real qx = a.qv;
   const Real thvx = thx*(1.0_r+c.ep1*qx);
   const Real e1 = 0.6112_r*libm::exp(17.67_r*(a.tsk-273.15_r)/(a.tsk-29.65_r));
-  const Real qsfc = c.ep2*e1/(psfc-e1);
+  const Real qsfc = c.qsat_factor*(c.ep2*e1/(psfc-e1));
   o.cpm = c.cp*(1.0_r+0.8_r*qx);
   const Real za = 0.5_r*a.dz8w;
   const Real govrth = c.g/thx;

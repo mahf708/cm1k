@@ -35,7 +35,7 @@ struct Longwave : LwTables {
   Profiles prof;
   LwOutput out;
   int nk = 0, nlayers = 0;
-  Real co2 = 0;
+  Real co2 = 0, ch4 = 0, n2o = 0;
 
   CI0 ierr;
   // gas state: rrtmg_lw's inatm and setcoef
@@ -147,7 +147,7 @@ struct Longwave : LwTables {
     for (int lay = 1; lay <= nlayers; ++lay) {
       Real wkl1 = lay <= kte ? Kokkos::max(Kokkos::max(0.0_r, x.qv(c, lay)), 1.0e-12_r)*kAmdw
                   : prof.nbg > 0 ? prof.bg_qv(pavel(c, lay))*kAmdw : h2o_top;
-      Real wkl2 = co2, wkl3 = prof.ozone(pz(c, lay - 1), pz(c, lay))*kAmdo, wkl4 = kN2o, wkl5 = 0.0_r, wkl6 = kCh4, wkl7 = kO2;
+      Real wkl2 = co2, wkl3 = prof.ozone(pz(c, lay - 1), pz(c, lay))*kAmdo, wkl4 = n2o, wkl5 = 0.0_r, wkl6 = ch4, wkl7 = kO2;
       const Real amm = (1.0_r - wkl1)*kAmd + wkl1*kAmw;
       const Real cold = (pz(c, lay - 1) - pz(c, lay))*1.0e3_r*avogad/(1.0e2_r*grav*amm*(1.0_r + wkl1));
       coldry(c, lay) = cold;
@@ -503,7 +503,7 @@ int LongwaveScheme::run(const Columns& x, const Clouds& clouds, char* scratch, i
   f.out = out;
   f.nk = m_nk;
   f.nlayers = m_nl;
-  f.co2 = m_co2;
+  f.co2 = m_co2; f.ch4 = m_ch4; f.n2o = m_n2o;
   ColumnPool pool(ncol, scratch);
   f.layout(pool);
   Kokkos::parallel_for("rrtmg_lw_prepare", Kokkos::RangePolicy<ExeSpace, lw_impl::Prepare, Kokkos::IndexType<int>>(0, x.n), f);

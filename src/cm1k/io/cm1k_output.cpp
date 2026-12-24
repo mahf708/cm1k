@@ -411,7 +411,7 @@ void Output::put_config(NcFile& f) const {
   // other settings that CM1 does not have, if on
   const std::pair<const char*, bool> settings[] = {{"rad_index_seeds", c.radiation.index_seeds}, {"budgets", c.budgets}, {"tke_shear", c.tke_shear == 1},
       {"fix_wdiff", c.fix_wdiff}, {"fix_top_subsidence", c.fix_top_subsidence},
-      {"do_lsforce_tv", bool(c.lsforce_tv)}, {"do_lsnudge_tv", bool(c.lsnudge_tv)}, {"do_sst_tv", bool(c.sst_tv)}, {"snd_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}};
+      {"do_lsforce_tv", bool(c.lsforce_tv)}, {"do_lsnudge_tv", bool(c.lsnudge_tv)}, {"do_sst_tv", bool(c.sst_tv)}, {"do_sun_tv", bool(c.radiation.lat_tv)}, {"snd_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}};
   for (const auto& [n, on] : settings) if (on) f.att(G, n, 1);
   // on by default since cm1-ucla 1915afa: always written
   f.att(G, "fix_free_slip", int(c.fix_free_slip));
@@ -431,7 +431,7 @@ void Output::put_config(NcFile& f) const {
       {"cgs1", g.cgs1}, {"cgs2", g.cgs2}, {"cgs3", g.cgs3}, {"cgt1", g.cgt1}, {"cgt2", g.cgt2}, {"cgt3", g.cgt3}, {"rd", k.rd}, {"rv", k.rv},
       {"cp", k.cp}, {"g", k.g}, {"p00", phys::p00}, {"lv1", k.lv1}, {"lv2", k.lv2}};
   for (const auto& [n, v] : reals) f.att(G, n, float(v));
-  for (const char* n : {"ctrlat", "ctrlon", "cnst_znt", "dtrad"}) if (m_nl.has(n)) f.att(G, n, float(m_nl.getr(n)));
+  for (const char* n : {"ctrlat", "ctrlon", "cnst_znt", "dtrad", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm", "sfc_qsat_factor"}) if (m_nl.has(n)) f.att(G, n, float(m_nl.getr(n)));
 }
 
 #ifdef CM1K_HAVE_MPI

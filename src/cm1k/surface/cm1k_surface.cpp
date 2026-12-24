@@ -263,7 +263,7 @@ void Surface::bulk(Model& m) {
     const Real psfc = f.psfc(i, j), tsk = f.tsk(i, j);
     const Real pisfc = pow_pos(psfc*rp00, c.rovcp);
     const Real thgb = tsk/pisfc;
-    const Real qvsat = rslf(psfc, tsk, c.eps);
+    const Real qvsat = o.qsat_factor*rslf(psfc, tsk, c.eps);
     const Real qv = qa(i, j, 1, nqv);
 
     // exchange coefficients and sfcflux
@@ -323,6 +323,7 @@ void Surface::mm5_revised(Model& m) {
   p.cp = c.cp; p.g = c.g; p.rovcp = c.rovcp; p.ep1 = c.rv/c.rd-1.0_r; p.ep2 = c.rd/c.rv;
   p.karman = phys::karman; p.p1000mb = 100000.0_r;
   p.vsgd = coarse_grid_gustiness(m.grid().dx, m.grid().dy);
+  p.qsat_factor = m.config().surface.qsat_factor;
   p.set_znt = m.config().surface.set_znt == 1;
   const Real dz = m.grid().dz;
   const auto th0 = m.grid().th0, pi0 = m.grid().pi0, rmh = m.grid().rmh;

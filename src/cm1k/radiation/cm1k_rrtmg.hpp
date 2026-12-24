@@ -22,6 +22,7 @@ public:
     Real g = 0;
     Real p_top = 0;                        // base-state pressure at the model top [Pa]
     int year = 2000;                       // sets the CO2 concentration
+    Real co2_ppm = -1, ch4_ppm = -1, n2o_ppm = -1;   // by volume; negative: that of the year for CO2, RRTMG's in CM1 for the others
     std::string data_dir;                  // of RRTMG_LW_DATA and RRTMG_SW_DATA (read_data_file)
     size_t scratch_bytes = size_t(4) << 30;   // device memory for the work arrays during a call
     int ncol = 0;                          // columns in a block; 0: as many as scratch_bytes holds

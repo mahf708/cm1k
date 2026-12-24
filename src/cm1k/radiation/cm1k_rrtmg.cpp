@@ -105,9 +105,10 @@ Rrtmg::Rrtmg(const Options& o, const Decomp& d) : m_o(o) {
   m_nlayers = lw_nlayers(o.nk, o.p_top);
   if (o.nk < 4 || !(o.p_top >= 450.0_r)) throw std::runtime_error("cm1k: RRTMG needs 4 levels and at least 4.5 hPa at the model top");
   const Profiles none;
-  const Real co2 = co2_vmr(o.year);
-  m_lw = std::make_unique<LongwaveScheme>(m_lw_tables->dev, none, o.nk, m_nlayers, co2);
-  m_sw = std::make_unique<ShortwaveScheme>(m_sw_tables->dev, none, o.nk, co2, o.full_sun);
+  auto vmr = [](Real ppm, Real otherwise) { return ppm >= 0.0_r ? ppm*1.0e-6_r : otherwise; };
+  const Real co2 = vmr(o.co2_ppm, co2_vmr(o.year)), ch4 = vmr(o.ch4_ppm, kCh4), n2o = vmr(o.n2o_ppm, kN2o);
+  m_lw = std::make_unique<LongwaveScheme>(m_lw_tables->dev, none, o.nk, m_nlayers, co2, ch4, n2o);
+  m_sw = std::make_unique<ShortwaveScheme>(m_sw_tables->dev, none, o.nk, co2, o.full_sun, ch4);
   m_rank = d.myid;
   set_background({}, {}, {});
 

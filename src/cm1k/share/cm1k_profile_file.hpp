@@ -29,6 +29,7 @@ struct SeriesFile {
   std::vector<double> t, x;
   double checksum() const;
   static SeriesFile read(const std::string& path, const std::string& name);
+  static std::vector<SeriesFile> read_columns(const std::string& path, const std::vector<std::string>& names);   // several values per time
 };
 
 // Linear in height; exactly p[j] at z[j]. The caller has checked that z covers zt: no extrapolation.
