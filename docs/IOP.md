@@ -33,7 +33,8 @@ The case scripts of the library (`DPxx_SCREAM_SCRIPTS`) say which of these a cas
 - **Forcing and targets** are written every 20 m up to 1 km, then every 2% of the height, up to `--top`. `input_sounding` keeps the file's own levels
   to its top, because the radiation uses the part above the model.
 - **Time** is linear between the times of the file. The run must lie inside them.
-- **Tops of the files:** GATEIDEAL ends at 17.3 km, and its `omega` is zero.
+- **Tops of the files:** GATEIDEAL ends at 17.3 km, and its `omega` is zero. Its `divT` already holds the radiative cooling
+  (GATE thread, from Fig. 1a of Khairoutdinov et al. 2009): run it without a radiation scheme.
 - **Not checked:** units that a file states wrongly. Compare the summary that the script prints with the paper of the case. The two GOAMAZON pulse files
   seem to hold `omega` in hPa/s, labelled Pa/s (GoAmazon thread, 24 December 2026).
 - Missing values, a file that ends too low or too early, and wrong units stop the script. Nothing is extrapolated upward.
