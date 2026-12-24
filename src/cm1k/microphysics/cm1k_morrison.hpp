@@ -84,7 +84,7 @@ struct SubcloudHomog {
   const Decomp* decomp = nullptr;             // for the horizontal means
   FArray1 zh;                                 // heights of the scalar levels (m)
   bool vapour = true;                         // false (cm1k option homog_vapour = 0): only the cooling is spread, with direct_means
-  bool direct_means = false;                  // cm1k option fix_homog_means: the means are added without loss by rounding; not the Fortran's bits
+  bool direct_means = false;                  // cm1k option fix_homog_means: the means go straight to theta, the Exner function and vapour; not the Fortran's bits
 };
 
 class Morrison {

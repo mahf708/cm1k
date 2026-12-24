@@ -405,7 +405,7 @@ Config Config::from_namelist(const Namelist& nl) {
   c.fix_bomex_cooling = nl.geti("fix_bomex_cooling", 0) != 0;
   if (c.fix_bomex_cooling && c.testcase != 3) throw std::runtime_error("cm1k: fix_bomex_cooling needs testcase = 3");
   c.homog_vapour = nl.geti("homog_vapour", 1) != 0;
-  c.fix_homog_means = nl.geti("fix_homog_means", 0) != 0;
+  c.fix_homog_means = nl.geti("fix_homog_means", 0) != 0 || !c.homog_vapour;   // the cooling alone is always added directly
   if (!c.homog_vapour && !c.subcloud_homog) throw std::runtime_error("cm1k: homog_vapour = 0 needs do_subcloud_homog = .true.");
   // param.F checks rad_full_sun whatever radopt is
   if (const int fs = nl.geti("rad_full_sun", 1); fs != 0 && fs != 1)

@@ -129,6 +129,7 @@ TEST_CASE("The namelist selects the scheme", "[morrison]") {
   REQUIRE((Config::from_namelist(nl).subcloud_homog && Config::from_namelist(nl).homog_vapour));
   nl.set("homog_vapour", "0");
   REQUIRE_FALSE(Config::from_namelist(nl).homog_vapour);
+  REQUIRE(Config::from_namelist(nl).fix_homog_means);
   nl.set("do_subcloud_homog", ".false.");
   REQUIRE_THROWS(Config::from_namelist(nl));
 }
@@ -183,6 +184,7 @@ TEST_CASE("The cooling of weak showers is not lost when it is spread", "[morriso
   for (const char* vapour : {"1", "0"}) {
     double sum[2][2];          // change of theta and vapour, summed over level 1, with local and with even evaporation
     int cooled = 0, points = 0;
+    std::vector<Real> local;   // vapour of level 1 with local evaporation
     for (int run = 0; run < 2; ++run) {
       Namelist nl = moist_case();
       nl.set("fix_clip_water", "0");
@@ -216,7 +218,10 @@ TEST_CASE("The cooling of weak showers is not lost when it is spread", "[morriso
       for (int j = 1; j <= b.nj; ++j)
         for (int i = 1; i <= b.ni; ++i) {
           sum[run][0] += th(i, j, 1); sum[run][1] += double(q(i, j, 1, nqv)) - 0.012;
-          if (run == 1) cooled += th(i, j, 1) < 0.0_r;
+          if (run == 0) local.push_back(q(i, j, 1, nqv));
+          else cooled += th(i, j, 1) < 0.0_r;
+          // homog_vapour = 0: the vapour stays where the rain evaporated
+          if (run == 1 && !cfg.homog_vapour) REQUIRE(q(i, j, 1, nqv) == local[std::size_t((j - 1) * b.ni + i - 1)]);
         }
       points = b.ni * b.nj;
     }
