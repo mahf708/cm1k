@@ -1,7 +1,7 @@
 #!/bin/bash
 # MAGIC Leg 15A for cm1k: grid and physics of Maria's SS11 (les_SCT_SS11 in cm1-ucla), forcing of E3SM's case library.
 #   make_case.sh <MAGIC_iopfile_4scam.nc> <SCM_MAGIC_15A_sst_...nc> <clone of cm1-ucla> <out dir> [more options for iop2cm1k.py]
-# NC (droplets per cm3, default 50), HOURS (default 78, as the DP-SCREAM script) and PYTHON can be set.
+# NC (droplets per cm3, default 65: the mean of 47 to 92 in the LES of McGibbon and Bretherton), HOURS (default 78, as the DP-SCREAM script) and PYTHON can be set.
 set -euo pipefail
 # The model ends at 6 km. Theta and vapour are nudged to the file above 4 to 5 km, far above the inversion, in place of the air that is not simulated.
 # E3SM's script nudges the wind only: NUDGE_TQ= (empty) does the same.
@@ -22,7 +22,7 @@ mkdir -p "$out"
  testcase = 17, irandp = 1, pert_ztop = 900.0, irdamp = 1,
  /
  &param3
- umove = -3.5, vmove = -5.7, ndcnst = ${NC:-50.0},
+ umove = -3.5, vmove = -5.7, ndcnst = ${NC:-65.0},
  /
  &cm1k
  fix_top_subsidence = 1,
