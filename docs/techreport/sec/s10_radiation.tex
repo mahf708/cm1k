@@ -3,7 +3,7 @@
 Two radiation schemes exist. DYCOMS has its own longwave formula (\S\ref{sec:simplerad}); every other case uses RRTMG or none (\nl{radopt=0}).
 
 \nl{radopt=2} is RRTMG longwave (16 bands, 140 g-points) and shortwave (Iacono et al.\ 2008) as in
-cm1-ucla's \fn{module_ra_rrtmg_lw.F} and \fn{\_sw.F}, called from \fn{radiation_driver.F}. It
+cm1-ucla's \fn{module_ra_rrtmg_lw.F} and \fn{_sw.F}, called from \fn{radiation_driver.F}. It
 needs \nl{ptype=5} (for the effective radii) and \nl{bbc=3} (for the surface temperature).
 cm1k keeps RRTMG rather than RRTMGP so that it can be compared with the reference; the
 structure, a process that hands blocks of columns to a separate scheme, is that of EAMxx.
@@ -38,8 +38,8 @@ after each call. This reproduces \fn{solve1.F} for \nl{eqtset=2}.
   \end{equation}
   with $C=1$ when saturated, $C=0$ below $q_\mathrm{cld}=10^{-12}$ and for $C<0.01$, and the
   exponent bounded at $-6.9$ (\fn{cloud_fraction}). Cloud overlap is maximum-random through McICA.
-\item Surface emissivity 0.98, albedo 0.08, water surface.
-\item CO$_2$ $= (280 + 90\,e^{0.02(\mathrm{year}-2000)})\times10^{-6}$; ozone from an annual mean of
+\item Water surface with emissivity \nl{sfc_emiss} (0.98) and albedo \nl{sfc_albedo} (0.08); the defaults are CM1's values.
+\item CO$_2$ $= (280 + 90\,e^{0.02(\mathrm{year}-2000)})\times10^{-6}$, CH$_4$ $1.774\times10^{-6}$, N$_2$O $0.319\times10^{-6}$ by volume, or \nl{co2_ppm}, \nl{ch4_ppm}, \nl{n2o_ppm}; CCl$_4$ and three CFCs in the longwave, unless \nl{rad_no_cfc=1}; ozone from an annual mean of
   summer and winter profiles; no aerosol.
 \item Above the model top, the longwave adds layers of about 4\,hPa; the shortwave one layer (see below). In the longwave their temperature is RRTMG's mean
   profile, shifted by a constant so that it meets the model's at the interface below the uppermost level; the shortwave layer has the temperature of the top interface. Both have the
@@ -49,6 +49,16 @@ after each call. This reproduces \fn{solve1.F} for \nl{eqtset=2}.
   least $10^{-7}$. Condensate found there is left out, with a warning, so those levels are clear air.
 \end{itemize}
 
+The model top must be at 4.5\,hPa or more.
+
+\paragraph{Ozone and air above the top from a file (\nl{do_rad_tv}, cm1k only).} $p$, $T$, $q_v$ and ozone (mass mixing ratio) of \fn{rad_tv.dat}, interpolated linearly in time to the state's, take the place of \fn{input_sounding} above the
+model top; they are looked up by pressure. The ozone is used at all heights: each level of the file stands for the layer between the mid-pressures to its neighbours, the lowest from 1100\,hPa, the highest to zero, and the mean over a radiation
+layer is taken as for the built-in table. The flowers case needs it: over its 83\,h the air above the top moves away from the first sounding.
+
+\paragraph{Ozone of RCEMIP (\nl{rad_rcemip_ozone=1}, cm1k only).} The volume mixing ratio $3.6478\times10^{-6}\,p^{0.83209}\,e^{-p/11.3515}$ with $p$ in hPa (Wing et al.\ 2018), averaged over each layer at the midpoints of four equal parts.
+
+\impl{radiation/cm1k_radiation.cpp}{Radiation::update_above}
+\impl{radiation/cm1k_rrtmg_common.hpp}{Profiles::ozone}
 \impl{radiation/cm1k_radiation.cpp}{Radiation::load, cloud_fraction, background_above}
 \impl{radiation/cm1k_rrtmg.cpp}{Rrtmg::Rrtmg, Rrtmg::set_background, co2_vmr}
 
@@ -62,9 +72,11 @@ the zenith angle at the middle of the radiation interval with the equation of ti
 \cos\zeta = \sin\varphi\sin\delta + \cos\varphi\cos\delta\cos\!\Big[\frac{\pi}{12}\Big(h_0+\frac{t+\frac12\Delta t_\mathrm{rad}}{3600}+\frac{E_t}{60}+\frac{\lambda}{15}-12\Big)\Big],
 \end{equation}
 with $h_0$ the start time in hours including minute and second (as cm1-ucla since \fn{e640474}; stock CM1 uses the hour alone), $E_t$ the equation of time in minutes, $\varphi$ and $\lambda$ the latitude and longitude in degrees. One
-angle serves the whole domain.
+angle serves the whole domain. With \nl{do_sun_tv} (cm1k only) $\varphi$ and $\lambda$ come from \fn{sun_tv.dat}, linear in time, at the same middle of the interval: the sun of a column that follows the air or a ship.
+\nl{rad_fixed_sza} (as in cm1-ucla since \fn{a80574e}) holds the zenith angle at \nl{rad_sza_deg}, and \nl{rad_fixed_solcon}, if positive, sets the solar constant in W/m$^2$; RCE takes
+42.05$^\circ$ and 551.58.
 
-\impl{radiation/cm1k_radiation.cpp}{sun_at}
+\impl{radiation/cm1k_radiation.cpp}{sun_at, at_position}
 
 \paragraph{Sunlight under a low model top.} RRTMG's shortwave in stock CM1 loses light when the model top is low. RRTMG's shortwave puts the sunlight of
 five of its 14 bands into the first layer above 96\,hPa. CM1 adds one layer between the model top
