@@ -65,10 +65,13 @@ InitConfig InitConfig::from_namelist(const Namelist& nl, const Config& c) {
   ic.stretch_z = nl.geti("stretch_z");
   // base.F: testcase 11 changes the sounding of isnd = 19; the other
   // testcases have forcing that is not ported
-  if (c.testcase != 0 && c.testcase != 3 && c.testcase != 7 && c.testcase != 16 && c.testcase != 17) unported("initial state of testcase = " + std::to_string(c.testcase) + " (only 0, 3, 7, 16 and 17)");
-  if (ic.isnd != 7 && ic.isnd != 16 && ic.isnd != 19 && ic.isnd != 20) unported("isnd = " + std::to_string(ic.isnd) + " (only 7, 16, 19 and 20)");
+  if (c.testcase != 0 && c.testcase != 3 && c.testcase != 4 && c.testcase != 5 && c.testcase != 7 && c.testcase != 16 && c.testcase != 17) unported("initial state of testcase = " + std::to_string(c.testcase) + " (only 0, 3, 4, 5, 7, 16 and 17)");
+  if (ic.isnd != 7 && ic.isnd != 15 && ic.isnd != 16 && ic.isnd != 19 && ic.isnd != 20) unported("isnd = " + std::to_string(ic.isnd) + " (only 7, 15, 16, 19 and 20)");
+  const bool dycoms = c.testcase == 4 || c.testcase == 5;
+  if (dycoms != (ic.isnd == 15)) unported("testcase = " + std::to_string(c.testcase) + " with isnd = " + std::to_string(ic.isnd) + " (4 and 5 go with 15)");
   if (c.testcase == 0 && c.lspgrad != 0 && !c.lsforce_tv) unported("testcase = 0 with lspgrad = " + std::to_string(c.lspgrad) + " and without do_lsforce_tv");
-  if (c.sounding.empty() && ic.iwnd != 9 && ic.iwnd != 11) unported("iwnd = " + std::to_string(ic.iwnd) + " (only 9 and 11)");
+  if (c.sounding.empty() && ic.iwnd == 6 && c.testcase != 4) unported("iwnd = 6 with testcase = " + std::to_string(c.testcase) + " (only 4)");
+  if (c.sounding.empty() && ic.iwnd != 6 && ic.iwnd != 9 && ic.iwnd != 10 && ic.iwnd != 11) unported("iwnd = " + std::to_string(ic.iwnd) + " (only 6, 9, 10 and 11)");
   if (ic.iinit < 0 || ic.iinit > 1) unported("iinit = " + std::to_string(ic.iinit) + " (only 0 and 1)");
   if (ic.irandp < 0 || ic.irandp > 1) unported("irandp = " + std::to_string(ic.irandp));
   ic.pert_ztop = nl.getr("pert_ztop", -1.0_r); ic.pert_th_amp = nl.getr("pert_th_amp", -1.0_r); ic.pert_qv_amp = nl.getr("pert_qv_amp", -1.0_r);
@@ -186,20 +189,15 @@ namespace {
 // isnd = 16: input_sounding with theta_l and total water. Each level is adjusted
 // to saturation, and the condensate goes to qc0. The wind is in the ground frame.
 struct BaseColumns { Column pi0, th0, qv0, qc0, u0, v0; };
-void sounding_to_grid(const InputSounding& s, const Constants& cst, const Column& zh, int nk, const BaseColumns& b) {
+
+// Pressure, theta, vapour and cloud from theta_l and total water (at(z) returns the pair), level by level from the surface
+template <typename At>
+void balance_with_cloud(const At& at, Real p_sfc, Real thl_sfc, Real qt_sfc, const Constants& cst, const Column& zh, int nk, const BaseColumns& b) {
   const Real g = cst.g, cp = cst.cp, reps = cst.reps, xlv = cst.xlv;
-  if (s.z.back() < zh(nk))
-    throw std::runtime_error("cm1k: input_sounding ends at " + std::to_string(int(s.z.back())) + " m, below the highest level of the grid");
-  Real pilast = std::pow(s.p_sfc/phys::p00, cst.rovcp), zlast = 0.0_r;
-  Real thvlast = s.thl[0]*(1.0_r+s.qt[0]*reps)/(1.0_r+s.qt[0]);
+  Real pilast = std::pow(p_sfc/phys::p00, cst.rovcp), zlast = 0.0_r;
+  Real thvlast = thl_sfc*(1.0_r+qt_sfc*reps)/(1.0_r+qt_sfc);
   for (int k = 1; k <= nk; ++k) {
-    std::size_t up = 1;
-    while (s.z[up] < zh(k)) ++up;
-    const Real frac = (zh(k)-s.z[up - 1])/(s.z[up]-s.z[up - 1]);
-    auto at = [&](const std::vector<Real>& a) { return a[up - 1]+(a[up]-a[up - 1])*frac; };
-    const Real thl = at(s.thl), qt = at(s.qt);
-    b.u0(k) = at(s.u);
-    b.v0(k) = at(s.v);
+    const auto [thl, qt] = at(zh(k));
     Real th = thl, qv = qt, qc = 0.0_r, last = 0.0_r, thv = 0.0_r, pi = 0.0_r;
     for (int n = 0; std::abs(th-last) >= 0.0001_r;) {
       last = th;
@@ -209,11 +207,36 @@ void sounding_to_grid(const InputSounding& s, const Constants& cst, const Column
       if (qt < qvs) { qv = qt; qc = 0.0_r; th = thl; }
       else { qv = qvs; qc = qt-qvs; th = thl/(1.0_r-xlv*qc/(cp*t)); }
       th = last+0.3_r*(th-last);
-      if (++n > 100) throw std::runtime_error("cm1k: input_sounding: no balance between vapour and cloud water at " + std::to_string(int(zh(k))) + " m");
+      if (++n > 100) throw std::runtime_error("cm1k: the sounding has no balance between vapour and cloud water at " + std::to_string(int(zh(k))) + " m");
     }
     b.pi0(k) = pi; b.th0(k) = th; b.qv0(k) = qv; b.qc0(k) = qc;
     thvlast = thv; pilast = pi; zlast = zh(k);
   }
+}
+
+void sounding_to_grid(const InputSounding& s, const Constants& cst, const Column& zh, int nk, const BaseColumns& b) {
+  if (s.z.back() < zh(nk))
+    throw std::runtime_error("cm1k: input_sounding ends at " + std::to_string(int(s.z.back())) + " m, below the highest level of the grid");
+  const auto level = [&](Real z, const std::vector<Real>& a) {
+    std::size_t up = 1;
+    while (s.z[up] < z) ++up;
+    const Real frac = (z-s.z[up - 1])/(s.z[up]-s.z[up - 1]);
+    return a[up - 1]+(a[up]-a[up - 1])*frac;
+  };
+  for (int k = 1; k <= nk; ++k) { b.u0(k) = level(zh(k), s.u); b.v0(k) = level(zh(k), s.v); }
+  balance_with_cloud([&](Real z) { return std::pair<Real, Real>{level(z, s.thl), level(z, s.qt)}; }, s.p_sfc, s.thl[0], s.qt[0], cst, zh, nk, b);
+}
+
+// isnd = 15: DYCOMS-II RF01 (testcase 4; Stevens et al. 2005) and RF02 (testcase 5; Ackerman et al. 2009). A well-mixed
+// layer under an inversion at z_inv. RF01's vapour above it is a specific humidity, the other values are mixing ratios (base.F).
+void dycoms_to_grid(int testcase, const Constants& cst, const Column& zh, int nk, const BaseColumns& b) {
+  const bool rf01 = testcase == 4;
+  const Real thl_sfc = rf01 ? 289.0_r : 288.3_r, qt_sfc = rf01 ? 0.009_r : 0.00945_r, z_inv = rf01 ? 840.0_r : 795.0_r;
+  balance_with_cloud([&](Real z) -> std::pair<Real, Real> {
+    if (z <= z_inv) return {thl_sfc, qt_sfc};
+    if (rf01) return {297.5_r+std::pow(z-z_inv, 1.0_r/3.0_r), 0.0015_r/(1.0_r-0.0015_r)};
+    return {295.0_r+std::pow(z-z_inv, 1.0_r/3.0_r), 0.001_r*( 5.0_r-3.0_r*(1.0_r-std::exp((z_inv-z)/500.0_r)) )};
+  }, 101780.0_r, thl_sfc, qt_sfc, cst, zh, nk, b);
 }
 
 // isnd = 7: input_sounding with theta and vapour. Interpolates pressure, temperature and relative humidity
@@ -256,6 +279,7 @@ void init_base_state(const InitConfig& ic, const Config& c, const Constants& cst
   for (int k = kb; k <= ke; ++k) { qc0(k) = 0.0_r; qi0(k) = 0.0_r; }
   const bool from_file = !c.sounding.empty();
   if (from_file && c.sounding.thetal_qt) sounding_to_grid(c.sounding, cst, zh, nk, {pi0, th0, qv0, qc0, u0, v0});
+  else if (ic.isnd == 15) dycoms_to_grid(c.testcase, cst, zh, nk, {pi0, th0, qv0, qc0, u0, v0});
   else {
   Real pi_sfc, thv_sfc;
   if (from_file) {
@@ -297,8 +321,13 @@ void init_base_state(const InitConfig& ic, const Config& c, const Constants& cst
   rf0(nk + 1) = cgt1*rho0(nk)+cgt2*rho0(nk - 1)+cgt3*rho0(nk - 2);
   for (int k = kb; k <= ke; ++k) { rrf0(k) = 1.0_r/rf0(k); rth0(k) = 1.0_r/th0(k); }
 
-  // wind: linear shear of u between udep1 and udep2, constant v
-  if (!from_file) {
+  // wind
+  if (ic.iwnd == 6 || ic.iwnd == 10) {   // DYCOMS-II RF01, RF02
+    for (int k = 1; !from_file && k <= nk; ++k) {
+      u0(k) = ic.iwnd == 6 ? 7.0_r : 3.0_r+4.3_r*zh(k)/1000.0_r;
+      v0(k) = ic.iwnd == 6 ? -5.5_r : -9.0_r+5.6_r*zh(k)/1000.0_r;
+    }
+  } else if (!from_file) {   // linear shear of u between udep1 and udep2, constant v
   Real udep1, udep2, uconst1, uconst2, vconst;
   if (ic.iwnd == 9) { udep1 = 700.0_r; udep2 = 3000.0_r; uconst1 = -8.75_r; uconst2 = -4.61_r; vconst = 0.0_r; }
   else if (ic.iwnd == 11) { udep1 = 0.0_r; udep2 = 4000.0_r; uconst1 = -9.9_r; uconst2 = -1.9_r; vconst = -3.8_r; }
@@ -344,6 +373,8 @@ void init_forcing(const Config& c, const Constants& cst, const Grid& g, Forcing&
       else if (zh(k) <= z2) qvfrc(k) = qvsfc+(0.0_r-qvsfc)*(zh(k)-z1)/(z2-z1);
       ug(k) = -10.0_r+0.0018_r*zh(k);
     }
+  } else if (c.testcase == 4 || c.testcase == 5) {   // DYCOMS-II: a uniform divergence
+    for (int k = 2; k <= nk; ++k) wprof(k) = -3.75e-6_r*zf(k);
   } else if (c.testcase == 7) {   // RICO (VanZanten et al 2011)
     const Real wmin = -0.005_r, zw = 2260.0_r, thsfc = -2.5_r/(3600.0_r*24.0_r);
     const Real qv1 = -1.0_r/1000.0_r/(3600.0_r*24.0_r), qv2 = 0.3456_r/1000.0_r/(3600.0_r*24.0_r), zq = 2980.0_r;
@@ -455,7 +486,7 @@ void init_fields(const InitConfig& ic, const Config& c, const Constants& cst, co
   Kokkos::deep_copy(s.prs.view(), qa.view());   // through prs (set below): qv is a slice of qa
   Kokkos::deep_copy(qv.view(), s.prs.view());
   // the cloud of the sounding (qc0 is zero for the others); cm1-ucla before f18f4d5 left it out
-  if (c.fix_cloud_start && c.nqc > 0) {
+  if ((c.fix_cloud_start || ic.isnd == 15) && c.nqc > 0) {
     const auto qc = species(s.qa, c.nqc);
     const auto qc0 = g.qc0;
     Kokkos::parallel_for("initial cloud", box3(b.ib, b.ie, b.jb, b.je, b.kb, b.ke), KOKKOS_LAMBDA(int i, int j, int k) { qc(i, j, k) = qc0(k); });
@@ -485,6 +516,8 @@ void init_fields(const InitConfig& ic, const Config& c, const Constants& cst, co
         // getset: zero at the top, and at the surface the value of the level above
         tkea(i, j, k) = k == nk + 1 ? 0.0_r : Kokkos::max(0.0_r, 1.0_r-zfd(Kokkos::max(k, 2))/3000.0_r);
       });
+    if (c.testcase == 4 || c.testcase == 5)
+      Kokkos::parallel_for("init_tke", box3(b.ib, b.ie, b.jb, b.je, 1, nk + 1), KOKKOS_LAMBDA(int i, int j, int k) { tkea(i, j, k) = k == nk + 1 ? 0.0_r : 1.0_r; });
   }
   if (c.ptype >= 1) for (const auto& a : {s.qpten, s.qtten, s.qvten, s.qcten}) a.fill(0.0_r);
 }
