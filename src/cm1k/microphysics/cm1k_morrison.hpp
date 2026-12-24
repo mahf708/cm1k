@@ -3,12 +3,14 @@
 
 #include "share/cm1k_farray.hpp"
 
+namespace cm1k { struct Decomp; }
+
 namespace cm1k::morrison {
 
 // Morrison two-moment microphysics (cm1-ucla src/morrison.F: GRAUPEL_INIT,
 // MP_GRAUPEL, M2005MICRO_GRAUPEL, GAMMA, satadj2) and the ptype = 5 branch of
 // mp_driver.F. Self-contained: needs only FArray. Columns are independent, so
-// there is no communication and no halo.
+// there is no communication and no halo, except with do_subcloud_homog.
 //
 // Species, the last index of q (param.F, ptype = 5):
 //   qv qc qr qi qs qg nci ncs ncr ncg
@@ -18,7 +20,7 @@ namespace cm1k::morrison {
 // nucleation (INUC = 0), graupel on (IGRAUP = 0). IHAIL, NDCNST and IRAIN
 // come from the namelist.
 //
-// Not ported: do_subcloud_homog, efall = 1,
+// Not ported: efall = 1,
 // and the budget diagnostics (qbudget, tdiag, qdiag). None of
 // them acts in the BOMEX, RICO, SS11 and LBA set-ups except as output. Radar
 // reflectivity is in cm1k_reflectivity.hpp.
@@ -73,6 +75,14 @@ struct Output {
   FArray3 effr, effg, effis;                  // rain, graupel, ice and snow together: radopt = 1 only
 };
 
+// do_subcloud_homog: below cloud base every point gets the horizontal mean of the rain evaporation and of its cooling,
+// so that showers make no cold pools (Boing et al. 2012). Rain itself evaporates where it falls.
+struct SubcloudHomog {
+  const Decomp* decomp = nullptr;             // for the horizontal means
+  FArray1 zh;                                 // heights of the scalar levels (m)
+  bool vapour = true;                         // false (cm1k option homog_vapour = 0): only the cooling is spread
+};
+
 class Morrison {
 public:
   // ncol_block: columns handled per kernel launch, which bounds the work
@@ -84,17 +94,20 @@ public:
   // (eqtset = 1) on 1:ni, 1:nj, 1:nk. dzq = dz*rmh(k) is the layer depth.
   void driver(Real dt, const FArray1& pi0, const FArray1& th0, const FArray1& dzq, const FArray3& rho,
               const FArray3& prs, const FArray3& pp3d, const FArray3& th3d, const FArray4& q3d,
-              const Output& out) const;
+              const Output& out, const SubcloudHomog* homog = nullptr) const;
 
-  // MP_GRAUPEL: updates the temperature t and q3d.
+  // MP_GRAUPEL: updates the temperature t and q3d. With decomp, homogenizes the rain evaporation of levels 1..kzcb.
   void mp_graupel(Real dt, const FArray1& dzq, const FArray3& rho, const FArray3& prs, const FArray3& t,
-                  const FArray4& q3d, const Output& out) const;
+                  const FArray4& q3d, const Output& out, const Decomp* decomp = nullptr, int kzcb = 0) const;
 
   const Params& params() const { return m_p; }
   const Options& options() const { return m_o; }
   size_t work_bytes() const { return m_wk.size() * sizeof(Real); }
 
   // internal; public because CUDA does not allow a kernel in a private member
+  int subcloud_top(const SubcloudHomog& h, const FArray1& pi0, const FArray1& th0, const FArray3& rho, const FArray3& prs,
+                   const FArray3& pp3d, const FArray3& th3d, const FArray4& q3d) const;
+  void homogenize(const Decomp& d, int kzcb, Real dt, const FArray4& q3d, bool vapour = true) const;
   template <typename Column> void run(const char* name, Column col) const;
 
 private:
@@ -102,6 +115,8 @@ private:
   Params m_p;
   int m_ni, m_nj, m_nk, m_njb;
   static void check(int nerr);
+  FArray4 hom_space(int kzcb) const;
+  mutable FArray4 m_hom;                      // do_subcloud_homog only
   Kokkos::View<int*, Device> m_list;          // which columns are not clear: a flag each, then their numbers
   Kokkos::View<Real***, Device> m_wk;         // (column, variable, level)
 };

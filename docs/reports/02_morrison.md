@@ -112,9 +112,20 @@ array has 2.9e9 elements. The cause is the 32-bit index of Kokkos device
 views ([report 03](03_driver.md), "Arrays above 2^31 elements"). The block is now limited to
 2^31 elements. Species arrays above that size work since report 03.
 
+## Rain evaporation without cold pools (`do_subcloud_homog`)
+
+`do_subcloud_homog = .true.` (`&param22`, off by default) gives every point below cloud base the horizontal mean of the rain evaporation
+and of its cooling at its level (Boing et al. 2012), so that showers make no cold pools. Rain still evaporates where it falls, and each level keeps
+its water and heat. Cloud base is the lowest level with 0.2% cloudy points, else the condensation level of the mean air near the surface.
+
+Against cm1-ucla `a80574e`, single precision, CPU, DYCOMS RF02 (32 x 32 x 96, drizzle evaporating below cloud): every part of steps 1, 2 and 900 has the
+same bits, and a run from the start has them at steps 2, 300, 600 and 900 on 4 ranks. With the option off, the same comparison fails at step 900 in theta,
+pressure and vapour, so it does act there. Not compared: double precision, and the search for cloud base in cloudless fields, which takes theta and vapour
+from before the clipping. `homog_vapour = 0` (`&cm1k`, not in the Fortran) spreads only the cooling and leaves the vapour where the rain evaporated, to tell the two apart. With the option every column goes through the full scheme, also the clear ones.
+
 ## Not ported
 
-`do_subcloud_homog`, `efall = 1` (both stop the run with an error) and the scheme's own budget
+`efall = 1` (stops the run with an error) and the scheme's own budget
 diagnostics (`tcond`, `tevac`, ...). None changes the state in the BOMEX, RICO, SS11 and LBA set-ups.
 Radar reflectivity and the fall speeds are written since 20 Dec ([report 06](06_io.md)). Both rain totals are in the
 restart file.

@@ -87,7 +87,7 @@ const std::map<std::string, std::string>& known_names() {
     {"param23", "do_sfcflux_tv"},  // cm1k's own; CM1 stops on it
     // cm1k's own; CM1 stops on them
     {"cm1k", "rad_index_seeds"}, {"cm1k", "budgets"}, {"cm1k", "tke_shear"},
-    {"cm1k", "fix_swddni"}, {"cm1k", "fix_wdiff"}, {"cm1k", "fix_free_slip"}, {"cm1k", "fix_calm_znt"}, {"cm1k", "fix_cloud_start"}, {"cm1k", "fix_clip_water"}, {"cm1k", "fix_top_subsidence"},
+    {"cm1k", "fix_swddni"}, {"cm1k", "fix_wdiff"}, {"cm1k", "fix_free_slip"}, {"cm1k", "fix_calm_znt"}, {"cm1k", "fix_cloud_start"}, {"cm1k", "fix_clip_water"}, {"cm1k", "fix_top_subsidence"}, {"cm1k", "homog_vapour"},
     {"cm1k", "nodex"}, {"cm1k", "input_dir"}, {"cm1k", "lsnudge_zmin"},
     {"cm1k", "prcl_start"}, {"cm1k", "prcl_dxy"}, {"cm1k", "prcl_dz"}, {"cm1k", "prcl_z1"}, {"cm1k", "prcl_z2"},
     {"cm1k", "output_maps"}, {"cm1k", "map_z1"}, {"cm1k", "map_z2"}, {"cm1k", "map_z3"},

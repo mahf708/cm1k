@@ -9,9 +9,16 @@
 // to round to the same float either way.
 #include "microphysics/cm1k_morrison_impl.hpp"
 
+#include "share/cm1k_comm.hpp"
+#include "share/cm1k_constants.hpp"
+#include "share/cm1k_saturation.hpp"
+
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace cm1k::morrison {
 
@@ -34,6 +41,9 @@ enum WorkVar {
   NWORK
 };
 
+// do_subcloud_homog: rain evaporation (kg/kg/s) and its cooling (K/s), new temperature, old temperature and vapour
+enum HomVar { H_PRE = 1, H_TPRE, H_T, H_TOLD, H_QVOLD, NHOM = H_QVOLD };
+
 KOKKOS_INLINE_FUNCTION Real sq(Real x) { return x * x; }
 KOKKOS_INLINE_FUNCTION Real cube(Real x) { return (x * x) * x; }
 KOKKOS_INLINE_FUNCTION Real pow4(Real x) { const Real x2 = x * x; return x2 * x2; }
@@ -50,11 +60,14 @@ struct Column {
   FArray4 q;
   Kokkos::View<Real***, Device> wk;
   Output out;
+  int khom = 0;          // do_subcloud_homog: the subcloud layer is levels 1..khom; 0 without the option
+  FArray4 hom;           // (i,j,k,H_*) there: what homogenize() needs of each column
 
   // mp_driver / MP_GRAUPEL on column (i,j), using work slot ic
   KOKKOS_INLINE_FUNCTION void driver(int i, int j, int ic, int& err) const;
   KOKKOS_INLINE_FUNCTION void mp_graupel(int i, int j, int ic, int& err) const;
   KOKKOS_INLINE_FUNCTION bool clear(int i, int j) const;
+  KOKKOS_INLINE_FUNCTION void finish(int i, int j, int k, Real tnew, Real told, Real qvold) const;
 
 private:
   KOKKOS_INLINE_FUNCTION void column(int i, int j, int ic, int& err) const;
@@ -520,6 +533,7 @@ KOKKOS_INLINE_FUNCTION int Column::micro(int i, int j, int ic, Real& precrt) con
           RATIO = (QR3D(k) / DT + PRACS + PRACG + PRA + PRC - PSMLT - PGMLT) / (-PRE);
           PRE = PRE * RATIO;
         }
+        if (k <= khom) { hom(i, j, k, H_PRE) = PRE; hom(i, j, k, H_TPRE) = PRE * ECND(k); }
 
         QV3DTEN(k) = QV3DTEN(k) + (-PRE - EVPMS - EVPMG);
         T3DTEN(k) = T3DTEN(k) + (PRE * ECND(k) + (EVPMS + EVPMG) * EDEP(k) + (PSMLT + PGMLT - PRACS - PRACG) * EFRZ(k));
@@ -1034,6 +1048,7 @@ KOKKOS_INLINE_FUNCTION int Column::micro(int i, int j, int ic, Real& precrt) con
         PGRACS = PGRACS * RATIO;
         PRACG = PRACG * RATIO;
       }
+      if (k <= khom) { hom(i, j, k, H_PRE) = PRE; hom(i, j, k, H_TPRE) = PRE * ECND(k); }
       // CONSERVATION OF QNI (IGRAUP=0)
       DUM = (-PRDS - PSACWS - PRAI - PRCI - PRACS - EPRDS + PSACR - PIACRS - PRACIS) * DT;
       if (DUM > QNI3D(k) && QNI3D(k) >= P.qsmall) {
@@ -1576,8 +1591,10 @@ KOKKOS_INLINE_FUNCTION void Column::column(int i, int j, int ic, int& err) const
 
 KOKKOS_INLINE_FUNCTION void Column::mp_graupel(int i, int j, int ic, int& err) const {
   for (int k = 1; k <= nk; ++k) T3D(k) = t(i, j, k);
+  for (int k = 1; k <= khom; ++k) hom(i, j, k, H_PRE) = hom(i, j, k, H_TPRE) = Real(0.0);
   column(i, j, ic, err);
   for (int k = 1; k <= nk; ++k) t(i, j, k) = T3D(k);
+  for (int k = 1; k <= khom; ++k) hom(i, j, k, H_T) = T3D(k);
 }
 
 // misclibs.F pdefqtest (pdscheme = 1): clip values below rmax and rescale the
@@ -1616,33 +1633,41 @@ KOKKOS_INLINE_FUNCTION void Column::refill(int i, int j, int ic) const {
   }
 }
 
+// mp_driver.F: pressure and theta (or density) from the new temperature, with the constants of constants.F, not those of the scheme
+KOKKOS_INLINE_FUNCTION void Column::finish(int i, int j, int k, Real tnew, Real told, Real qvold) const {
+  constexpr Real rp00 = Real(1.0) / Real(1.0e5);
+  const Real rovcp = rd / cp, reps = p.rv / rd;
+  if (Kokkos::fabs(tnew - told) >= tsmall || Kokkos::fabs(QV3D(k) - qvold) >= qsmall) {
+    if (eqtset == 2) {
+      prs(i, j, k) = RHO(k) * (rd + p.rv * QV3D(k)) * tnew;
+      pp3d(i, j, k) = pw(prs(i, j, k) * rp00, rovcp) - pi0(k);
+      th3d(i, j, k) = tnew / (pi0(k) + pp3d(i, j, k)) - th0(k);
+    } else {
+      th3d(i, j, k) = tnew / (pi0(k) + pp3d(i, j, k)) - th0(k);
+      rho(i, j, k) = prs(i, j, k) / (rd * tnew * (Real(1.0) + QV3D(k) * reps));
+    }
+  }
+}
+
 KOKKOS_INLINE_FUNCTION void Column::driver(int i, int j, int ic, int& err) const {
   for (int k = 1; k <= nk; ++k) {
     T3D(k) = (th0(k) + th3d(i, j, k)) * (pi0(k) + pp3d(i, j, k));
     wk(ic, W_TOLD, k) = T3D(k);
     wk(ic, W_QVOLD, k) = QV3D(k);
   }
+  for (int k = 1; k <= khom; ++k) hom(i, j, k, H_PRE) = hom(i, j, k, H_TPRE) = Real(0.0);
   if (fix_clip) refill(i, j, ic);
   pdefq(i, j, nqv, Real(0.0));
   for (int n = nqc; n <= nqg; ++n) pdefq(i, j, n, qsmall);
 
   column(i, j, ic, err);
 
-  // with the constants of constants.F, not those of the scheme
-  constexpr Real rp00 = Real(1.0) / Real(1.0e5);
-  const Real rovcp = rd / cp, reps = p.rv / rd;
-  for (int k = 1; k <= nk; ++k) {
-    if (Kokkos::fabs(T3D(k) - wk(ic, W_TOLD, k)) >= tsmall || Kokkos::fabs(QV3D(k) - wk(ic, W_QVOLD, k)) >= qsmall) {
-      if (eqtset == 2) {
-        prs(i, j, k) = RHO(k) * (rd + p.rv * QV3D(k)) * T3D(k);
-        pp3d(i, j, k) = pw(prs(i, j, k) * rp00, rovcp) - pi0(k);
-        th3d(i, j, k) = T3D(k) / (pi0(k) + pp3d(i, j, k)) - th0(k);
-      } else {
-        th3d(i, j, k) = T3D(k) / (pi0(k) + pp3d(i, j, k)) - th0(k);
-        rho(i, j, k) = prs(i, j, k) / (rd * T3D(k) * (Real(1.0) + QV3D(k) * reps));
-      }
-    }
+  for (int k = 1; k <= khom; ++k) {      // homogenize() finishes these levels
+    hom(i, j, k, H_T) = T3D(k);
+    hom(i, j, k, H_TOLD) = wk(ic, W_TOLD, k);
+    hom(i, j, k, H_QVOLD) = wk(ic, W_QVOLD, k);
   }
+  for (int k = khom + 1; k <= nk; ++k) finish(i, j, k, T3D(k), wk(ic, W_TOLD, k), wk(ic, W_QVOLD, k));
 }
 
 // Columns that the scheme leaves as they are: no negative vapour, all
@@ -1781,10 +1806,128 @@ void Morrison::check(int nerr) {
     throw std::runtime_error("cm1k morrison: satadj2 did not converge in " + std::to_string(nerr) + " column(s)");
 }
 
+//---------------------------------------------------------------------------
+// do_subcloud_homog
+
+FArray4 Morrison::hom_space(int kzcb) const {
+  if (kzcb < 1 || kzcb > m_nk) throw std::runtime_error("cm1k morrison: the subcloud layer has no levels, or more than the grid");
+  if (!m_hom.is_allocated() || m_hom.ub(2) < kzcb) m_hom = FArray4("morrison_hom", {1, 1, 1, 1}, {m_ni, m_nj, kzcb, NHOM});
+  return m_hom;
+}
+
+// compute_kzcb and misclibs.F cloud_base_level: the level below the lowest one with at least 0.2% cloudy points, else
+// below the condensation level of the mean air of level 1, else below the first level at 100 m or more. The Fortran
+// calls it after refill_condensate and pdefqtest. qc is taken as they leave it, so the first criterion is exact; the
+// second uses pressure, theta and vapour from before them (it acts in cloudless fields, where they change next to nothing).
+int Morrison::subcloud_top(const SubcloudHomog& h, const FArray1& pi0, const FArray1& th0, const FArray3& rho,
+                           const FArray3& prs, const FArray3& pp3d, const FArray3& th3d, const FArray4& q3d) const {
+  const int ni = m_ni, nj = m_nj, nk = m_nk;
+  const Decomp& d = *h.decomp;
+  const bool fix_clip = m_o.fix_clip_water;
+  const Real qsmall = m_o.qsmall;
+  const std::int64_t points = std::int64_t(d.nx) * d.ny;
+  ExactSum::check_terms(std::int64_t(ni) * nj);
+
+  const Kokkos::View<std::int64_t*, Device> count("morrison_ncld", size_t(nk) + 1);
+  Kokkos::parallel_for("morrison_ncld", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) {
+    const auto refilled = [&](int k) {
+      const Real qc = q3d(i, j, k, nqc), qv = q3d(i, j, k, nqv);
+      return fix_clip && qc < Real(0.0) && qv > Real(0.0) ? qc + Kokkos::fmin(-qc, qv) : qc;
+    };
+    double t1 = 0.0, t2 = 0.0;
+    Real most = Real(0.0);
+    for (int k = 1; k <= nk; ++k) {
+      const Real qc = refilled(k);
+      t1 = t1 + double(rho(i, j, k) * qc);
+      t2 = t2 + double(rho(i, j, k) * (qc < qsmall ? Real(0.0) : qc));
+      most = fmax2(most, qc);
+    }
+    if (!(most > Real(0.0))) return;
+    double t3 = (t1 + 1.0e-20) / (t2 + 1.0e-20);
+    if (t3 < 0.0) t3 = 1.0;
+    for (int k = 1; k <= nk; ++k) {
+      const Real qc = refilled(k);
+      if (Real(t3 * double(qc < qsmall ? Real(0.0) : qc)) >= Real(1.0e-5)) Kokkos::atomic_inc(&count(k));
+    }
+  });
+  const auto n = Kokkos::create_mirror_view_and_copy(HostSpace(), count);
+  std::vector<ExactSum> cloudy(static_cast<size_t>(nk));
+  for (int k = 1; k <= nk; ++k) cloudy[size_t(k - 1)].hi = n(k);
+  allreduce(d, cloudy);
+  int kcb = 0;
+  for (int k = 1; k <= nk && kcb == 0; ++k) {
+    const auto& c = cloudy[size_t(k - 1)];
+    if (((c.top << 32) + c.hi) * 500 >= points) kcb = k;
+  }
+
+  if (kcb == 0) {
+    const Real rovcp = m_o.rd / m_o.cp;
+    std::vector<ExactSum> s(static_cast<size_t>(nk) + 2);
+    const auto level = [&](ExactSum& to, int k, int what) {
+      const double scale = what == 0 ? 1.0 / 1024.0 : what == 1 ? 1.0 / 8.0 : 1.0;   // for the range of ExactSum
+      Kokkos::parallel_reduce("morrison_lcl", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j, std::int64_t& hi, std::int64_t& lo) {
+        double v = double(prs(i, j, k));
+        if (what == 1) {
+          const Real tk = (th0(k) + th3d(i, j, k)) * (pi0(k) + pp3d(i, j, k));
+          v = double(tk * pw(phys::p00 / prs(i, j, k), rovcp));
+        } else if (what == 2) {
+          v = double(q3d(i, j, k, nqv));
+        }
+        ExactSum::add(v * scale, hi, lo);
+      }, to.hi, to.lo);
+    };
+    for (int k = 1; k <= nk; ++k) level(s[size_t(k - 1)], k, 0);
+    level(s[size_t(nk)], 1, 1);
+    level(s[size_t(nk) + 1], 1, 2);
+    allreduce(d, s);
+    const double thp = s[size_t(nk)].value() * 8.0 / double(points), qvp = s[size_t(nk) + 1].value() / double(points);
+    if (qvp > 0.0 && thp > 0.0) {
+      for (int k = 1; k <= nk && kcb == 0; ++k) {
+        const double p = s[size_t(k - 1)].value() * 1024.0 / double(points);
+        if (qvp >= double(rslf(Real(p), Real(thp * std::pow(p / double(phys::p00), double(rovcp))), m_o.rd / m_p.rv))) kcb = k;
+      }
+    }
+  }
+  if (kcb == 0) {
+    const auto zh = h.zh.to_host();
+    kcb = nk;
+    for (int k = nk; k >= 1; --k) if (zh(k) >= Real(100.0)) kcb = k;
+  }
+  return std::max(1, kcb - 1);
+}
+
+// The end of MP_GRAUPEL: takes back the evaporation and cooling of each point and applies the mean of the level.
+// Rain has evaporated where it fell. The sums do not depend on the ranks.
+void Morrison::homogenize(const Decomp& d, int kzcb, Real dt, const FArray4& q3d, bool vapour) const {
+  const int ni = m_ni, nj = m_nj;
+  const auto hom = m_hom;
+  ExactSum::check_terms(std::int64_t(ni) * nj);
+  constexpr double scale[2] = {65536.0, 64.0};    // of the evaporation and the cooling, for the range of ExactSum
+  std::vector<ExactSum> s(size_t(kzcb) * 2);
+  for (int k = 1; k <= kzcb; ++k)
+    for (int n = 0; n < 2; ++n) {
+      auto& x = s[size_t(2 * (k - 1) + n)];
+      const double up = scale[n];
+      Kokkos::parallel_reduce("morrison_homog_sum", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j, std::int64_t& hi, std::int64_t& lo) {
+        ExactSum::add(double(hom(i, j, k, H_PRE + n)) * up, hi, lo);
+      }, x.hi, x.lo);
+    }
+  allreduce(d, s);
+  const double points = double(d.nx) * double(d.ny);
+  for (int k = 1; k <= kzcb; ++k) {
+    const Real pre = Real(s[size_t(2 * (k - 1))].value() / scale[0] / points), tpre = Real(s[size_t(2 * (k - 1) + 1)].value() / scale[1] / points);
+    Kokkos::parallel_for("morrison_homog", box2(1, ni, 1, nj), KOKKOS_LAMBDA(int i, int j) {
+      if (vapour) q3d(i, j, k, nqv) = q3d(i, j, k, nqv) + (hom(i, j, k, H_PRE) - pre) * dt;
+      hom(i, j, k, H_T) = hom(i, j, k, H_T) + (tpre - hom(i, j, k, H_TPRE)) * dt;
+    });
+  }
+}
+
 void Morrison::driver(Real dt, const FArray1& pi0, const FArray1& th0, const FArray1& dzq, const FArray3& rho,
                       const FArray3& prs, const FArray3& pp3d, const FArray3& th3d, const FArray4& q3d,
-                      const Output& out) const {
+                      const Output& out, const SubcloudHomog* homog) const {
   Column c = make_column(m_o, m_p, m_nk, dt, m_wk, out);
+  if (homog && !homog->decomp) throw std::runtime_error("cm1k morrison: subcloud homogenization needs the decomposition");
   c.pi0 = pi0;
   c.th0 = th0;
   c.dzq = dzq;
@@ -1793,12 +1936,16 @@ void Morrison::driver(Real dt, const FArray1& pi0, const FArray1& th0, const FAr
   c.pp3d = pp3d;
   c.th3d = th3d;
   c.q = q3d;
+  if (homog) {
+    c.khom = subcloud_top(*homog, pi0, th0, rho, prs, pp3d, th3d, q3d);
+    c.hom = hom_space(c.khom);
+  }
   // Often most columns are clear. Settle those first with a small kernel, so that
   // the large one, with its work arrays, gets only the others.
   const int ni = m_ni, columns = m_ni * m_nj;
   const auto list = m_list;
   Kokkos::parallel_for("morrison_clear", box2(1, ni, 1, m_nj), KOKKOS_LAMBDA(int i, int j) {
-    list(i - 1 + ni * (j - 1)) = !c.getvt && c.clear(i, j) ? 0 : 1;
+    list(i - 1 + ni * (j - 1)) = !c.getvt && c.khom == 0 && c.clear(i, j) ? 0 : 1;
   });
   int active = 0;
   Kokkos::parallel_scan("morrison_list", Kokkos::RangePolicy<ExeSpace, Kokkos::IndexType<int>>(0, columns),
@@ -1814,17 +1961,29 @@ void Morrison::driver(Real dt, const FArray1& pi0, const FArray1& th0, const FAr
     nerr += e;
   }
   check(nerr);
+  if (homog) {
+    homogenize(*homog->decomp, c.khom, dt, q3d, homog->vapour);
+    Kokkos::parallel_for("morrison_homog_finish", box3(1, ni, 1, m_nj, 1, c.khom), KOKKOS_LAMBDA(int i, int j, int k) {
+      c.finish(i, j, k, c.hom(i, j, k, H_T), c.hom(i, j, k, H_TOLD), c.hom(i, j, k, H_QVOLD));
+    });
+  }
 }
 
 void Morrison::mp_graupel(Real dt, const FArray1& dzq, const FArray3& rho, const FArray3& prs, const FArray3& t,
-                          const FArray4& q3d, const Output& out) const {
+                          const FArray4& q3d, const Output& out, const Decomp* decomp, int kzcb) const {
   Column c = make_column(m_o, m_p, m_nk, dt, m_wk, out);
   c.dzq = dzq;
   c.rho = rho;
   c.prs = prs;
   c.t = t;
+  if (decomp) { c.khom = kzcb; c.hom = hom_space(kzcb); }
   c.q = q3d;
   run("morrison_mp_graupel", GraupelColumn{c});
+  if (decomp) {
+    homogenize(*decomp, kzcb, dt, q3d);
+    const auto hom = c.hom;
+    Kokkos::parallel_for("morrison_homog_t", box3(1, m_ni, 1, m_nj, 1, kzcb), KOKKOS_LAMBDA(int i, int j, int k) { t(i, j, k) = hom(i, j, k, H_T); });
+  }
 }
 
 } // namespace cm1k::morrison
