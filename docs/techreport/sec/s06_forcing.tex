@@ -1,35 +1,47 @@
 \section{Damping, rotation, large-scale forcing and the moving grid}\label{sec:forcing}
 
+\subsection{Domain means}\label{sec:means}
+
+Damping towards the mean and both kinds of nudging need the horizontal means $\langle u\rangle$, $\langle v\rangle$,
+$\langle\theta\rangle$, $\langle q_v\rangle$ of each level at time $n$. They are computed once per step, only when something uses them.
+Each term is multiplied by the area $\Delta x\Delta y$ in working precision, as in the Fortran, and then summed exactly
+(\S\ref{sec:parallel}), so that the means, and with them the run, do not depend on the number of ranks.
+
+\impl{dynamics/cm1k_means.cpp}{DomainMeans::compute}
+
 \subsection{Rayleigh damping}
 
-With \nl{irdamp=1}, above the height $z_d$ (\nl{zd}) the flow is relaxed towards the base state
-with the coefficient $\alpha_R$ (\nl{rdalpha}) and the profile
+Above the height $z_d$ (\nl{zd}) the flow is relaxed with the coefficient $\alpha_R$ (\nl{rdalpha}, 1/s) and the profile
 \begin{equation}
 \tau(z) = \tfrac12\Big[1-\cos\Big(\pi\,\frac{z-z_d}{z_\mathrm{top}-z_d}\Big)\Big],\quad z>z_d,
 \end{equation}
-evaluated at scalar levels (\fn{tauh}, \fn{taus}) and $w$ levels (\fn{tauf}):
+evaluated at scalar levels (\fn{tauh}, \fn{taus}) and $w$ levels (\fn{tauf}). With \nl{irdamp=1} the target is the base state,
 \begin{equation}
-R_u = -\alpha_R\tau_h(u-u_0),\quad R_v = -\alpha_R\tau_h(v-v_0),\quad R_w=-\alpha_R\tau_f w,\quad R_\theta=-\alpha_R\tau_s\theta'.
+R_u = -\alpha_R\tau_h(u-u_0),\quad R_v = -\alpha_R\tau_h(v-v_0),\quad R_w=-\alpha_R\tau_f w,\quad R_\theta=-\alpha_R\tau_s\theta',
 \end{equation}
+and with \nl{irdamp=2} the domain mean of the moment, $u_0\to\langle u\rangle$, $v_0\to\langle v\rangle$ and
+$R_\theta=-\alpha_R\tau_s(\theta-\langle\theta\rangle)$, which damps waves without holding the mean state. \nl{irdamp=1} becomes 2 by itself
+when a run nudges with \nl{do_lsnudge_tv}, or with \nl{do_lsnudge} for $u$, $v$ or $\theta$, as in \fn{param.F}: otherwise the damping would
+pull towards the initial state against the nudging.
 These are the first terms written into \fn{uten1}, \fn{vten1}, \fn{wten1}, \fn{thten1} each step
 (they set, the others add). A damping layer deeper than half the domain is refused.
 
 \impl{init/cm1k_init.cpp}{init_damping}
-\impl{dynamics/cm1k_dyncore.cpp}{Dyncore::begin_tendencies (kernel "rdamp")}
+\impl{dynamics/cm1k_dyncore.cpp}{Dyncore::begin_tendencies (kernels "rdamp", "rdamp_means")}
 
 \subsection{Coriolis force and geostrophic wind}
 
 With \nl{icor=1} the Coriolis terms $f(v+V_m)$ and $-f(u+U_m)$ are evaluated at each stage with
 the stage velocities averaged to the other component's points
-(\fn{Advection::velocities}). With \nl{lspgrad=2} the large-scale pressure gradient is expressed
-through a geostrophic wind,
+(\fn{Advection::velocities}). The large-scale pressure gradient is expressed through a geostrophic wind,
 \begin{equation}
 \Big(\ddt u\Big)_\mathrm{lspg} = -f\,(v_g+V_m),\qquad \Big(\ddt v\Big)_\mathrm{lspg} = f\,(u_g+U_m),
 \end{equation}
-added once per step in \fn{Dyncore::begin_tendencies} (kernel \fn{"lspgrad"}). $u_g$, $v_g$ are
-stored relative to the moving frame, so $u_g+U_m$ is the ground-relative value.
+added once per step in \fn{Dyncore::begin_tendencies} (kernel \fn{"lspgrad"}). With \nl{lspgrad=2} $u_g$, $v_g$ are the profiles of
+\S\ref{sec:lsforcing}; with \nl{lspgrad=1} (DYCOMS) they are the base-state wind $u_0$, $v_0$. Both are
+stored relative to the moving frame, so $u_g+U_m$ is the ground-relative value. \nl{icor=0} sets $f=0$ and with it this term.
 
-\subsection{Large-scale forcing of BOMEX and RICO}\label{sec:lsforcing}
+\subsection{Large-scale forcing of the built-in cases}\label{sec:lsforcing}
 
 The case sets profiles of subsidence $w_\mathrm{ls}$ (at $w$ levels), $\theta$ and $q_v$
 tendencies, and the geostrophic wind (\fn{init_forcing}):
@@ -43,16 +55,105 @@ $w_\mathrm{ls}$ & 0 to $-0.65$\,cm/s at 1500\,m, back to 0 at 2100\,m, linear & 
 $\dot\theta_\mathrm{ls}$ & $-2$\,K/day below 1500\,m, to 0 at 2100\,m & $-2.5$\,K/day everywhere\\
 $\dot q_{v,\mathrm{ls}}$ & $-1.2\times10^{-8}$\,s$^{-1}$ below 300\,m, to 0 at 500\,m & $-1$ to $+0.3456$\,g/kg/day, linear to 2980\,m, constant above\\
 $u_g$, $v_g$ & $u_g=-10+0.0018z$\,m/s, $v_g=0$ & the initial wind $u_0$, $v_0$\\
+\midrule
+& DYCOMS-II (\nl{testcase} 4, 5) & SS11 (\nl{testcase=16})\\
+\midrule
+$w_\mathrm{ls}$ & $-3.75\times10^{-6}\,\mathrm{s}^{-1}\,z$ & (\ref{eq:ss11w}), changing in time\\
+$\dot\theta_\mathrm{ls}$, $\dot q_{v,\mathrm{ls}}$ & 0; the cooling comes from \S\ref{sec:simplerad} & 0; the cooling comes from RRTMG\\
+$u_g$, $v_g$ & with \nl{lspgrad=1}, the base wind & the initial wind\\
 \bottomrule
 \end{tabular}
 \end{center}
 
-The process \fn{LargeScaleForcing} adds $\dot\theta_\mathrm{ls}$ and $\dot q_{v,\mathrm{ls}}$ every
-step, and \fn{ufrc}, \fn{vfrc}, which are zero for these cases. The subsidence acts through
+In every case $w_\mathrm{ls}=0$ at the ground and at the model top.
+
+\paragraph{SS11.} The divergence of Sandu and Stevens (2011) in the form of Bretherton and Blossey (2014) is a pressure velocity that
+grows downward from the surface pressure and is capped,
+\begin{equation}
+\omega = \min\!\Big[1.84\times10^{-6}\Big(1-\frac{t}{518400}\Big)\,(p_s-\bar p_0),\ 0.018\Big]\ \mathrm{Pa/s},\qquad
+w_\mathrm{ls} = -\frac{\omega}{\rho_{f0}\,g},
+\label{eq:ss11w}
+\end{equation}
+with $\bar p_0$ the base-state pressure at the $w$ level and $t$ in seconds (at the start of the step). At $t=0$ $p_s$ is that of the sounding; later it is
+extrapolated from the base state to the ground, as in the Fortran.
+
+\nl{testcase} 0, 17 and 20 have no forcing of their own; with \nl{testcase} 17 and 20 the geostrophic wind is the initial wind, which in 17 \nl{do_lsforce_tv} can replace.
+The process \fn{LargeScaleForcing} adds $\dot\theta_\mathrm{ls}$, $\dot q_{v,\mathrm{ls}}$ and momentum tendencies
+$\dot u_\mathrm{ls}$, $\dot v_\mathrm{ls}$ (\fn{ufrc}, \fn{vfrc}; zero except from a file) every step. The subsidence acts through
 advection (\S\ref{sec:subs}).
 
 \impl{init/cm1k_init.cpp}{init_forcing}
-\impl{driver/cm1k_model.cpp}{LargeScaleForcing::add_tendencies}
+\impl{driver/cm1k_model.cpp}{LargeScaleForcing::add_tendencies, subsidence_at}
+
+\subsection{Forcing, nudging and surface from files that vary in time}\label{sec:tv}
+
+The switches of \fn{\&param23} replace the built-in profiles by files (\nl{testcase} 0 or 17 for the forcing). They follow
+\fn{lsforce_tv.F} of cm1-ucla; \fn{do_sfcflux_tv} is cm1k's own.
+
+\begin{center}\small
+\begin{tabular}{L{2.5cm}L{3.4cm}L{8.5cm}}
+\toprule
+Switch & File & Columns\\
+\midrule
+\nl{do_lsforce_tv} & \fn{lsforce_tv.dat} & $z$; $w_\mathrm{ls}$ (m/s), $\dot\theta_\mathrm{ls}$ (K/s), $\dot q_{v,\mathrm{ls}}$ (1/s), $\dot u_\mathrm{ls}$, $\dot v_\mathrm{ls}$ (m/s$^2$), $u_g$, $v_g$ (m/s)\\
+\nl{do_lsnudge_tv} & \fn{lsnudge_tv.dat} & $z$; targets of $\theta$ (K), $q_v$ (kg/kg), $u$, $v$ (m/s)\\
+& \fn{lsnudge_tv_rate.dat} & $z$; the rates $r_\theta$, $r_{q_v}$, $r_u$, $r_v$ (1/s), one block, constant in time\\
+\nl{do_sst_tv} & \fn{sst_tv.dat} & $t$; $T_s$ (K), 250 to 320\,K\\
+\nl{do_sfcflux_tv} & \fn{sfcflux_tv.dat} & $t$; sensible and latent heat flux (W/m$^2$, positive upward)\\
+\bottomrule
+\end{tabular}
+\end{center}
+Winds in the files are relative to the ground; $U_m$, $V_m$ are subtracted. The formats, with examples, are in \fn{docs/MAGPIE.md}.
+
+\paragraph{Interpolation.} Profiles are interpolated linearly in height, once, in double precision, to the scalar levels ($w_\mathrm{ls}$ to the $w$ levels, with 0
+at the ground and the top). Nothing is extrapolated: a file that does not reach from the lowest to the highest scalar level, or
+does not cover the run to its end (\nl{timax}, or \nl{run_time} after the start if that is positive), stops it. In time, between two times $t_m\le t<t_{m+1}$ of the file,
+\begin{equation}
+X(z,t) = (1-a)\,X_m(z) + a\,X_{m+1}(z),\qquad a=\frac{t-t_m}{t_{m+1}-t_m}.
+\end{equation}
+The forcing and the targets are those at the start of the step (\fn{Process::prepare}, and \fn{add_tendencies}), the surface temperature and
+fluxes those at its end, where the surface scheme runs.
+
+\paragraph{Nudging.} The domain mean, not each point, is drawn to the target:
+\begin{equation}
+\Big(\ddt{X}\Big)_\mathrm{ndg} = -r_X(z)\,\big[\langle X\rangle(z) - X^\mathrm{target}(z,t)\big],\qquad X\in\{\theta,q_v,u,v\},
+\end{equation}
+the same at every point of a level, with ground-relative winds in the bracket. Eddies are therefore not damped. A rate with $r\Delta t>1$ would overshoot and stops the run.
+The tendencies, targets and rates are in the profile file (\fn{thb_ntv}, \fn{ntv_tgt_th}, \fn{ntv_rate_th}, \dots).
+
+\impl{driver/cm1k_time_varying.cpp}{TimeVaryingForcing::initialize, TimeVaryingForcing::prepare, TimeVaryingForcing::update_forcing, TimeVaryingForcing::add_tendencies (kernel "nudging")}
+\impl{share/cm1k_profile_file.cpp}{ProfileFile::read, SeriesFile::read_columns, interpolate_height, time_interval}
+
+\subsection{Nudging towards one profile}\label{sec:nudge}
+
+This is CM1's own nudging, used by LBA and the subsiding-shell runs. \fn{lsnudge_0001.dat} holds one profile of $\theta$, $q_v$ (g/kg), $u$ and $v$, extended linearly to the ground and to the
+model top; \nl{do_lsnudge_u}, \nl{_v}, \nl{_th} and \nl{_qv} choose what is nudged:
+\begin{equation}
+\Big(\ddt X\Big)_\mathrm{ndg} = -\frac{f_r(t)}{\tau_n}\big[\langle X\rangle - X^\mathrm{target}\big],\qquad
+f_r = \min\!\Big[1,\max\!\Big(0,\frac{t+\Delta t-t_1}{t_r}\Big)\Big]
+\end{equation}
+with ground-relative winds, $\tau_n=$\,\nl{lsnudge_tau}, $t_1$ the first of the two times in the file and $t_r=$\,\nl{lsnudge_ramp_time} ($f_r=1$ if that is zero). It acts while
+\nl{lsnudge_start}$\,<t+\Delta t<\,$\nl{lsnudge_end}, and only above \nl{lsnudge_zmin} (cm1k's own, default 0). $u$ and $v$ need \nl{lspgrad=0}, because CM1 would change the
+geostrophic wind as well. More than one such file is refused, and so is the combination with the files of \S\ref{sec:tv}.
+
+\impl{driver/cm1k_nudging.cpp}{Nudging::initialize, Nudging::add_tendencies}
+\impl{share/cm1k_config.cpp}{read_nudging}
+
+\subsection{Cases of the E3SM library}\label{sec:iop}
+
+\fn{scripts/iop/iop2cm1k.py} reads a forcing file of the E3SM case library (\fn{<CASE>_iopfile_4scam.nc}: $T$, $q$, wind, $\omega$, advective tendencies and surface values on
+pressure levels) and writes \fn{input_sounding}, the files of \S\ref{sec:tv} and the namelist groups that go with them. The model itself has no reader for such files. The conversion, at each time of the file, with cm1k's constants:
+\begin{gather}
+z_k = z_{k-1} + \frac{R_d}{g}\,\frac{T_{v,k-1}+T_{v,k}}{2}\,\ln\frac{p_{k-1}}{p_k},\qquad T_v = T\,[1+(R_v/R_d-1)\,q],\qquad \rho=\frac{p}{R_dT_v},\\
+\theta = \frac{T}{\Pi},\quad q_v=\frac{q}{1-q},\quad w_\mathrm{ls} = -\frac{\omega}{\rho g},\quad
+\dot\theta_\mathrm{ls} = \frac{\texttt{divT}}{\Pi},\quad \dot q_{v,\mathrm{ls}} = \frac{\texttt{divq}}{(1-q)^2},\qquad \Pi=\Big(\frac{p}{p_{00}}\Big)^{R_d/c_p}.
+\end{gather}
+Here $q$ is taken as a specific humidity, and $\theta$ as constant between the ground and the lowest level. By default \fn{divT} and \fn{divq} are the horizontal advection and $\omega$ acts as subsidence in cm1k;
+\fn{--advection total} takes the total advection instead and sets $w_\mathrm{ls}=0$. Below the lowest level of the file $w_\mathrm{ls}$ falls linearly to zero at the ground and the other profiles are constant. If the file
+holds cloud water (or with \fn{--liquid}) the sounding is written as $\theta_l$ and $q_t$. The other options (geostrophic wind, nudging times, SST from a separate file, surface fluxes, steady forcing) and the open question of whether
+$q$ is a specific humidity are in \fn{docs/IOP.md}.
+
+\noindent{\small Code: \fn{scripts/iop/iop2cm1k.py}, \fn{class Column} (heights, $\theta$, density) and \fn{main} (tendencies); tests in \fn{scripts/iop/test_iop2cm1k.py}.}
 
 \subsection{Moving grid}\label{sec:imove}
 
@@ -65,11 +166,11 @@ number. In the model frame:
 \item the Coriolis and geostrophic terms use ground-relative winds (above);
 \item the surface layer uses the ground-relative wind at the lowest level, $u_1 = \bar u^x + U_m$,
   $v_1 = \bar v^y + V_m$ (\fn{Surface::lowest_level}), and the RICO surface stress uses $u+U_m$;
-\item the surface itself moves at $(-U_m,-V_m)$ across the grid: the 2-D fields $z_0$
-  (\fn{znt}), $u_*$ (\fn{ust}), the surface temperature (\fn{tsk}) and the second rain total
-  (\fn{rain2}, which stays with the ground) are advected each step
+\item the surface itself moves at $(-U_m,-V_m)$ across the grid: with \nl{sfcmodel=3} the 2-D fields
+  $z_0$ (\fn{znt}), $u_*$ (\fn{ust}) and the surface temperature (\fn{tsk}), which the next call reads (it also reads the last $\theta_*$, which is not moved), and in every case
+  the second rain total (\fn{rain2}, which stays with the ground) and the ground-following running extremes (\S\ref{sec:io}), are advected each step
   with WENO5 face values and three Runge--Kutta stages, in sub-steps short enough for a Courant
-  number of at most 1, and clipped at zero.
+  number of at most 1, and clipped at zero (some extremes at another limit). \nl{sfcmodel} 1 and 5 set their uniform surface anew each step.
 \end{itemize}
 
 \impl{surface/cm1k_movesfc.cpp}{SurfaceMover (kernels "sfc_move", "sfc_move_stage")}

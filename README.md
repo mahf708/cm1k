@@ -6,22 +6,37 @@ UCLA changes) by Maria Chinita and Naser Mahfouz. The goal is LES of the MAGPIE
 campaign (trade-wind cumulus near Barbados, August 2023) on domains above 100 km
 at 40 m or finer, on DOE GPUs.
 
-**Status (20 Dec 2026).** cm1k runs the full physics of BOMEX, RICO and an ice supercell
+**Status (24 Dec 2026).** cm1k runs the full physics of [the cases below](#cases) and of an ice supercell
 from a CM1 namelist, on CPUs, NVIDIA GPUs and AMD GPUs.
 
 | | State | Evidence |
 |---|---|---|
-| Dynamics, Morrison microphysics, TKE turbulence, surface layer over water, RRTMG radiation, moving grid, adaptive time step | ported | reports [01](docs/reports/01_dynamics_core.md), [02](docs/reports/02_morrison.md), [04](docs/reports/04_turbulence_surface.md), [07](docs/reports/07_rrtmg.md) |
+| Dynamics, Morrison microphysics or saturation adjustment, TKE turbulence, three surface schemes, RRTMG radiation or DYCOMS's longwave formula, forcing and nudging from files, moving grid, adaptive time step | ported | reports [01](docs/reports/01_dynamics_core.md), [02](docs/reports/02_morrison.md), [04](docs/reports/04_turbulence_surface.md), [07](docs/reports/07_rrtmg.md) |
 | Agreement with the Fortran | single precision: the same bits in every model state compared, on CPUs and both kinds of GPU. Double precision: the same on CPUs and both kinds of GPU, if the Fortran sums the dry mass in an order-independent way | report [12](docs/reports/12_audit.md) |
 | Full BOMEX (6 h) and RICO (24 h) | pass, against 48 and 16 Fortran runs | report [08](docs/reports/08_bomex_rico.md) |
 | CM1's netCDF output; restart on any number of ranks with the same bits | done; also in several files and in the background; a few output variables are missing | reports [06](docs/reports/06_io.md), [05](docs/reports/05_restart.md) |
 | 200 km x 200 km grids at 40 m and 20 m | run at full size on up to 4096 Frontier GPUs (512 nodes), with RICO-like forcing | report [10](docs/reports/10_scaling.md) |
 | Cost of one simulated day on Frontier | about 190 node-hours at 40 m, 1,500 at 20 m with 164 levels, 3,600 to 3,900 at 20 m with 400 levels, 60,000 at 10 m with 800 (extrapolated) | report [10](docs/reports/10_scaling.md) |
 
-**The MAGPIE case** (`testcase = 17`) runs, with the Fortran's bits on a CPU, and the same bits on GPUs with made-up inputs ([report 17](docs/reports/17_magpie.md)). Its input
-files are unpublished and not in this repository: [docs/MAGPIE.md](docs/MAGPIE.md).
+What each part computes, equation by equation with the function that does it, and every accepted option: the
+[technical report](docs/techreport/cm1k_techreport.pdf).
 
-**Cases of E3SM's library** (IOP files): `scripts/iop/iop2cm1k.py` writes the input files, [docs/IOP.md](docs/IOP.md).
+## Cases
+
+| Case | `testcase` | Namelist | Report |
+|---|---|---|---|
+| BOMEX, shallow cumulus | 3 | cm1-ucla `les_ShallowCu` | [08](docs/reports/08_bomex_rico.md) |
+| RICO, precipitating shallow cumulus | 7 | cm1-ucla `les_ShallowCuPrecip` | [08](docs/reports/08_bomex_rico.md) |
+| DYCOMS-II RF01, stratocumulus without drizzle | 4 | cm1-ucla `les_StratoCuNoPrecip` | [19](docs/reports/19_dycoms.md) |
+| DYCOMS-II RF02, stratocumulus with drizzle | 5 | cm1-ucla `les_StratoCuDrizzle` | [19](docs/reports/19_dycoms.md) |
+| SS11, stratocumulus to cumulus over 72 h | 16 | cm1-ucla `les_SCT_SS11` | [14](docs/reports/14_ss11.md) |
+| MAGPIE composite, forcing from files that vary in time | 17 | unpublished, not in this repository: [MAGPIE.md](docs/MAGPIE.md) | [17](docs/reports/17_magpie.md) |
+| LBA, shallow to deep convection over land | 20 | cm1-ucla `les_LBA`, `scripts/deepening/make_lba.sh` | [20](docs/reports/20_lba.md) |
+| No forcing of its own: a sounding file, and forcing from files if wanted | 0 | your own; [MAGPIE.md](docs/MAGPIE.md) has the file formats | |
+| Subsiding shells of Mulhern et al. (2026) | 0 | `scripts/shells/` | |
+| MAGIC Leg 15A, and other cases of E3SM's library (IOP files) | 17, with the files of the case | `scripts/magic/make_case.sh`; `scripts/iop/iop2cm1k.py`, [IOP.md](docs/IOP.md) | |
+
+MAGPIE has the Fortran's bits on a CPU; on GPUs it ran with made-up inputs only.
 
 **Not there yet:** the MAGPIE case at full size, and a rehearsal of an
 interrupted run at full size. What is open is in the
@@ -41,8 +56,13 @@ on Perlmutter and Frontier (Fortran builds, reference dumps, logs, the CPU pool)
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to test (Perlmutter first) and when to open a PR |
 | [docs/PLAN.md](docs/PLAN.md) | End-to-end plan (phases, exit criteria) and the decisions made so far |
 | [docs/DESIGN.md](docs/DESIGN.md) | Code design and porting conventions |
-| [docs/STATE.md](docs/STATE.md) | State and field layout, step order, how to add a component |
+| [docs/techreport/](docs/techreport/README.md) | Technical report: the equations as the code solves them, each with its file and function; all options |
+| [docs/STATE.md](docs/STATE.md) | State and field layout, step order, how to add a component, options that CM1 does not have |
+| [docs/IOP.md](docs/IOP.md) | Cases of E3SM's single-column library: converter from IOP files |
+| [docs/MAGPIE.md](docs/MAGPIE.md) | The MAGPIE composite, and the formats of the forcing, nudging, SST and flux files |
 | [docs/LOCATIONS.md](docs/LOCATIONS.md) | Paths of builds, dumps, logs and pools on NERSC |
+| [docs/gallery/](docs/gallery/README.md) | Pictures and films of the runs |
+| [docs/paper/](docs/paper/README.md) | Draft of a paper about the port |
 | [docs/worklog/](docs/worklog/) | Dated work log, one file per day |
 | [docs/reports/](docs/reports/README.md) | One page per test, with an index |
 | [oracle/README.md](oracle/README.md) | The Fortran reference: builds, dumps, ensembles, comparison scripts |
@@ -135,6 +155,7 @@ srun -n 4 --gpus-per-node=4 build-cuda/src/cm1k_run $C/les_ShallowCu/namelist.in
 | `restart_NNNNNNNN.nc` | every `rstfrq` seconds and at the end |
 
 - Change any namelist variable with `--set name=value`.
+- Files that a case reads (`input_sounding`, `input_grid_z`, `lsforce_tv.dat`, ...) are looked for beside the namelist, or in the directory of `--input-dir DIR`.
 - Continue with `--restart-file out/restart_NNNNNNNN.nc`, on any number of ranks, with the same bits.
 - Radiation (`radopt = 2`) reads `RRTMG_LW_DATA` and `RRTMG_SW_DATA` from the working directory or from
   `CM1K_RRTMG_DATA_DIR`. `externals/cm1-ucla/cm1r21.0/run` has them.

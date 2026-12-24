@@ -65,30 +65,84 @@ Four vertical grids are accepted (\nl{stretch_z}):
 \item[1] CM1's stretched grid: spacing \nl{dz_bot} up to \nl{str_bot}, \nl{dz_top} from
   \nl{str_top} to \nl{ztop}, and between them a spacing that grows linearly, $z_f = z_b +
   (s_1 + s_2 n\delta)\,n\delta$ with $n$ counted from \nl{str_bot} and $s_1$, $s_2$ fixed by the
-  end spacings. The level counts must come out whole; otherwise the run stops with the number
-  of levels needed;
+  end spacings. The level counts must come out whole; otherwise the run stops with a message;
 \item[3] scalar heights read from \nl{input_grid_z}, $z_f(k{+}1) = 2z_h(k) - z_f(k)$;
 \item[4] $w$ heights read from \nl{input_grid_z} ($n_z{+}1$ values).
 \end{description}
 
 \subsection{Base state}\label{sec:base}
 
-The base state is horizontally uniform and hydrostatic. From a sounding of $\theta$ and specific
-humidity (\nl{isnd=19}: BOMEX, Siebesma et al.\ 2003; \nl{isnd=20}: RICO, van Zanten et al.\
-2011; both tabulated in \fn{cm1k_init.cpp}), interpolated linearly to $z_h$, cm1k forms
+The base state is horizontally uniform and hydrostatic. Its source is \nl{isnd}:
+
+\begin{center}\small
+\begin{tabular}{L{1.6cm}L{5.6cm}L{7.2cm}}
+\toprule
+\nl{isnd} & Sounding & Given as\\
+\midrule
+19 & BOMEX (Siebesma et al.\ 2003) & $\theta$ and specific humidity, in \fn{cm1k_init.cpp}\\
+20 & RICO (van Zanten et al.\ 2011) & $\theta$ and specific humidity, in \fn{cm1k_init.cpp}\\
+15 & DYCOMS-II RF01, RF02 & $\theta_l$ and $q_t$ by formula, below\\
+7 & \fn{input_sounding} & $\theta$ and $q_v$; with \nl{snd_thl_qt=1} $\theta_l$ and $q_t$\\
+16 & \fn{input_sounding} & $\theta_l$ and $q_t$ (SS11)\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Built-in soundings of $\theta$ and humidity (\nl{isnd} 19, 20).} $\theta$ and specific humidity $q$ are
+interpolated linearly to $z_h$. cm1k forms
 $q_{v0}=q/(1-q)$, $\theta_{v0}=\theta_0(1+q_{v0}/\epsilon)/(1+q_{v0})$, and integrates
 \begin{equation}
 \pi_0(k) = \pi_0(k{-}1) - \frac{g\,[z_h(k)-z_h(k{-}1)]}{c_p\,\tfrac12[\theta_{v0}(k)+\theta_{v0}(k{-}1)]},
-\end{equation}
-starting from the surface pressure of the sounding. Then
+\label{eq:hydro}\end{equation}
+starting from the surface pressure and $\theta_v$ of the sounding. That surface $\theta_v$ is formed with the specific humidity itself in place of $q_{v0}$, as in the Fortran.
+
+\paragraph{A file with $\theta$ and vapour (\nl{isnd=7}, \nl{snd_thl_qt=0}).} The first line of \fn{input_sounding}
+holds the surface pressure (hPa), $\theta$ (K) and mixing ratio (g/kg), the others $z$ (m), $\theta$, $q_v$, $u$, $v$;
+the wind at the ground is extrapolated from the first two levels above it. Pressure and temperature follow at the
+\emph{file's} levels from (\ref{eq:hydro}), and then the relative humidity $q_v/q_{vs}(p,T)$, in which a vapour below $10^{-12}$ is
+replaced by 0.1\% of saturation. Then $\theta$, $u$, $v$, $p$, $T$ and the relative humidity are interpolated linearly to
+$z_h$, $q_{v0} = \mathrm{RH}\cdot q_{vs}(p,T)$ from the interpolated values, and $\pi_0$ comes from (\ref{eq:hydro}) on the
+model's levels. The file must reach the highest scalar level.
+
+\paragraph{Soundings with cloud water (\nl{isnd} 15, 16, and 7 with \nl{snd_thl_qt=1}).} The sounding gives $\theta_l$ and
+total water $q_t$, and each level is adjusted to saturation while the column is integrated upwards. At level $k$ the code
+iterates
+\begin{gather}
+\theta_v=\theta\,\frac{1+q_v/\epsilon}{1+q_v+q_c},\qquad
+\pi=\pi_{k-1}-\frac{g\,(z_k-z_{k-1})}{c_p\,\frac12(\theta_{v,k-1}+\theta_v)},\nonumber\\
+\begin{cases}q_v=q_t,\ q_c=0,\ \theta^*=\theta_l & q_t<q_{vs}\\
+q_v=q_{vs},\ q_c=q_t-q_{vs},\ \theta^*=\theta_l\Big/\Big(1-\dfrac{L_vq_c}{c_pT}\Big) & \text{otherwise}\end{cases}
+\label{eq:cloudbase}
+\end{gather}
+with $q_{vs}=q_{vs}(p(\pi),T)$, $T=\theta\pi$ and the constant $L_v$ of Table~\ref{tab:constants} (or of the DYCOMS case), starting from $\theta=\theta_l$, $q_v=q_t$, and moves $\theta$ by $0.3\,(\theta^*-\theta)$ until
+it changes by less than $10^{-4}$\,K; more than 100 iterations stop the run. $q_c$ is kept as $q_{c0}$; whether the run starts with
+that cloud is in \S\ref{sec:init}. For DYCOMS ($p_s=1017.8$\,hPa):
+\begin{center}\small
+\begin{tabular}{L{2.6cm}L{4cm}L{7.6cm}}
+\toprule
+& below the inversion & above it\\
+\midrule
+RF01, $z_i=840$\,m & 289.0\,K, 9.0\,g/kg & $297.5+(z-z_i)^{1/3}$\,K, $q_t=0.0015/(1-0.0015)$\\
+RF02, $z_i=795$\,m & 288.3\,K, 9.45\,g/kg & $295+(z-z_i)^{1/3}$\,K, $q_t=5-3\,[1-e^{(z_i-z)/500}]$\,g/kg\\
+\bottomrule
+\end{tabular}
+\end{center}
+The paper of RF01 gives specific humidities; as in the Fortran the value below the inversion is taken as a mixing ratio and the one above is converted.
+
+\impl{init/cm1k_init.cpp}{balance_with_cloud, sounding_to_grid, dycoms_to_grid, vapour_sounding_to_grid}
+\impl{share/cm1k_sounding.cpp}{InputSounding::read, SoundingLevels::of}
+
+\paragraph{Density and wind.} In all cases
 $p_0 = p_{00}\pi_0^{c_p/R_d}$, $\rho_0 = p_0/[R_d\theta_0\pi_0(1+q_{v0}/\epsilon)]$,
-and $\rho_0$ at $w$ levels, $\rho_{f0}$ (\fn{rf0}), by the interpolation above. The base winds
-$u_0(z)$, $v_0(z)$ are piecewise linear (\nl{iwnd=9}: BOMEX; \nl{iwnd=11}: RICO) and are stored
-relative to the moving frame, $u_0-U_m$, $v_0-V_m$.
+and $\rho_0$ at $w$ levels, $\rho_{f0}$ (\fn{rf0}), follows by the interpolation above. A sounding file brings its own wind.
+Otherwise \nl{iwnd} chooses it, with $z$ in metres and values in m/s: 9 (BOMEX) $u_0=-8.75$ below 700\,m, linear to $-4.61$ at 3000\,m, $v_0=0$;
+11 (RICO) $u_0=-9.9$ at the ground, linear to $-1.9$ at 4000\,m, $v_0=-3.8$; 6 (RF01) $u_0=7$, $v_0=-5.5$; 10 (RF02)
+$u_0=3+0.0043z$, $v_0=-9+0.0056z$. The base winds are stored relative to the moving frame, $u_0-U_m$, $v_0-V_m$.
 
 \impl{init/cm1k_init.cpp}{init_base_state}
 
-The base state enters the dynamics in four places: as the reference for perturbations
-($\theta'$, $\pi'$), in the buoyancy (through $\theta_0$, $q_{v0}$), as the density that weights
-the advective fluxes ($\rho_0$, $\rho_{f0}$; \S\ref{sec:adv}), and as the target of the Rayleigh
-damping ($u_0$, $v_0$; \S\ref{sec:forcing}).
+The base state enters the dynamics as the reference for perturbations
+($\theta'$, $\pi'$), in the buoyancy (through $\theta_0$, $q_{v0}$, $q_{c0}$), as the density that weights
+the advective fluxes and the vertical advection of $\pi$ ($\rho_0$, $\rho_{f0}$; \S\ref{sec:adv}, \S\ref{sec:sound}), as the target of the Rayleigh
+damping with \nl{irdamp=1} ($u_0$, $v_0$, $\theta_0$; \S\ref{sec:forcing}), as the geostrophic wind with \nl{lspgrad=1}, and as the air that flows in at the top with
+\nl{fix_top_subsidence=1} (\S\ref{sec:subs}).
