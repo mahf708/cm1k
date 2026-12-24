@@ -7,7 +7,7 @@ On 2 February 2020 the trade cumulus east of Barbados formed "flowers": stratifo
 **Verdict: cm1k makes flowers, but the first cloud event is weak and the second strong.** In the first event (hours 54 to 72) the liquid water path peaks at 15 g/m²,
 inside the 13 to 41 g/m² of the four LES, while the rain is below all of them. After hour 72 the clouds grow again and by hour 83 the largest is wider than MONC's. Total rain is inside their range.
 Moisture gathers in patches about five hours later than in MONC. We do not know why yet; the advection scheme is the first suspect.
-**Not done yet:** the tests of advection and rain to hour 72, figures, and a larger domain.
+**Not done yet:** the tests of advection and rain to hour 72, and a larger domain.
 
 ## Runs
 
@@ -20,6 +20,10 @@ Moisture gathers in patches about five hours later than in MONC. We do not know 
   It is a reference for the spread, not a target. Its maps, and those of SAM-UW and DALES, are not in the archive: cloud sizes compare with MONC only.
 
 ## Water and rain
+
+![Liquid water path, rain and largest cloud](img/23_time.png)
+
+*One-hour means over the domain; bottom: a cloud's length is the root of its area. Look at hours 58 to 66, where cm1k (thick blue) rises late and hardly rains, and at the end, where its largest cloud passes MONC's.*
 
 Largest one-hour means over the domain, with the hour in brackets (from the statistics files; the paper's models from their archived series).
 
@@ -35,6 +39,10 @@ Largest one-hour means over the domain, with the hour in brackets (from the stat
 The timing of the first event is right to about two hours. In SAM-UW and MONC the first event is the larger one, in cm1k the second.
 
 ## Size of the clouds
+
+![Maps of liquid water path](img/23_maps.png)
+
+*The 153.6 km run from above. Scattered clouds along the wind at hour 54, clusters at hour 63, flowers 20 to 30 km wide at hour 80. The box is periodic: a cloud cut at one edge goes on at the other.*
 
 Size is the square root of the area of a connected region with more than 0.01 kg/m² of liquid water.
 
@@ -70,8 +78,17 @@ What is different is the pattern of moisture. The spread of column vapour betwee
 cm1k's patches run about five hours behind. Its updrafts are weaker as well: the spread of vertical velocity between 800 and 1500 m at hour 12 is 0.14 m/s, against 0.19 to 0.27 m/s.
 
 **Guess, not shown:** the 5th-order upwind advection damps the smallest eddies, which at 150 m are the ones that carry the clouds. A test with centred scalar advection from hour 48 has 30 to 50% more
-cloud water by hour 58, which fits. Two things do not fit simply: in the small box, centred advection of momentum raises the spread of vertical velocity below cloud by 10 to 40% but lowers the moisture spread and the cloud water,
-and centred schemes are noisy at the grid scale, so more cloud water is not by itself better.
+cloud water by hour 58, which fits. But centred schemes are noisy at the grid scale, so more cloud water is not by itself better, and centred advection of everything overshoots. Small box from hour 0, values at hour 23.5:
+
+| | WENO (as in the full run) | Momentum centred | Momentum and scalars centred | SAM-UW / MicroHH / DALES |
+|---|---|---|---|---|
+| Spread of vertical velocity, 0 to 400 m (m/s) | 0.24 | 0.30 | 0.43 | 0.29 / 0.26 / 0.31 |
+| Spread of vertical velocity, 800 to 1500 m (m/s) | 0.12 | 0.13 | 0.21 | 0.16 / 0.17 / 0.27 |
+| Spread of total water, 400 to 800 m (g/kg) | 0.38 | 0.32 | 0.30 | 0.46 / 0.53 / 0.37 |
+| Columns with cloud | 0.11 | 0.09 | 0.22 | defined differently |
+| Liquid water path (g/m²) | 5.0 | 3.1 | 4.9 | |
+
+With both centred the motion in the cloud layer is within the range of the others, but below cloud it is too strong, the moisture varies too little, and the cloud cover doubles without more water. Centred scalars alone are still to run.
 
 ## A crash found on the way
 
@@ -93,5 +110,9 @@ The paper has no test of domain size, and its flowers are half as wide as the ob
 
 1. Hours 54 to 72 with centred scalar advection, and with Seifert-Beheng rain, both from hour 48.
 2. If advection is the cause: a full run with the better scheme from hour 0, and a second member to measure the spread.
-3. The figures and the analysis scripts.
-4. A larger domain.
+3. A larger domain.
+
+## Scripts
+
+`scripts/flowers/cloud_size.py` (largest cloud; `--parts` for the parts of the large box), `compare_models.py` (tables and figures above) and `compare.py` (one run against SAM-UW and MicroHH: series, profiles, cost).
+They read run directories and the files of the paper's archive.
