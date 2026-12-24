@@ -96,19 +96,21 @@ def figure(path, runs):
     ax[0].legend(frameon=False, loc="upper left")
     for (n, q), col in zip(runs.items(), colors):
         edges = np.arange(0, q["t"][-1] + 1e-3, 1 / 6)
-        ax[1].stairs([rate(q, a, b) for a, b in zip(edges, edges[1:])], START + edges, color=col, lw=1.8, label=n)
-        ax[2].plot(START + q["t"], q["top"], color=col, lw=1.8, label=n)
+        ax[1].stairs([rate(q, a, b) for a, b in zip(edges, edges[1:])], START + edges, baseline=None, color=col, lw=1.8, label=n)
+        ax[2].plot(START + q["t"], q["top"], color=col, lw=1.8)
+        ax[2].plot(START + q["t"], q["top_any"], color=col, lw=0.9, ls="--")
     ax[1].set(ylabel="rain (mm/h, 10 min mean)")
     ax[2].set(ylabel="cloud top (km)", xlabel="local time (h)", ylim=(0, 16))
     ax[2].plot(*KR06_TOP, "o", color=rust, ms=8)
-    ax[1].legend(frameon=False, loc="upper left")
+    ax[1].legend(frameon=False, loc="upper left", bbox_to_anchor=(0.0, 0.78))
     end = START + max(q["t"][-1] for q in runs.values())
     stages = [s for s in STAGES if s[0] < end]
+    ax[1].set_ylim(0, 1.35 * ax[1].get_ylim()[1])                # room for the names of the stages
     for a in ax:
         for h, _ in stages:
-            a.axvline(h, color=rust, lw=0.9, ls=":")
+            a.axvline(h, ymax=0.8 if a is not ax[2] else 1, color=rust, lw=0.9, ls=":")
     for h, what in stages:
-        ax[1].text(h + 0.03, 0.62, what, color=rust, rotation=90, va="top", fontsize=8, transform=ax[1].get_xaxis_transform())
+        ax[1].text(h, 0.82, what, color=rust, ha="center", fontsize=8, transform=ax[1].get_xaxis_transform())
     ax[2].set_xlim(START, end)
     fig.savefig(path, dpi=150)
 
