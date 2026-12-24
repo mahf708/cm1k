@@ -46,7 +46,7 @@ struct Shortwave : SwTables {
   Profiles prof;
   SwOutput out;
   int nk = 0, nlayers = 0;
-  Real co2 = 0, solcon = 0;
+  Real co2 = 0, ch4 = 0, solcon = 0;
   bool full_sun = false;                                        // Rrtmg::Options
 
   CI0 ierr;
@@ -152,7 +152,7 @@ struct Shortwave : SwTables {
       colh2o(c, lay) = 1.0e-20_r*wkl1;
       colco2(c, lay) = col(cold*co2);
       colo3(c, lay) = 1.0e-20_r*wkl3;
-      colch4(c, lay) = col(cold*kCh4);
+      colch4(c, lay) = col(cold*ch4);
       colo2(c, lay) = col(cold*kO2);
       colmol(c, lay) = 1.0e-20_r*cold + colh2o(c, lay);
 
@@ -561,7 +561,7 @@ int ShortwaveScheme::run(const Columns& x, const Clouds& clouds, Real solcon, ch
   f.out = out;
   f.nk = m_nk;
   f.nlayers = m_nk + 1;
-  f.co2 = m_co2;
+  f.co2 = m_co2; f.ch4 = m_ch4;
   f.full_sun = m_full_sun;
   f.solcon = solcon;
   const auto coszen = x.coszen;

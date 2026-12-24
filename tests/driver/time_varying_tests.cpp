@@ -9,6 +9,7 @@
 #include "driver/cm1k_time_varying.hpp"
 #include "dynamics/cm1k_means.hpp"
 #include "init/cm1k_init.hpp"
+#include "radiation/cm1k_radiation.hpp"
 #include "share/cm1k_profile_file.hpp"
 #include "surface/cm1k_surface.hpp"
 
@@ -276,6 +277,83 @@ TEST_CASE("Files that do not cover the grid or the run, and options that do not 
   fails_with("lsnudge_tv_rate.dat", "a\n2 2\n"+rate+"5000 0 0 0 0\n1.0\n0 0 0 0 0\n5000 0 0 0 0\n");   // more than one block
   fails_with("sst_tv.dat", "a\n2\nt tsk\n0 26.0\n600 27.0\n");                         // Celsius
   fails_with("sst_tv.dat", "a\n2\nt tsk\n0 299.0\n500 299.0\n");                       // too short
+}
+
+TEST_CASE("sun_tv.dat: the sun is seen from a place that moves", "[config]") {
+  const auto d = testing::decomp(18, 16);
+  const Files f;
+  Namelist nl = testing::tv_case(18, 16);
+  nl.set("input_dir", f.dir); nl.set("do_sun_tv", ".true.");
+  REQUIRE(contains(message([&] { Config::from_namelist(nl); }), "sun_tv.dat"));
+  f.put("sun_tv.dat", "made up\n3\nt lat lon\n0 18.0 -61.5\n100 18.0 -61.5\n600 10.0 -46.5\n");
+  const Config c = Config::from_namelist(nl);
+  const auto& o = c.radiation;
+  REQUIRE(at_position(o, 0, 100.0_r).ctrlon == -61.5_r);
+  const auto mid = at_position(o, 300, 100.0_r);          // at 350 s, halfway from 100 to 600 s
+  REQUIRE(mid.ctrlat == 14.0_r);
+  REQUIRE(mid.ctrlon == -54.0_r);
+  REQUIRE(at_position(o, 590, 100.0_r).ctrlat == 10.0_r);  // the interval passes the end of the file
+  // 15 degrees to the east are an hour of the day
+  const double hour = double(sun_at(at_position(o, 600, 0.0_r), 17, 600, 0.0_r).coszen);
+  auto fixed = o;
+  fixed.lat_tv.reset(); fixed.ctrlat = 10.0_r; fixed.ctrlon = -61.5_r; fixed.hour += 1;
+  REQUIRE(double(sun_at(at_position(fixed, 600, 0.0_r), 17, 600, 0.0_r).coszen) == Approx(hour).epsilon(1.0e-3));
+
+  for (const char* text : {"a\n2\nt lat lon\n0 95 0\n600 0 0\n", "a\n2\nt lat lon\n0 0 179\n600 0 -179\n", "a\n2\nt lat\n0 1\n600 1\n", "a\n2\nt lat lon\n0 1\n600 1 2\n"}) {
+    f.put("sun_tv.dat", text);
+    INFO(text);
+    REQUIRE_THROWS(Config::from_namelist(nl));
+  }
+  f.put("sun_tv.dat", "a\n2\nt lat lon\n0 18 -61\n500 18 -61\n");      // too short
+  REQUIRE_THROWS(Run(nl, d));
+}
+
+TEST_CASE("Sea surface and trace gases: CM1's values unless set, and each option acts", "[config]") {
+  const auto d = testing::decomp(18, 16);
+  struct Out { std::uint64_t state; double gsw, swdnb, glw, qfx; };
+  auto run = [&](std::initializer_list<std::pair<const char*, const char*>> set, const char* scheme = "3") {
+    Namelist nl = testing::tv_case(18, 16);
+    nl.set("sfcmodel", scheme);
+    for (const auto& [k, v] : set) nl.set(k, v);
+    Run r(nl, d);
+    auto at = [&](const char* n) { return double(r.m.fields().f2.at(n).to_host()(1, 1)); };
+    Out o{0, at("gsw"), at("swdnb"), at("glw"), at("qfx")};
+    for (int n = 0; n < 4; ++n) r.m.step();
+    o.state = r.m.checksum();
+    return o;
+  };
+  const Out stock = run({});
+  REQUIRE(stock.gsw == Approx(0.92*stock.swdnb).epsilon(1.0e-4));
+  REQUIRE(run({{"sfc_albedo", "0.08"}, {"sfc_emiss", "0.98"}, {"sfc_qsat_factor", "1.0"}}).state == stock.state);
+  const Out dark = run({{"sfc_albedo", "0.06"}});
+  REQUIRE(dark.gsw == Approx(0.94*dark.swdnb).epsilon(1.0e-4));
+  for (const char* k : {"sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm"}) {
+    INFO(k);
+    REQUIRE(run({{k, k == std::string("sfc_emiss") ? "0.95" : k == std::string("co2_ppm") ? "1500.0" : "10.0"}}).state != stock.state);
+  }
+  REQUIRE(run({{"co2_ppm", "1500.0"}}).glw > stock.glw);
+  for (const char* scheme : {"1", "3"}) {
+    INFO(scheme);
+    const double fresh = run({}, scheme).qfx, salt = run({{"sfc_qsat_factor", "0.98"}}, scheme).qfx;
+    REQUIRE(salt > 0.8*fresh);
+    REQUIRE(salt < 0.98*fresh);                      // the vapour of the air stays the same
+  }
+  for (const auto& [k, v] : {std::pair<const char*, const char*>{"sfc_albedo", "6.0"}, {"sfc_emiss", "-0.1"}, {"sfc_qsat_factor", "98.0"}, {"co2_ppm", "-1.0"}}) {
+    INFO(k);
+    REQUIRE_THROWS(run({{k, v}}));
+  }
+  REQUIRE_THROWS(run({{"radopt", "0"}, {"co2_ppm", "414.0"}}));   // it would do nothing
+}
+
+TEST_CASE("testcase = 0 runs the files with radiation", "[config]") {
+  Namelist nl = testing::tv_case(18, 16);
+  nl.set("testcase", "0");
+  Run r(nl, testing::decomp(18, 16));
+  REQUIRE(r.tv);
+  for (int n = 0; n < 4; ++n) r.m.step();
+  REQUIRE(r.m.nonfinite().empty());
+  nl.set("snd_thl_qt", "1");
+  REQUIRE_NOTHROW(Run(nl, testing::decomp(18, 16)));
 }
 
 TEST_CASE("The end of the run and of the SST file", "[config]") {

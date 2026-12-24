@@ -95,6 +95,7 @@ struct Config {
     int isfcflx = 0, cecd = 0, set_flx = 0, set_znt = 0, set_ust = 0;
     Real cnstcd = 0, cnstce = 0, cnst_shflx = 0, cnst_lhflx = 0, cnst_znt = 0, cnst_ust = 0;
     Real tsk0 = 0;            // sea-surface temperature
+    Real qsat_factor = 1;     // sfc_qsat_factor: saturation humidity over the sea relative to fresh water (salt: 0.98)
   } surface;
   // RRTMG (radiation/cm1k_radiation.hpp); read if radopt = 2
   struct Radiation {
@@ -102,6 +103,9 @@ struct Config {
     Real ctrlat = 0, ctrlon = 0;            // of the whole domain [degrees]
     int year = 2000, month = 1, day = 1, hour = 0, minute = 0, second = 0;   // UTC at t = 0
     // device memory for its work arrays; not a CM1 option (environment CM1K_RRTMG_SCRATCH_GIB)
+    std::shared_ptr<const SeriesFile> lat_tv, lon_tv;   // do_sun_tv: where the sun is seen from, instead of ctrlat and ctrlon
+    Real albedo = 8.0_r/100.0_r, emiss = 0.98_r;        // sfc_albedo, sfc_emiss: of the sea, LANDUSE.TBL category 16
+    Real co2_ppm = -1, ch4_ppm = -1, n2o_ppm = -1;      // by volume; negative: CM1's (CO2 from the year)
     bool full_sun = true;        // rad_full_sun (&param11 of cm1-ucla, default 1; rrtmg::Rrtmg::Options)
     bool fix_swddni = false;     // retired 22 Dec 2026 (no effect but a warning): swddni is bounded
     bool index_seeds = false;    // rad_index_seeds = 1: cloud samples from the column's number, not from its pressure

@@ -16,8 +16,8 @@ namespace {
 
 constexpr Real kDegrad = Real(3.1415926535897932384626433)/180.0_r;
 constexpr Real kDpd = 360.0_r/365.0_r;          // degrees the earth moves in a day
-// LANDUSE.TBL, category 16 (water): emissivity and albedo. xland = 2: water.
-constexpr Real kEmiss = 0.98_r, kAlbd = 8.0_r/100.0_r, kXland = 2.0_r;
+// xland = 2: water
+constexpr Real kXland = 2.0_r;
 
 // julday (init_physics.F): day of the year, 1..366
 int day_of_year(int year, int month, int day) {
@@ -82,6 +82,16 @@ Sun sun_at(const Config::Radiation& o, int testcase, double mtime, Real dtrad) {
     s.coszen = std::cos(50.5_r*phys::pi/180.0_r);
   }
   return s;
+}
+
+Config::Radiation at_position(Config::Radiation o, double mtime, Real dtrad) {
+  if (!o.lat_tv) return o;
+  const auto& t = o.lat_tv->t;
+  const auto [n, a] = time_interval(t, std::min(mtime + double(0.5_r*dtrad), t.back()), "sun_tv.dat");
+  const auto at = [n = std::size_t(n), a = a](const SeriesFile& s) { return Real(s.x[n] + a*(s.x[n + 1]-s.x[n])); };
+  o.ctrlat = at(*o.lat_tv);
+  o.ctrlon = at(*o.lon_tv);
+  return o;
 }
 
 Background background_above(const InputSounding& s, const Constants& c, Real ztm, Real pitop) {
@@ -183,6 +193,7 @@ void Radiation::setup(Model& m) {
   // which it starts does not count.
   m_dtrad = m_adaptive && m.restoring() ? c.radiation.dtrad : std::max(c.radiation.dtrad, m.dt());
   if (m_dtrad > c.radiation.dtrad) m_longest = double(m_dtrad);
+  if (c.radiation.lat_tv) require_times(c.radiation.lat_tv->t, m.mtime(), c.end_time(m.mtime()), "sun_tv.dat");
   const auto prs0 = m.grid().prs0.to_host();
   const auto& g = m.grid();
   rrtmg::Rrtmg::Options o;
@@ -190,6 +201,7 @@ void Radiation::setup(Model& m) {
   o.g = m.constants().g;
   o.p_top = g.cgt1*prs0(b.nk) + g.cgt2*prs0(b.nk - 1) + g.cgt3*prs0(b.nk - 2);
   o.year = c.radiation.year;
+  o.co2_ppm = c.radiation.co2_ppm; o.ch4_ppm = c.radiation.ch4_ppm; o.n2o_ppm = c.radiation.n2o_ppm;
   o.full_sun = c.radiation.full_sun;
   o.clear_sky = c.diagfrq > 0;
   o.scratch_bytes = size_t(c.radiation.scratch_gib*double(size_t(1) << 30));
@@ -306,12 +318,13 @@ void Radiation::load(const Model& m, const rrtmg::Columns& x) const {
   const Real cgs1 = gr.cgs1, cgs2 = gr.cgs2, cgs3 = gr.cgs3, cgt1 = gr.cgt1, cgt2 = gr.cgt2, cgt3 = gr.cgt3;
   const auto cldfra = m_cldfra;
   const bool keep = cldfra.is_allocated();
+  const Real emiss = m.config().radiation.emiss, albedo = m.config().radiation.albedo;
   const int nk = x.nk, nqv = m.config().nqv, nqc = m.config().nqc, nqi = m.config().nqs1, nqs = nqi + 1;
   Kokkos::parallel_for("rad_load", Kokkos::RangePolicy<ExeSpace, Kokkos::IndexType<int>>(0, x.n), KOKKOS_LAMBDA(int c) {
     const int i = x.i(c), j = x.j(c);
     x.tsk(c) = tsk(i, j);
-    x.emiss(c) = kEmiss;
-    x.albd(c) = kAlbd;
+    x.emiss(c) = emiss;
+    x.albd(c) = albedo;
     x.xland(c) = kXland;
     for (int k = 1; k <= nk; ++k) {
       const Real t = (th0(k)+tha(i, j, k))*(pi0(k)+ppi(i, j, k)), p = prs(i, j, k);
@@ -342,7 +355,7 @@ void Radiation::load(const Model& m, const rrtmg::Columns& x) const {
 void Radiation::call(Model& m) {
   Kokkos::fence();
   Kokkos::Timer timer;
-  const Sun sun = sun_at(m.config().radiation, m.config().testcase, m.mtime(), m_dtrad);
+  const Sun sun = sun_at(at_position(m.config().radiation, m.mtime(), m_dtrad), m.config().testcase, m.mtime(), m_dtrad);
   const auto& k = m.constants();
   const auto& cf = m.config();
   const auto& b = m.grid().b;
