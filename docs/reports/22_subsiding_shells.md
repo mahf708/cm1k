@@ -87,7 +87,7 @@ air. Dashed: the mean w is -0.5 m/s. Look right of the line in (c) and (g): the 
 | Points along the descent | the last notebook drops points with w >= 0 and asks for 500 m of net descent | highest less lowest point | at most 0.1 |
 | Shell mask | the code that makes it is not in the archive | cells next to cloud and their neighbours, after the text | not known |
 | Linear dynamic term | factor 2 missing, and x and y mixed up, in the script | there | the term is about 0.2 or less |
-| Release of the parcels | at the start of the run | at 10 h | at most 0.3 at any time in the deep shells, same storms |
+| Release of the parcels | at the start of the run | at 10 h | at most 0.3 in the deep shells at the peak and the end, same storms |
 | Runs per season | 1 | 8 | see above |
 
 We cannot tell whether the published figures were made with the archived notebooks; in one place they were not (total kinetic energy). codex and agy read our scripts on 23 Dec and codex and a second reader this report on 24 Dec:
