@@ -98,11 +98,21 @@ private:
       npra = pra * rho_k / Real(1000.0) * (nc * rho_k / Real(1.0e6)) / (qc * rho_k / Real(1000.0)) * Real(1.0e6) / rho_k;
     }
   }
-  // cm1k option rain_fall = 1: fall speeds of rain mass and number for an exponential spectrum of slope lamr.
-  // Morrison's 842*D**0.8 is two and more times too fast for drizzle (mean volume diameter below 0.1 mm).
+  // cm1k option rain_fall: fall speeds of rain mass and number for an exponential spectrum of slope lamr.
+  // Against rain_fall = 2, Morrison's 842*D**0.8 is 1.8 to 1.2 times too fast in mass and 4.3 to 2.4 times in number
+  // at mean volume diameters of 50 to 100 micron.
   // 1 mm/s at least: fallout takes a speed below 1.0e-10 for an empty level.
   KOKKOS_INLINE_FUNCTION void rain_speeds(Real lamr, Real rho_k, Real& um, Real& un) const {
-    if (p.irain == 0) {
+    if (p.rain_fall == 2) {
+      // Beard (1976) at 283 K and 960 hPa, averaged over the spectrum: fit in the mean volume diameter, 35 micron to 5 mm
+      // (within 0.5% for mass, 1.2% for number); below, as the square of the diameter
+      const Real dv = Real(1.8171206e6) / lamr, d = fmin2(fmax2(dv, Real(35.0)), Real(5000.0)), x = libm::log(d / Real(200.0));
+      um = libm::exp(Real(0.56875) + x * (Real(1.05473) + x * (-Real(0.12904) + x * (-Real(0.00874) + x * (-Real(0.00763) + x * Real(0.00202))))));
+      un = libm::exp(-Real(1.06194) + x * (Real(1.33955) + x * (-Real(0.14500) + x * Real(0.00086))));
+      const Real small = sq(fmin2(dv / Real(35.0), Real(1.0)));
+      um = um * small;
+      un = un * small;
+    } else if (p.irain == 0) {
       // Khairoutdinov-Kogan (2000), of the mean volume radius in micron; D**3 averages 6/lamr**3
       const Real r = Real(0.5e6) * Real(1.8171206) / lamr;
       um = Real(0.012) * r - Real(0.2);
@@ -1220,7 +1230,7 @@ KOKKOS_INLINE_FUNCTION int Column::micro(int i, int j, int ic, Real& precrt) con
     if (DUMR(k) >= P.qsmall) {
       UNR = ARN(k) * CONS[6] / pw(DLAMR, P.br);
       UMR = ARN(k) * CONS[4] / (pw(DLAMR, P.br));
-      if (P.rain_fall == 1) rain_speeds(DLAMR, rho_k, UMR, UNR);
+      if (P.rain_fall != 0) rain_speeds(DLAMR, rho_k, UMR, UNR);
     } else {
       UMR = Real(0.0);
       UNR = Real(0.0);

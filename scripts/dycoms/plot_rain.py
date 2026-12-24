@@ -1,4 +1,4 @@
-"""Second figure of report 19: where RF02 loses its rain. Means over hours 2 to 6 (Frontier jobs 6225507, 6226335, 6226340), typed in from the budget table.
+"""Second figure of report 19: where RF02 loses its rain. Means over hours 2 to 6 (Frontier jobs 6225507, 6226335, 6226340, 6226460), typed in from the budget table.
 
 usage: python3 plot_rain.py [out.png]
 """
@@ -12,9 +12,10 @@ runs = [(.25, .030, "shipped", "one", (8, -11)), (.13, .034, "Seifert-Beheng rai
         (.37, .056, "WENO off", "one", (-8, 6)), (.36, .048, "half mixing", "one", (5, -13)),
         (.64, .033, "KK", "kk", (8, -4)), (1.01, .10, "KK, half mixing", "kk", (8, 0)), (.98, .089, "KK, WENO off", "kk", (8, -9)), (1.31, .19, "KK, both", "kk", (9, -4)),
         (1.54, .33, "KK, 25 droplets", "kk", (9, 2)), (.34, .20, "SB", "sb", (9, -3)), (.60, .39, "SB, WENO off", "sb", (8, 5)), (.56, .34, "SB, half\nmixing", "sb", (8, -15)),
-        (.85, .56, "SB, both", "sb", (8, 4))]
-look = {"one": ("#8d8d8d", "o", "fall speed as shipped"), "kk": ("#c8553d", "s", "fall speed and rates of Khairoutdinov-Kogan (KK)"),
-        "sb": ("#1f3a5f", "D", "fall speed and rates of Seifert-Beheng (SB)")}
+        (.85, .56, "SB, both", "sb", (8, 4)),
+        (.28, .072, "Beard, KK rates", "be", (-9, -3)), (.43, .13, "Beard, KK rates,\nhalf mixing", "be", (-9, 0)), (.23, .094, "Beard, SB rates", "be", (-9, -3)), (.41, .18, "Beard, SB rates,\nhalf mixing", "be", (8, 0))]
+look = {"be": ("#2a9d8f", "^", "accurate fall speed (Beard)"), "one": ("#8d8d8d", "o", "fall speed as shipped"), "kk": ("#c8553d", "s", "published fall speed and rates of Khairoutdinov-Kogan (KK)"),
+        "sb": ("#1f3a5f", "D", "published fall speed and rates of Seifert-Beheng (SB)")}
 fig, ax = plt.subplots(figsize=(8.2, 6))
 ax.axvspan(1.15, 1.43, color="#b8862b", alpha=.13, lw=0); ax.axhspan(.24, .46, color="#b8862b", alpha=.13, lw=0)
 ax.plot(1.29, .35, "*", ms=17, color="#b8862b", zorder=4); ax.annotate("observed", (1.29, .35), (-8, 10), textcoords="offset points", ha="right", color="#7a5815", weight="bold")
@@ -26,5 +27,5 @@ ax.plot([.1, 2.6], [.1, 2.6], color="#555555", lw=.8, ls=":"); ax.text(.128, .13
 ax.set(xscale="log", yscale="log", xlim=(.1, 2.6), ylim=(.02, 1), xlabel="Largest rain flux in the cloud (mm/day)", ylabel="Rain at the surface (mm/day)")
 ax.set_xticks([.1, .2, .5, 1, 2], ["0.1", "0.2", "0.5", "1", "2"]); ax.set_yticks([.02, .05, .1, .2, .5, 1], ["0.02", "0.05", "0.1", "0.2", "0.5", "1"]); ax.minorticks_off()
 for s in ("top", "right"): ax.spines[s].set_visible(False)
-fig.legend(frameon=False, fontsize=9, loc="upper center", ncol=1, bbox_to_anchor=(.5, 1)); fig.tight_layout(rect=(0, 0, 1, .9))
+fig.legend(frameon=False, fontsize=9, loc="upper center", ncol=1, bbox_to_anchor=(.5, 1)); fig.tight_layout(rect=(0, 0, 1, .87))
 fig.savefig(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path(__file__).parent/"../../docs/reports/img/19_rain.png", dpi=160)
