@@ -18,19 +18,22 @@ namespace cm1k {
 namespace {
 
 // Vertical interpolation of a(i,j,:) to w level k (2..nk) as the advection
-// scheme does it: `up` upwind (WENO5 or 5th order), returned with its 6th-order
-// centred counterpart (interp_routines.F). lin is the linear interpolation.
-KOKKOS_INLINE_FUNCTION Real centred6(const FArray3& a, int i, int j, int k, int nk, Real lin) {
-  if (k >= 4 && k <= nk - 2)
-    return (37.0_r/60.0_r)*(a(i, j, k)+a(i, j, k - 1))+(-8.0_r/60.0_r)*(a(i, j, k + 1)+a(i, j, k - 2))+(1.0_r/60.0_r)*(a(i, j, k + 2)+a(i, j, k - 3));
-  if (k == 3 || k == nk - 1) return (7.0_r/12.0_r)*(a(i, j, k)+a(i, j, k - 1))+(-1.0_r/12.0_r)*(a(i, j, k + 1)+a(i, j, k - 2));
-  return lin;
-}
-KOKKOS_INLINE_FUNCTION Real upwind(bool weno, Real w, const FArray3& a, int i, int j, int k, int nk, Real lin, double weps, bool skip_zero) {
-  const Real one = w >= 0.0_r ? 1.0_r : -1.0_r;
+// scheme does it, and its centred counterpart (interp_routines.F): 6th order
+// for the upwind schemes, else the scheme itself, which has no diffusion (the
+// Fortran takes linear interpolation at 4th order). lin is the linear one.
+struct Interpolated { Real scheme, centred; };
+KOKKOS_INLINE_FUNCTION Interpolated interpolated(flux::Scheme s, Real w, const FArray3& a, int i, int j, int k, int nk, Real lin, double weps, bool skip_zero) {
+  using flux::Scheme;
   const flux::Pencil p(a.at(i, j, k), a.stride_k(), k, 1, nk);
   const flux::Before l{p};
-  return one*(weno ? flux::vface_weno5(one, l, k - 1, 1, nk, one*lin, weps, skip_zero) : flux::vface_flx5(one, l, k - 1, 1, nk, one*lin));
+  if (s == Scheme::Centred4) {
+    const Real c = flux::vface_centred<Scheme::Centred4>(1.0_r, l, k - 1, 1, nk, lin);
+    return {c, c};
+  }
+  const Real c = flux::vface_centred<Scheme::Centred6>(1.0_r, l, k - 1, 1, nk, lin);
+  if (s == Scheme::Centred6) return {c, c};
+  const Real one = w >= 0.0_r ? 1.0_r : -1.0_r;
+  return {one*(s == Scheme::Weno5 ? flux::vface_weno5(one, l, k - 1, 1, nk, one*lin, weps, skip_zero) : flux::vface_flx5(one, l, k - 1, 1, nk, one*lin)), c};
 }
 
 // x = f at all points of levels k1..k2
@@ -85,7 +88,10 @@ SeriesList domain_diagnostics(Model& m, const Namelist& nl) {
   const auto& f3 = m.fields().f3;
   const int nk = c.nz;
   const double points = double(c.nx) * double(c.ny);
-  const bool weno_s = c.advwenos >= 1, weno_v = c.advwenov >= 1;
+  auto scheme = [](int order, int advweno) {
+    return order == 4 ? flux::Scheme::Centred4 : order == 6 ? flux::Scheme::Centred6 : advweno >= 1 ? flux::Scheme::Weno5 : flux::Scheme::Upwind5;
+  };
+  const flux::Scheme scheme_s = scheme(c.advords, c.advwenos), scheme_v = scheme(c.advordv, c.advwenov);
 
   auto scalar = [&](const std::string& n, const std::string& l, const std::string& u, double v, const std::string& former = "") {
     out.push_back({n, l, u, Series::Scalar, {v}, former});
@@ -672,12 +678,13 @@ SeriesList domain_diagnostics(Model& m, const Namelist& nl) {
   for (const auto& x : moments_w) column(x.name, x.long_name, x.units, W, at_w(unpack(b, x.n), x.n == XTT ? double(missing_value) : 0.0), x.n == XWW ? "wpwp_w" : "");
 
   // ---- vertical fluxes as the advection scheme sees them ----------------
-  auto flux_of = [&](const std::string& name, const char* what, const char* units, const FArray3& x, bool weno, double weps, bool skip_zero, int di, int dj,
+  auto flux_of = [&](const std::string& name, const char* what, const char* units, const FArray3& x, flux::Scheme scheme, double weps, bool skip_zero, int di, int dj,
                      const std::vector<double>& subgrid) {
     const auto r = level_sums<4>(d, 2, nk, KOKKOS_LAMBDA(int i, int j, int k, double* t) {
       const Real w = di+dj ? 0.5_r*(wa(i, j, k)+wa(i - di, j - dj, k)) : wa(i, j, k);
       const Real lin = c1(k)*x(i, j, k - 1)+c2(k)*x(i, j, k);
-      const Real up = upwind(weno, w, x, i, j, k, nk, lin, weps, skip_zero), mid = centred6(x, i, j, k, nk, lin);
+      const auto y = interpolated(scheme, w, x, i, j, k, nk, lin, weps, skip_zero);
+      const Real up = y.scheme, mid = y.centred;
       t[0] += up; t[1] += double(w)*mid; t[2] += double(w)*(double(up)-double(mid)); t[3] += w;
     });
     std::vector<double> resolved, diffusion;
@@ -721,23 +728,23 @@ SeriesList domain_diagnostics(Model& m, const Namelist& nl) {
     sfc_th = r.v[0] / points; sfc_q = r.v[1] / points; sfc_thv = r.v[2] / points;
   }
   const double eps18 = phys::epsilon;
-  flux_of("uf", "u", "m^2/s^2", ua, weno_v, 100.0 * eps18, false, 1, 0, stress("t13", 1, 0));
-  flux_of("vf", "v", "m^2/s^2", va, weno_v, 100.0 * eps18, false, 0, 1, stress("t23", 0, 1));
+  flux_of("uf", "u", "m^2/s^2", ua, scheme_v, 100.0 * eps18, false, 1, 0, stress("t13", 1, 0));
+  flux_of("vf", "v", "m^2/s^2", va, scheme_v, 100.0 * eps18, false, 0, 1, stress("t23", 0, 1));
   {
     // derived scalars need a 3-d array (with ghost levels): one at a time
     const FArray3 x("output_scalar", {1, 1, 0}, {d.ni, d.nj, nk + 1});
     auto fill = [&](const auto& f) { fill_levels(d, x, 1, nk, f); };
     fill(KOKKOS_LAMBDA(int i, int j, int k) { return (th0(k)-phys::th0r)+tha(i, j, k); });
-    flux_of("thf", "theta", "K m/s", x, weno_s, 10.0 * eps18, false, 0, 0, diffusive(x, sfc_th));
+    flux_of("thf", "theta", "K m/s", x, scheme_s, 10.0 * eps18, false, 0, 0, diffusive(x, sfc_th));
     fill(theta_v);
-    flux_of("thvf", "theta-v", "K m/s", x, weno_s, 10.0 * eps18, false, 0, 0, diffusive(x, sfc_thv));
+    flux_of("thvf", "theta-v", "K m/s", x, scheme_s, 10.0 * eps18, false, 0, 0, diffusive(x, sfc_thv));
     fill(theta_l);
-    flux_of("thlf", "theta-l", "K m/s", x, weno_s, 10.0 * eps18, false, 0, 0, diffusive(x, sfc_th));
-    flux_of("qvf", "qv", "kg/kg m/s", qv, weno_s, 0.01 * eps18, false, 0, 0, diffusive(qv, sfc_q));
+    flux_of("thlf", "theta-l", "K m/s", x, scheme_s, 10.0 * eps18, false, 0, 0, diffusive(x, sfc_th));
+    flux_of("qvf", "qv", "kg/kg m/s", qv, scheme_s, 0.01 * eps18, false, 0, 0, diffusive(qv, sfc_q));
     fill(liquid);
-    flux_of("qlf", "ql", "kg/kg m/s", x, weno_s, 0.01 * eps18, true, 0, 0, diffusive(x, 0.0));
+    flux_of("qlf", "ql", "kg/kg m/s", x, scheme_s, 0.01 * eps18, true, 0, 0, diffusive(x, 0.0));
     fill(KOKKOS_LAMBDA(int i, int j, int k) { return qv(i, j, k)+liquid(i, j, k); });
-    flux_of("qtf", "qv+ql (no ice)", "kg/kg m/s", x, weno_s, 0.01 * eps18, true, 0, 0, diffusive(x, sfc_q));
+    flux_of("qtf", "qv+ql (no ice)", "kg/kg m/s", x, scheme_s, 0.01 * eps18, true, 0, 0, diffusive(x, sfc_q));
   }
 
   // ---- resolved turbulence energy, extremes by level --------------------

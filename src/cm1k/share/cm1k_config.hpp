@@ -33,6 +33,7 @@ struct Config {
   // irdamp: Rayleigh damping toward 1 the base state, 2 the domain means (always with do_lsnudge_tv, as param.F)
   int apmasscon = 1, irdamp = 0, icor = 0, lspgrad = 0, bbc = 1, tbc = 1;
   int advwenos = 2, advwenov = 2;
+  int advords = 5, advordv = 5;   // hadvordrs = vadvordrs, hadvordrv = vadvordrv: 5, or 4 or 6 (centred, no WENO)
   Real fcor = 0, kdiv = 0, alph = 0, rdalpha = 0, zd = 0, umove = 0, vmove = 0;
 
   // Output that needs memory or work in every step
