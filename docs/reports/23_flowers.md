@@ -6,7 +6,7 @@ On 2 February 2020 the trade cumulus east of Barbados formed "flowers": stratifo
 
 **Verdict: cm1k makes flowers, but the first cloud event is weak and the second strong.** In the first event (hours 54 to 72) the liquid water path peaks at 15 g/m²,
 inside the 13 to 41 g/m² of the four LES, while the rain is below all of them. After hour 72 the clouds grow again and by hour 83 the largest is wider than MONC's. Total rain is inside their range.
-Moisture gathers in patches about five hours later than in MONC. We do not know why. MONC is ahead already at hour 48, and cm1k's motion near the sea is the weakest of all five models from hour 2; subgrid mixing is the present suspect.
+Moisture gathers in patches about five hours later than in MONC. We do not know why. MONC is ahead already at hour 48, and cm1k's motion near the sea is the weakest of all five models from hour 2; the advection of momentum is the present suspect.
 **Not done yet:** a second member, the search in the first two days, the end of the rain test, and a larger domain.
 
 ## Runs
@@ -114,10 +114,24 @@ A fair test needs some diffusion of the noise above the clouds; cm1k has none fo
 | 30 | 0.10 / 0.22 | 0.06 / 0.11 | 0.19 / 0.54 |
 | 48 | 0.14 / 0.26 | 0.09 / 0.18 | 0.16 / 0.40 |
 
-- cm1k falls behind near the sea first. From hour 2 its vertical motion below 200 m is the weakest of the five models (hour 12: 0.21 m/s, the others 0.23 to 0.29), and its 10 m wind is mostly the lowest (hour 12: 6.5 m/s, the others 6.8 to 7.4). The spread of total water at 400 to 700 m follows from about hour 8.
+- cm1k falls behind near the sea first. From hour 2 its vertical motion below 200 m is the weakest of the five models (next table), and its 10 m wind is mostly the lowest (hour 12: 6.5 m/s, the others 6.8 to 7.4). The spread of total water at 400 to 700 m follows from about hour 8.
 - MONC may be partly the outlier: the paper's Fig. 15d shows no early growth in MicroHH, which still has a strong first event.
 - The first noise is an unlikely cause: MicroHH starts with the least. In four MicroHH runs of the archive with other random numbers the first peak of the liquid water path ranges from 43 to 55 g/m².
-- **Suspect, not shown: subgrid mixing.** The case uses separate horizontal and vertical mixing lengths (`tconfig = 2`). Compared with MicroHH, the only model with viscosity in the archive, the vertical viscosity below 700 m is 3 to 7 times lower and the horizontal one in the lowest 60 m about twice as high.
+
+Spread of the vertical velocity, 0 to 200 m (m/s; one-hour means of the variance on w levels; SAM-UW stores it on scalar levels, which could make it about 4% too low):
+
+| Hour | cm1k | cm1k, momentum centred | MicroHH | DALES | MONC | SAM-UW |
+|---|---|---|---|---|---|---|
+| 2 | 0.218 | 0.296 | 0.257 | 0.281 | 0.281 | 0.281 |
+| 12 | 0.233 | 0.296 | 0.257 | 0.295 | 0.296 | 0.314 |
+| 23.5 | 0.210 | 0.279 | 0.232 | 0.292 | 0.244 | 0.283 |
+| 48 (153.6 km) | 0.239 | not run | 0.277 | 0.380 | 0.272 | 0.330 |
+
+cm1k is 9 to 37% too low. Two suspects:
+
+- **Subgrid mixing: not the main cause of this.** The case uses separate horizontal and vertical mixing lengths (`tconfig = 2`), with 3 to 7 times less vertical viscosity below 700 m than MicroHH. One length for all directions (`tconfig = 1`, small box, hour 12) brings the 10 m wind
+  from 6.5 to 6.9 m/s and the latent heat flux from 126 to 137 W/m² (the others 133 to 140), but leaves the vertical motion and the spread of total water as they were.
+- **Advection of momentum: likely, not shown.** Centred advection lifts the motion to the level of the others or a little above. The run uses 5th-order upwind with WENO weights for momentum too (`advwenov = 2`). Whether the weights or the upwind scheme do it is the next test.
 
 ## A crash found on the way
 
@@ -137,7 +151,7 @@ The paper has no test of domain size, and its flowers are half as wide as the ob
 
 ## Open
 
-1. Whether one mixing length in all directions (`tconfig = 1`) strengthens the motion near the sea: first in the small box, then in the large one.
+1. Small box, queued: momentum without WENO weights, and half the subgrid mixing of heat and water. The setting that closes a clear part of the gap goes into the large box.
 2. A second member, to know how much of the first event is chance.
 3. A larger domain.
 
