@@ -187,12 +187,22 @@ Two options, both off by default: `rain_fall = 1` takes the speeds published wit
 
 ## Why RF01 entrains too fast
 
-> **Under review (24 Dec 2026).** Without scalar WENO the advection makes false extremes at the inversion: cloud water of typically 1.2 g/kg just above it, and mean total water down to 0.94 g/kg in air that holds 1.5. A quarter of
-> the time step does not remove them. The three RF01 rows with WENO off (4.9, 4.6, 4.1 mm/s) are therefore weak evidence of what slows entrainment; the rows with less sub-grid mixing (5.1, 4.7) keep WENO and are clean in hours 2 to 6.
-> In RF02 the same threshold is passed in 0 to 6% of the minutes of the runs with WENO off, and in 8 to 36% with half mixing as well. With WENO on, the shipped time step gives such spikes in the first two hours, in the Fortran too;
-> `cfl_sum = 1.25` removes them in tests of up to 4 h. Repeats over 6 h are under way.
+Mostly through the sub-grid mixing of heat and water at the inversion; scalar WENO plays a small part. The radiation and the grid are not the cause. Without that mixing entrainment falls from 5.4 to 4.7 mm/s, and to 4.1 with WENO off as well
+(observed 3.9 ± 1). Means over hours 2 to 6, 3 seeds.
 
-The mixing of heat and water at the inversion, by the scalar advection (WENO) and the sub-grid scheme together, not the radiation or the grid. Runs of 6 h, 3 seeds each, hours 2 to 6 (job 6225954):
+**With a stable time step** (`cfl_sum = 1.25`; runs in `F/entrain`). The shipped step passes the stability limit in diagonal wind and gives single-point spikes at the inversion in the first two hours, in the Fortran too.
+
+| RF01, `cfl_sum = 1.25` | Water path (g/m2) | Entrainment (mm/s) | Cover |
+|---|---|---|---|
+| As shipped otherwise | 38 | 5.2 | 0.954 |
+| WENO off for scalars | 59 | 5.0 | 0.994 |
+| WENO off and half mixing | 65 | 4.7 | 0.995 |
+| WENO off and no mixing above 200 m | 74 | 4.2 | 0.997 |
+
+Without scalar WENO the advection makes false extremes at the inversion at any time step: cloud water above 1 g/kg just over it, and mean total water down to 0.94 g/kg in air that holds 1.5. So the runs with WENO off are not better
+ones, although their water path is nearer the observations. The runs that keep WENO and only reduce the sub-grid mixing (below) are clean in hours 2 to 6 and show the same direction.
+
+**With the shipped time step** (job 6225954):
 
 | RF01 | Water path (g/m2) | Entrainment (mm/s) | Largest variance of w (m2/s2) |
 |---|---|---|---|
