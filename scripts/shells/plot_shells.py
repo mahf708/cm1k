@@ -103,7 +103,7 @@ def updrafts(files, out):
         sets.setdefault((season, grid), []).append(np.load(f))
     rows = [k for k in (("wet", "100m"), ("dry", "100m")) if k in sets]
     fig, ax = plt.subplots(len(rows), 4, figsize=(12, 3.3*len(rows)), sharex=True, sharey=True, squeeze=False)
-    panels = (("w", "Vertical velocity (m/s)", 3., "RdBu_r"), ("pd", "Dynamic pressure (Pa)", 30., "PuOr_r"),
+    panels = (("w", "Vertical velocity (m/s)", 3., "RdBu_r"), ("pd", "Dynamic pressure (Pa)", 15., "PuOr_r"),
               ("ad", "Its push (m/s²)", .03, "RdBu_r"), ("be", "Effective buoyancy (m/s²)", .03, "RdBu_r"))
     for r, key in enumerate(rows):
         d = sets[key]
