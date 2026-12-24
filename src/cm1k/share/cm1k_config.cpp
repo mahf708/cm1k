@@ -52,6 +52,11 @@ Config::Surface read_surface(const Config& c, const Namelist& nl) {
   if (nl.getr("xland0") != 2.0_r) unported("xland0 /= 2 (land)");
   s.qsat_factor = nl.getr("sfc_qsat_factor", 1.0_r);
   if (!(s.qsat_factor > 0.0_r && s.qsat_factor <= 1.0_r)) throw std::runtime_error("cm1k: sfc_qsat_factor must be above 0 and at most 1");
+  if (nl.has("sfc_min_wind")) {
+    s.min_wind = nl.getr("sfc_min_wind");
+    if (s.sfcmodel != 3) throw std::runtime_error("cm1k: sfc_min_wind needs sfcmodel = 3");
+    if (!(s.min_wind > 0.0_r && s.min_wind <= 10.0_r)) throw std::runtime_error("cm1k: sfc_min_wind must be above 0 and at most 10 m/s");
+  }
   if (s.tsk0 < 100.0_r) throw std::runtime_error("cm1k: tsk0 is less than 100 K");
   if (s.sfcmodel == 1) {
     s.cecd = nl.geti("cecd");
@@ -87,7 +92,7 @@ Config::Radiation read_radiation(const Config& c, const Namelist& nl) {
     r.fixed_solcon = nl.getr("rad_fixed_solcon", 0.0_r);
     if (!(r.sza_deg >= 0.0_r && r.sza_deg < 90.0_r)) throw std::runtime_error("cm1k: rad_fixed_sza needs 0 <= rad_sza_deg < 90");
   }
-  r.rcemip_ozone = nl.geti("rad_rcemip_ozone", 0) != 0;
+  r.rcemip_ozone = nl.geti("rad_rcemip_ozone", 0) != 0; r.no_cfc = nl.geti("rad_no_cfc", 0) != 0;
   r.keep_cldfra = nl.geti("output_radten", 0) >= 1 && nl.geti("output_radten_cldfra", 0) >= 1;
   r.albedo = nl.getr("sfc_albedo", r.albedo); r.emiss = nl.getr("sfc_emiss", r.emiss);
   if (!(r.albedo >= 0.0_r && r.albedo <= 1.0_r && r.emiss >= 0.0_r && r.emiss <= 1.0_r)) throw std::runtime_error("cm1k: sfc_albedo and sfc_emiss must be 0 to 1");
@@ -325,7 +330,7 @@ Config Config::from_namelist(const Namelist& nl) {
   if (const int fs = nl.geti("rad_full_sun", 1); fs != 0 && fs != 1)
     throw std::runtime_error("cm1k: rad_full_sun must be 0 (stock RRTMG) or 1 (corrected), not " + std::to_string(fs));
   if (c.radopt != 0) c.radiation = read_radiation(c, nl);
-  else for (const char* k : {"do_sun_tv", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm", "rad_rcemip_ozone"})
+  else for (const char* k : {"do_sun_tv", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm", "rad_rcemip_ozone", "rad_no_cfc"})
     if (k == std::string("do_sun_tv") ? nl.getb(k, false) : nl.has(k)) throw std::runtime_error(std::string("cm1k: ") + k + " needs radopt = 2");
   return c;
 }

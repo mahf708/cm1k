@@ -207,7 +207,7 @@ void Radiation::setup(Model& m) {
   o.year = c.radiation.year;
   o.co2_ppm = c.radiation.co2_ppm; o.ch4_ppm = c.radiation.ch4_ppm; o.n2o_ppm = c.radiation.n2o_ppm;
   o.full_sun = c.radiation.full_sun;
-  o.rcemip_ozone = c.radiation.rcemip_ozone;
+  o.rcemip_ozone = c.radiation.rcemip_ozone; o.no_cfc = c.radiation.no_cfc;
   o.clear_sky = c.diagfrq > 0;
   o.scratch_bytes = size_t(c.radiation.scratch_gib*double(size_t(1) << 30));
   m_scheme = std::make_unique<rrtmg::Rrtmg>(o, m.decomp());

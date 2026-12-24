@@ -96,6 +96,7 @@ struct Config {
     Real cnstcd = 0, cnstce = 0, cnst_shflx = 0, cnst_lhflx = 0, cnst_znt = 0, cnst_ust = 0;
     Real tsk0 = 0;            // sea-surface temperature
     Real qsat_factor = 1;     // sfc_qsat_factor: saturation humidity over the sea relative to fresh water (salt: 0.98)
+    Real min_wind = 0.1_r;    // sfc_min_wind, m/s: floor of the wind that makes the fluxes, sfcmodel = 3 only
   } surface;
   // RRTMG (radiation/cm1k_radiation.hpp); read if radopt = 2
   struct Radiation {
@@ -112,6 +113,7 @@ struct Config {
     Real sza_deg = 0;
     Real fixed_solcon = 0;       // rad_fixed_solcon, W/m2: with fixed_sza, if positive, in place of the date's
     bool rcemip_ozone = false;   // rad_rcemip_ozone (&cm1k): ozone of Wing et al. (2018); CM1: the annual mean of O3DATA
+    bool no_cfc = false;         // rad_no_cfc (&cm1k): no CCl4 and CFCs in the longwave
     bool index_seeds = false;    // rad_index_seeds = 1: cloud samples from the column's number, not from its pressure
     bool keep_cldfra = false;    // 3-d cloud fraction for the snapshots (output_radten_cldfra = 1)
     double scratch_gib = 4.0;

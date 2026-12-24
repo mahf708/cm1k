@@ -168,7 +168,8 @@ Numbers options(const Config& c) {
           {"n2o_ppm", r.n2o_ppm}, {"sfc_qsat_factor", f.qsat_factor},
           {"psolver", c.psolver}, {"idiss", c.idiss}, {"lsnudge_qv", c.nudging.on}, {"lsnudge_tau", c.nudging.tau}, {"lsnudge_zmin", c.nudging.zmin},
           {"lsnudge_start", c.nudging.start}, {"lsnudge_end", c.nudging.end}, {"prcl_start", c.parcels.start},
-          {"rad_fixed_sza", r.fixed_sza}, {"rad_sza_deg", r.sza_deg}, {"rad_fixed_solcon", r.fixed_solcon}, {"rad_rcemip_ozone", r.rcemip_ozone}};
+          {"rad_fixed_sza", r.fixed_sza}, {"rad_sza_deg", r.sza_deg}, {"rad_fixed_solcon", r.fixed_solcon}, {"rad_rcemip_ozone", r.rcemip_ozone},
+          {"rad_no_cfc", r.no_cfc}, {"sfc_min_wind", f.min_wind}};
 }
 
 void put_checksum(NcFile& f, int var, std::uint64_t sum) {

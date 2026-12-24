@@ -153,7 +153,7 @@ void Rrtmg::set_background(const std::vector<Real>& p, const std::vector<Real>& 
   }
   Kokkos::deep_copy(m_profile_data, h);
   f.nbg = int(p.size());
-  f.rcemip_ozone = m_o.rcemip_ozone;
+  f.rcemip_ozone = m_o.rcemip_ozone; f.no_cfc = m_o.no_cfc;
   m_profiles = f;
   m_lw->set_profiles(f);
   m_sw->set_profiles(f);

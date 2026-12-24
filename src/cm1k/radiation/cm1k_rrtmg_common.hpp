@@ -60,6 +60,7 @@ struct Profiles {
   FA<1> pbg, tbg, qbg;           // sounding the run started from [hPa, K, kg/kg]
   int nbg = 0;                   // its levels; 0: none
   static constexpr int nprof = 60;
+  bool no_cfc = false;
   bool rcemip_ozone = false;
 
   // table interpolation on decreasing pressures, linear in p or log(p)

@@ -332,6 +332,11 @@ TEST_CASE("Sea surface and trace gases: CM1's values unless set, and each option
     REQUIRE(run({{k, k == std::string("sfc_emiss") ? "0.95" : k == std::string("co2_ppm") ? "1500.0" : "10.0"}}).state != stock.state);
   }
   REQUIRE(run({{"co2_ppm", "1500.0"}}).glw > stock.glw);
+  REQUIRE(run({{"sfc_min_wind", "0.1"}, {"rad_no_cfc", "0"}, {"rad_rcemip_ozone", "0"}}).state == stock.state);
+  REQUIRE(run({{"rad_no_cfc", "1"}}).glw < stock.glw);
+  REQUIRE(run({{"rad_rcemip_ozone", "1"}}).glw != stock.glw);
+  REQUIRE(run({{"sfc_min_wind", "9.9"}}).qfx > stock.qfx);
+  REQUIRE_THROWS(run({{"sfc_min_wind", "1.0"}}, "1"));      // not in the bulk scheme
   for (const char* scheme : {"1", "3"}) {
     INFO(scheme);
     const double fresh = run({}, scheme).qfx, salt = run({{"sfc_qsat_factor", "0.98"}}, scheme).qfx;

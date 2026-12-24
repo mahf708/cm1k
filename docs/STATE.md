@@ -166,7 +166,9 @@ and prints a line if it differs from the file's: set the old value to continue a
 | `sfc_albedo`, `sfc_emiss` | of the sea, for the radiation; CM1 takes 0.08 and 0.98 from `LANDUSE.TBL` |
 | `sfc_qsat_factor` | saturation humidity at the sea surface relative to fresh water (0.98 for salt water); 1 in CM1. Both surface schemes |
 | `co2_ppm`, `ch4_ppm`, `n2o_ppm` | parts per million by volume for RRTMG; CM1 takes CO2 from the year (414 in 2020) and 1.774 and 0.319 for the others |
-| `rad_rcemip_ozone` | 1: RRTMG takes the ozone of RCEMIP (Wing et al. 2018, their equation 1), a function of pressure alone, instead of the annual mean of CM1's table. The CFCs stay as in CM1 |
+| `rad_rcemip_ozone` | 1: RRTMG takes the ozone of RCEMIP (Wing et al. 2018, their equation 1), a function of pressure alone, instead of the annual mean of CM1's table |
+| `rad_no_cfc` | 1: no CCl4 and CFCs in the longwave (RCEMIP) |
+| `sfc_min_wind` | m/s, `sfcmodel = 3` only: the wind that makes the fluxes, gusts included, is at least this (0.1 in CM1; 1 in RCEMIP) |
 | `budgets` | budgets of theta, vapour, wind, water and energy in the output ([report 06](reports/06_io.md)). Changes no results |
 
 `input_dir` (or `cm1k_run --input-dir DIR`): the directory of the input files of the case, if not that of the namelist ([MAGPIE.md](MAGPIE.md)).
