@@ -128,6 +128,12 @@ increment, so the error does not average out. One GPU step of RICO (41 km, 35 dr
 fifth of the cooling. `fix_homog_means = 1` (`&cm1k`) adds the means directly to theta, pressure and vapour, and leaves less than 1 microkelvin; it no longer has the Fortran's
 bits. `homog_vapour = 0` always does so: otherwise dry points would not be cooled at all, because the driver passes over changes below 1e-4 K where the vapour is unchanged.
 
+**On GPUs** (Frontier, job 6227253, single precision; RICO, 1024 x 1024 x 100 at 40 m, 35 droplets per cm3, 300 steps from a raining state at 24 h, 16 GPUs).
+Switched off, the whole state has the checksum of main, with `fix_clip_water` 0 and 1. Switched on, 4 x 4 and 2 x 8 ranks give the same bits, for
+`homog_vapour` 0 and 1. After one step the largest error of a level mean of theta is 0.6 microkelvin with `fix_homog_means = 1` and 11.6 without it, of a mean cooling of 23 to
+39 microkelvin per step. So use `fix_homog_means = 1` in single precision unless the Fortran's bits are wanted. No measurable cost. Not tested: double precision on the GPU,
+`eqtset = 1`, and Khairoutdinov-Kogan rain with the switch on.
+
 ## Not ported
 
 `efall = 1` (stops the run with an error) and the scheme's own budget
