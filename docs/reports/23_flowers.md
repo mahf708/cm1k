@@ -6,8 +6,8 @@ On 2 February 2020 the trade cumulus east of Barbados formed "flowers": stratifo
 
 **Verdict: cm1k makes flowers, but the first cloud event is weak and the second strong.** In the first event (hours 54 to 72) the liquid water path peaks at 15 g/m²,
 inside the 13 to 41 g/m² of the four LES, while the rain is at or below the least of them (0.06 and 0.15 mm/day in two members, 0.16 to 1.1 in the others). After hour 72 the clouds grow again; by hour 83 the largest is 27 km wide in one member and 39 km in the other, against 17 km in MONC. Total rain is inside their range.
-Moisture gathers in patches about five hours later than in MONC. We do not know why. MONC is ahead already at hour 48, and cm1k's motion near the sea is the weakest of all five models from hour 2; the WENO weights on momentum do that, but without them the patches form no faster.
-**Not done yet:** a water budget of the first two days in all models, and a larger domain.
+Moisture gathers in patches about five hours later than in MONC. We do not know why. MONC is ahead already at hour 48, and cm1k's motion near the sea is the weakest of all five models from hour 2; the WENO weights on momentum do that, but without them the patches form no faster. What sets cm1k and DALES, the two models with a weak first event, apart from the other three is a smaller humidity contrast across cloud base; we do not know its cause.
+**Not done yet:** a larger domain.
 
 ## Runs
 
@@ -191,7 +191,6 @@ cm1k is 9 to 37% too low. Tests in the small box, values at hour 12:
 | Water at 1000 m, hour 48 (g/kg) | 10.27 | | 10.62 | 8.90 (vapour) |
 
 The stronger motion, wind and evaporation of the first day are there in the large box too, but the extra water does not stay below cloud. By hour 48 it sits near 1000 m, where cm1k is moister than the three models with the stronger event (10.07 in MicroHH, 9.38 in SAM-UW).
-**Present lead, not shown:** cm1k carries too much water out of the layer below cloud. A difference in the large-scale terms the models apply could do the same.
 
 **Water below cloud and the first event.** Hours 48 to 57 at 300 m:
 
@@ -205,6 +204,34 @@ The stronger motion, wind and evaporation of the first day are there in the larg
 
 The three models that are moister than cm1k have the stronger event, but among them the order does not hold, and DALES is drier and rains more. Five models that differ in much else support a link; they do not prove it.
 The files define water as mixing ratio or as specific humidity (0.17 g/kg apart here) and not every label seems right, so the gap to MicroHH is uncertain; the change since the start avoids most of that.
+
+## Water budget of the first two days
+
+Does cm1k carry too much water out of the layer below cloud, or apply another forcing? Neither. Layer 0 to 500 m, hours 6 to 48, kg/m² per day, from the files of each model:
+
+| Model | Change | Evaporation | Flux out at 500 m | Advection | Subsidence | Not explained |
+|---|---|---|---|---|---|---|
+| cm1k (both members) | -0.05 | 3.53 | 3.55 | 0.04 | -0.07 | 0.01 |
+| cm1k, both settings | -0.08 | 3.94 | 4.01 | 0.04 | -0.05 | 0.00 |
+| SAM-UW | 0.07 | 3.60 | 3.48 | 0.04 | -0.09 | -0.01 |
+| MicroHH | 0.06 | 3.62 | 3.51 | 0.04 | -0.10 | 0.00 |
+| DALES | -0.26 | 2.80 | 3.06 | 0.04 | -0.04 | -0.01 |
+| MONC | 0.15 | 3.22 | 3.29 | 0.04 | -0.08 | **0.25** |
+
+- cm1k dries through 2 to 3% less evaporation and 1 to 2% more export than SAM-UW and MicroHH. No single term stands out.
+- **MONC's budget does not close.** The unexplained source, about 0.8 g/kg in 42 hours, is as large as its lead over cm1k below cloud at hour 48. An evaporation 14% above the reported one would close it, which we cannot check. So its moist layer is weak evidence, and it is also the only model with maps: how late cm1k's patches are is measured against this run.
+- The large-scale terms are the same in all models (inferred from the budgets; only MicroHH stores them). Nudging acts above 5 km only, and it does not rain before hour 48.
+- The layer below cloud is as warm as in SAM-UW, MicroHH and MONC, and 2 to 7% deeper, which explains 0.1 g/kg at most (estimate).
+
+What does differ is how much humidity contrast that flux needs:
+
+| Hours 6 to 48 | cm1k | cm1k, both settings | DALES | MicroHH | SAM-UW | MONC |
+|---|---|---|---|---|---|---|
+| Water at 50 to 250 m minus 650 to 850 m (g/kg) | 1.28 | 1.22 | 1.23 | 1.84 | 1.92 | 1.93 |
+| Flux at 500 m per contrast (cm/s) | 2.9 | 3.4 | 2.5 | 1.9 | 1.8 | 1.8 |
+
+cm1k moves the same water across a contrast a third smaller, from hours 6 to 12 on. The two models with the small contrast are the two with the weak first event. That is a correlation among five models, not a cause. No stable test in the small box closes the gap
+(1.12 to 1.32 g/kg over hours 6 to 24, against 1.69 to 1.87 in the three).
 
 ## A crash found on the way
 
@@ -220,11 +247,11 @@ Measured on the full run and scaled by area, 83 h at 150 m, ±30%:
 | 307.2 km | 16 | 2 h | 30 | 1.1 TB, or 0.2 TB with only two restarts kept |
 | 614.4 km | 64 | 2 h | 120 | 4.4 TB, or 0.9 TB |
 
-The paper has no test of domain size, and its flowers are half as wide as the observed ones. The larger run waits until the late patches are understood: otherwise it would measure that as well.
+The paper has no test of domain size, and its flowers are half as wide as the observed ones. The second event is the one to compare: it is strong in both members, with largest clouds of 27 and 39 km in a box of 154 km.
 
 ## Open
 
-1. Water budget below cloud and in the cloud layer, hours 6 to 48, in all models, from the files there are.
+1. Why cm1k exchanges water across cloud base so easily, and whether that weakens the first event.
 2. A larger domain.
 
 ## Scripts
