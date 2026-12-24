@@ -92,6 +92,7 @@ struct Tables {
 struct Params {
   Real cp, g, rovcp, ep1, ep2, karman, p1000mb;
   Real vsgd;            // subgrid gustiness of coarse grids (Mahrt and Sun 1995)
+  Real z0h;             // roughness length for heat and moisture; 0: that of the scheme
   bool set_znt;         // keep znt instead of the Charnock relation
 };
 
@@ -166,6 +167,7 @@ KOKKOS_INLINE_FUNCTION Output column(const Tables& f, const Params& c, const Inp
   Real z0t = 5.5e-5_r*pow_pos(restar, -0.60_r);
   z0t = Kokkos::fmin(z0t, 1.0e-4_r);
   z0t = Kokkos::fmax(z0t, 2.0e-9_r);
+  if (c.z0h > 0.0_r) z0t = c.z0h;
   auto psih_to = [&](Real z) {                  // psih between z0t and z + z0t
     if (zol == 0.0_r) return 0.0_r;
     const bool stable = zol > 0.0_r;

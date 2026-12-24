@@ -157,7 +157,7 @@ Numbers options(const Config& c) {
           {"tconfig", t.tconfig}, {"ramp_sgs", t.ramp_sgs}, {"ramp_time", t.ramp_time}, {"sfcmodel", f.sfcmodel},
           {"isfcflx", f.isfcflx}, {"cecd", f.cecd}, {"set_flx", f.set_flx}, {"set_znt", f.set_znt}, {"set_ust", f.set_ust},
           {"cnstcd", f.cnstcd}, {"cnstce", f.cnstce}, {"cnst_shflx", f.cnst_shflx}, {"cnst_lhflx", f.cnst_lhflx},
-          {"cnst_znt", f.cnst_znt}, {"cnst_ust", f.cnst_ust}, {"tsk0", f.tsk0},
+          {"cnst_znt", f.cnst_znt}, {"sfc_z0h", f.z0h}, {"cnst_ust", f.cnst_ust}, {"tsk0", f.tsk0},
           {"viscosity", c.viscosity}, {"pr_num", c.pr_num}, {"output_rain", c.output_rain},
           {"adapt_dt", c.adapt_dt}, {"tapfrq", c.tapfrq}, {"rstfrq", c.rstfrq}, {"statfrq", c.statfrq}, {"diagfrq", c.diagfrq},
           {"dtrad", r.dtrad}, {"ctrlat", r.ctrlat}, {"ctrlon", r.ctrlon}, {"year", r.year}, {"month", r.month}, {"day", r.day},
@@ -655,7 +655,7 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
   r->numbers.insert(numbers.begin(), numbers.end());
   const auto now = options(m_c);
   // what a file without the name was run with: it is from before the option
-  const std::map<std::string, double> before_option = {{"fix_free_slip", 0}, {"fix_calm_znt", 0}, {"fix_clip_water", 0}, {"fix_top_subsidence", 0},
+  const std::map<std::string, double> before_option = {{"fix_free_slip", 0}, {"fix_calm_znt", 0}, {"fix_clip_water", 0}, {"fix_top_subsidence", 0}, {"sfc_z0h", 0},
                                                        {"advords", 5}, {"advordv", 5}, {"rain_fall", 0}};
   for (std::size_t n = 0; n < now.size(); ++n) {
     const auto& [name, v] = now[n];
