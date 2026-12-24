@@ -34,6 +34,12 @@ void TimeVaryingForcing::initialize(Model& m) {
     m_forcing = on_grid(*c.lsforce_tv, 0);
     update_forcing(m, start);
   }
+  if (c.radheat_tv) {
+    require_levels(*c.radheat_tv, zh(1), zh(nk), "radheat_tv.dat");
+    require_times(c.radheat_tv->t, start, end, "radheat_tv.dat");
+    m_heating = on_grid(*c.radheat_tv, -1);
+    update_heating(m, start);
+  }
   if (c.lsnudge_tv) {
     require_levels(*c.lsnudge_tv, zh(1), zh(nk), "lsnudge_tv.dat");
     require_times(c.lsnudge_tv->t, start, end, "lsnudge_tv.dat");
@@ -89,6 +95,17 @@ void TimeVaryingForcing::update_forcing(Model& m, double mtime) {
   }
 }
 
+void TimeVaryingForcing::update_heating(Model& m, double mtime) {
+  if (m_heating.empty()) return;
+  const int nk = m.config().nz;
+  const auto [n, a] = time_interval(m.config().radheat_tv->t, mtime, "radheat_tv.dat");
+  const double *p1 = m_heating.data() + std::size_t(nk)*std::size_t(n), *p2 = p1 + nk;
+  const auto pi0 = m.grid().pi0.to_host();
+  const auto x = m.forcing().thfrc.to_host();
+  for (int k = 1; k <= nk; ++k) x(k) = Real(((1.0-a)*p1[k - 1] + a*p2[k - 1])/double(pi0(k)));   // from temperature to theta
+  m.forcing().thfrc.deep_copy_from(x);
+}
+
 void TimeVaryingForcing::update_targets(const Model& m, double mtime) {
   const std::size_t nk = std::size_t(m.config().nz);
   const auto [n, a] = time_interval(m.config().lsnudge_tv->t, mtime, "lsnudge_tv.dat");
@@ -100,6 +117,7 @@ void TimeVaryingForcing::update_targets(const Model& m, double mtime) {
 
 void TimeVaryingForcing::prepare(Model& m) {
   update_forcing(m, m.mtime());
+  update_heating(m, m.mtime());
   update_above(m, m.mtime());
 }
 

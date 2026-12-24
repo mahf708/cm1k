@@ -68,6 +68,7 @@ def table(name, r):
           "| first rain above 0.001 mm/h", clock(first(r["t"][1:], steps > 1e-3)),
           "| above 0.1 mm/h", clock(first(r["t"][1:], steps > 0.1)),
           "| top above 6 km", clock(first(r["t"], r["top"] > 6)), "| above 10 km", clock(first(r["t"], r["top"] > 10)))
+    print("highest cloud above 5, 8, 10 and 12 km:", ", ".join(clock(first(r["t"], r["top_any"] > z)) for z in (5, 8, 10, 12)))
     print("| local | rain, 30 min mean (mm/h) | rain so far (mm) | cloud base (km) | cloud top (km) | highest cloud (km) | cover (%) | largest w (m/s) |")
     print("|---|---|---|---|---|---|---|---|")
     for t in np.arange(0.5, r["t"][-1] + 1e-3, 0.5):

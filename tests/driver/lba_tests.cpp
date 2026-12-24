@@ -232,3 +232,30 @@ TEST_CASE("LBA: the same on any number of ranks, restart is exact", "[lba]") {
 TEST_CASE("Fluxes from a file: the same on any number of ranks, restart is exact", "[lba]") {
   same_on_any_ranks_and_after_restart(file_case(12, 12), "lba_file_tests");
 }
+
+TEST_CASE("Radiative heating from a file", "[lba]") {
+  // tests/share/shells/radheat_tv.dat: times 0, 40 and 1000 s; -z*1e-9 K/s, then twice that, then zero
+  const auto with = [](Namelist nl) { nl.set("do_radheat_tv", ".true."); nl.set("timax", "900.0"); return nl; };
+  const Namelist nl = with(testing::lba_case(12, 12));
+  auto m = start(nl, testing::decomp(12, 12));
+  const auto zh = m->grid().zh.to_host(), pi0 = m->grid().pi0.to_host();
+  for (int n = 0; n <= 12; ++n) {                       // dt = 4 s
+    const double t = m->mtime(), f = t < 40 ? 1+t/40 : 2-2*(t-40)/960;
+    m->step();                                        // the forcing is that of the start of the step
+    const auto x = m->forcing().thfrc.to_host();
+    INFO("time " << t);
+    for (int k = 1; k <= m->config().nz; ++k) REQUIRE(double(x(k)) == Approx(-f*1.0e-9*double(zh(k))/double(pi0(k))).epsilon(10*tight));
+  }
+  REQUIRE(m->nonfinite().empty());
+  // without LBA's own forcing the process that adds it is there too
+  auto file = start(with(file_case(12, 12)), testing::decomp(12, 12)), plain = start(file_case(12, 12), testing::decomp(12, 12));
+  file->step(); plain->step();
+  REQUIRE(file->checksum() != plain->checksum());
+
+  Namelist bad = nl;
+  bad.set("radopt", "2");
+  REQUIRE_THROWS(Config::from_namelist(bad));
+  bad = nl; bad.set("timax", "2000.0");              // the file ends at 1000 s
+  REQUIRE_THROWS(start(bad, testing::decomp(12, 12)));
+  same_on_any_ranks_and_after_restart(nl, "lba_heat_tests");
+}

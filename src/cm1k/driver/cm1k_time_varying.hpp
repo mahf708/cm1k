@@ -20,6 +20,8 @@ struct ProfileFile;
 // the geostrophic wind, minus the velocity of the grid.
 // Nudging: adds -rate (<X> - target) to theta (K), qv (kg/kg), u and v (m/s, relative to the ground), the same
 // at all points of a level; <X> is the domain mean at the start of the step.
+// Radiative heating (do_radheat_tv, not in CM1): the temperature tendency dtdt (K/s) of radheat_tv.dat, divided by
+// the Exner function of the base state, becomes thfrc.
 //
 // Nothing goes to the restart files: the profiles depend on the time and the files only.
 class TimeVaryingForcing : public Process {
@@ -40,8 +42,9 @@ public:
 private:
   void update_targets(const Model& m, double mtime);
   void update_above(Model& m, double mtime);
+  void update_heating(Model& m, double mtime);
   // [k - 1 + levels*(column + columns*time)]
-  std::vector<double> m_forcing, m_targets;
+  std::vector<double> m_forcing, m_targets, m_heating;
   std::array<std::vector<double>, 4> m_rate;
   std::array<Profile, 4> m_tendency, m_target;
   double m_max_rate = 0;
