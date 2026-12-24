@@ -22,6 +22,7 @@ public:
     Real g = 0;
     Real p_top = 0;                        // base-state pressure at the model top [Pa]
     int year = 2000;                       // sets the CO2 concentration
+    Real co2_ppm = -1, ch4_ppm = -1, n2o_ppm = -1;   // by volume; negative: that of the year for CO2, RRTMG's in CM1 for the others
     std::string data_dir;                  // of RRTMG_LW_DATA and RRTMG_SW_DATA (read_data_file)
     size_t scratch_bytes = size_t(4) << 30;   // device memory for the work arrays during a call
     int ncol = 0;                          // columns in a block; 0: as many as scratch_bytes holds
@@ -43,7 +44,9 @@ public:
   // The sounding the run started from (hPa with decreasing pressure, K, kg/kg).
   // Where it reaches above the model top it replaces the mean atmosphere and
   // the constant humidity used there otherwise.
-  void set_background(const std::vector<Real>& p, const std::vector<Real>& t, const std::vector<Real>& q);
+  // p_o3, o3: ozone (hPa, mass mixing ratio) for the whole atmosphere, in layers around these pressures, instead of RRTMG's annual mean.
+  void set_background(const std::vector<Real>& p, const std::vector<Real>& t, const std::vector<Real>& q,
+                      const std::vector<Real>& p_o3 = {}, const std::vector<Real>& o3 = {});
 
   // solcon: solar flux at the top of the atmosphere [W/m2]. Throws where the
   // Fortran stops. done(x) is called after each block, with the clear-sky heating.

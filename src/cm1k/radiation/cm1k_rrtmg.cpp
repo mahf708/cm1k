@@ -105,9 +105,10 @@ Rrtmg::Rrtmg(const Options& o, const Decomp& d) : m_o(o) {
   m_nlayers = lw_nlayers(o.nk, o.p_top);
   if (o.nk < 4 || m_nlayers < o.nk + 3) throw std::runtime_error("cm1k: RRTMG needs 4 levels and a model top below 10 hPa");
   const Profiles none;
-  const Real co2 = co2_vmr(o.year);
-  m_lw = std::make_unique<LongwaveScheme>(m_lw_tables->dev, none, o.nk, m_nlayers, co2);
-  m_sw = std::make_unique<ShortwaveScheme>(m_sw_tables->dev, none, o.nk, co2, o.full_sun);
+  auto vmr = [](Real ppm, Real otherwise) { return ppm >= 0.0_r ? ppm*1.0e-6_r : otherwise; };
+  const Real co2 = vmr(o.co2_ppm, co2_vmr(o.year)), ch4 = vmr(o.ch4_ppm, kCh4), n2o = vmr(o.n2o_ppm, kN2o);
+  m_lw = std::make_unique<LongwaveScheme>(m_lw_tables->dev, none, o.nk, m_nlayers, co2, ch4, n2o);
+  m_sw = std::make_unique<ShortwaveScheme>(m_sw_tables->dev, none, o.nk, co2, o.full_sun, ch4);
   m_rank = d.myid;
   set_background({}, {}, {});
 
@@ -130,12 +131,23 @@ size_t Rrtmg::scratch_bytes(int ncol) const {
   return count.bytes() + std::max(m_lw->scratch_bytes(ncol), m_sw->scratch_bytes(ncol));
 }
 
-void Rrtmg::set_background(const std::vector<Real>& p, const std::vector<Real>& t, const std::vector<Real>& q) {
+void Rrtmg::set_background(const std::vector<Real>& p, const std::vector<Real>& t, const std::vector<Real>& q,
+                           const std::vector<Real>& p_o3, const std::vector<Real>& o3) {
   if (p.size() != t.size() || p.size() != q.size() || p.size() == 1) throw std::runtime_error("cm1k: RRTMG: bad background sounding");
   for (size_t k = 0; k < p.size(); ++k)
     if (!(p[k] > 0 && t[k] > 0) || (k > 0 && !(p[k] < p[k - 1]))) throw std::runtime_error("cm1k: RRTMG: bad background sounding");
   std::vector<Real> o3wrk, ppwrkh;
-  annual_ozone(o3wrk, ppwrkh);
+  if (o3.empty()) annual_ozone(o3wrk, ppwrkh);
+  else {
+    if (o3.size() != p_o3.size()) throw std::runtime_error("cm1k: RRTMG: bad ozone profile");
+    o3wrk = o3;
+    ppwrkh = {1100.0_r};
+    for (size_t k = 1; k < o3.size(); ++k) {
+      if (!(p_o3[k] < p_o3[k - 1])) throw std::runtime_error("cm1k: RRTMG: bad ozone profile");
+      ppwrkh.push_back(0.5_r*(p_o3[k - 1]+p_o3[k]));
+    }
+    ppwrkh.push_back(0.0_r);
+  }
   auto v = [](const auto& a) { return std::vector<Real>(std::begin(a), std::end(a)); };
   const std::vector<std::vector<Real>> tables{v(kRetab), v(kPprof), v(kTprof), v(kQprof), o3wrk, ppwrkh, p, t, q};
   size_t n = 0;
@@ -152,6 +164,7 @@ void Rrtmg::set_background(const std::vector<Real>& p, const std::vector<Real>& 
   }
   Kokkos::deep_copy(m_profile_data, h);
   f.nbg = int(p.size());
+  f.no3 = int(o3wrk.size());
   m_profiles = f;
   m_lw->set_profiles(f);
   m_sw->set_profiles(f);
