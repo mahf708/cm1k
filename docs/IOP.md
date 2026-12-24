@@ -19,7 +19,7 @@ A value that comes later in a namelist replaces an earlier one.
 | Vertical advection | `--advection horizontal` (default): `divT`, `divq`, and `omega` as subsidence. `total`: `divT3d`, `divq3d` (or `divT` + `vertdivT` and so on), no subsidence. `none`: `omega` only. `--no-subsidence`; `--omega-scale 100` for a file with hPa/s |
 | Coriolis force | `--geostrophic none` (default: `fcor = 0`), `file` (`u_ls`, `v_ls`), `wind` (`u`, `v`) |
 | Nudging of the domain mean | `--nudge-uv H`, `--nudge-tq H` (hours), `--nudge-tq-above Z1 Z2` |
-| Surface | `Tg`, `--sst-file` or `--sst`; `--fluxes` writes `sfcflux_tv.dat` from `shflx` and `lhflx` |
+| Surface | `Tg`, `--sst-file` or `--sst`; `--fluxes` writes `sfcflux_tv.dat` from `shflx` and `lhflx`; the base namelist must then have `isfcflx = 1` and `sfcmodel = 5`, or `sfcmodel = 1` with `set_flx = 1` ([MAGPIE.md](MAGPIE.md)) |
 | Cloud at the start | `CLDLIQ` in the file, or `--liquid` if its T and q are theta_l and total water (DYCOMSrf01): sets `snd_thl_qt = 1` |
 | Steady forcing | `--steady`, or a file with one time |
 | Added tendencies | `--extra FILE`: height, K/day and, if wanted, g/kg/day |
