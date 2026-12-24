@@ -135,8 +135,9 @@ cm1k is 9 to 37% too low. Tests in the small box, values at hour 12:
 | Momentum: 5th order without WENO weights (`advwenov = 0`) | 0.265 | 6.62 | 129 | 0.344 | 13.57 |
 | Momentum: 6th order centred | 0.296 | 6.78 | 133 | 0.329 | 13.67 |
 | One mixing length (`tconfig = 1`) | 0.230 | 6.87 | 137 | 0.408 | 13.82 |
+| `advwenov = 0` and `tconfig = 1` | 0.263 | 6.88 | 139 | 0.350 | 13.75 |
 | Half the mixing of heat and water | 0.234 | 6.56 | 123 | 0.404 | 13.57 |
-| Both of the last two | 0.239 | 6.86 | 135 | 0.399 | 13.77 |
+| Half mixing and `tconfig = 1` | 0.239 | 6.86 | 135 | 0.399 | 13.77 |
 | MicroHH | 0.257 | 7.10 | 140 | 0.577 | 13.73 |
 | SAM-UW | 0.314 | 7.37 | 133 | 0.509 | 13.90 |
 | MONC | 0.296 | 7.33 | 135 | not in the file | 14.24 (vapour) |
@@ -145,7 +146,20 @@ cm1k is 9 to 37% too low. Tests in the small box, values at hour 12:
 - **The WENO weights on momentum weaken the motion near the sea.** Without them it is within about 3% of MicroHH at the five hours checked, with no noise above the clouds. The spread of total water falls, though, away from the others.
 - **Separate mixing lengths weaken the wind and dry the air below cloud.** One length brings the wind, the latent heat flux and the water below cloud closer to the others and leaves the vertical motion as it is.
 - **Neither is shown to cause the late patches.** No setting increases the spread of column vapour between 4.8 km blocks by hour 18, and the small box cannot show the growth between hours 24 and 60.
-- At hour 48 the full run has 12.97 g/kg at 300 m, against 13.16 in MicroHH, 13.44 in SAM-UW and 13.83 in MONC (12.11 in DALES). That is a possible link to the event, not a proven one.
+- Together the first two settings keep both gains, without noise above the clouds. The spread of total water stays 16% below that of the run with the usual settings.
+
+**Water below cloud and the first event.** Hours 48 to 57 at 300 m:
+
+| Model | Water (g/kg) | Change since the start | Largest LWP (g/m²) | Rain to hour 72 (mm) |
+|---|---|---|---|---|
+| MONC (vapour) | 13.46 | +0.30 | 19.3 | 0.094 |
+| SAM-UW | 13.17 | +0.20 | 41.3 | 0.103 |
+| MicroHH | 12.80 | -0.16 | 37.8 | 0.112 |
+| cm1k | 12.67 | -0.45 | 15.1 | 0.010 |
+| DALES | 11.85 | -0.95 | 12.9 | 0.025 |
+
+The three models that are moister than cm1k have the stronger event, but among them the order does not hold, and DALES is drier and rains more. Five models that differ in much else support a link; they do not prove it.
+The files define water as mixing ratio or as specific humidity (0.17 g/kg apart here) and not every label seems right, so the gap to MicroHH is uncertain; the change since the start avoids most of that.
 
 ## A crash found on the way
 
@@ -165,7 +179,7 @@ The paper has no test of domain size, and its flowers are half as wide as the ob
 
 ## Open
 
-1. Momentum without WENO weights together with one mixing length: small box first, then the large box to hour 66.
+1. Momentum without WENO weights together with one mixing length in the large box, to hour 66 (submitted).
 2. A second member, to know how much of the first event is chance.
 3. A larger domain.
 
