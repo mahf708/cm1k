@@ -5,7 +5,7 @@ Air followed for 40 h from 13 June 1992, 00 UTC, near the Azores: a stratocumulu
 CM1 has no such case: there is no Fortran run to compare with. The reference is the mean of six LES in de Roode et al. (2016, tables 3 and 4;
 [open copy](https://repository.library.noaa.gov/view/noaa/64895/noaa_64895_DS1.pdf)).
 
-**State:** the case runs. The 40 h runs are waiting on Frontier; results follow here.
+**State:** the case runs. The 40 h runs are under way on Frontier (hour 13 on 24 Dec); results follow here.
 
 ## The case
 
@@ -16,6 +16,7 @@ CM1 has no such case: there is no Fortran run to compare with. The reference is 
 |---|---|
 | Grid | 128 x 128 x 426, 35 m; levels of the file: 15 m to 540 m, 5 m from 645 to 2400 m, stretched to 3016 m |
 | Start | 288 K and 10.2 g/kg of total water (specific humidity) up to 662.5 m; +5.5 K and -1.1 g/kg over 50 m; 1029 hPa |
+| Surface pressure | 1029 hPa throughout (`do_ps_tv`; not in the first set of runs, see below) |
 | Sea surface | 290.36 to 294.63 K, hourly |
 | Subsidence | -D min(z, 1600 m), D from 5e-6 to 1e-6 1/s; no advection |
 | Wind | geostrophic wind of the file, f of 34 N, no nudging below the damping layer at 2400 m |
@@ -31,6 +32,9 @@ CM1 has no such case: there is no Fortran run to compare with. The reference is 
 
 ## What differs from the paper
 
+- The first set of 40 h runs (started before `do_ps_tv` existed) lets the surface pressure drift, because the closed top keeps the mass: 1028.3 hPa at hours 7 and 8, then a rise after sunrise to
+  1030.3 at hour 13, still going on. Estimated from the mean profiles, that makes the cloud water about 2% too high at hour 6 and 4% too low at hour 12. The case maker now holds the pressure, and a
+  run that differs only in this (`ref_ps`) is queued.
 - Albedo of the sea 0.08 (paper: from the height of the sun, 0.024 with the sun overhead); ozone of RRTMG's table, not that of the file.
 - The air that subsidence brings in at the model top stays that of the start (`fix_top_subsidence = 1`). Air sinks by 0.7 km in 40 h, so late in the run it should be drier there.
 - `sfcmodel = 3` adds a gustiness to the wind in its flux formulas, the square root of the difference in virtual potential temperature (m/s, K).
@@ -39,6 +43,8 @@ CM1 has no such case: there is no Fortran run to compare with. The reference is 
 ## Tests
 
 - `sgs_tests`, "sfc_z0h": with one length for all, the logarithm for heat equals that for the stress; a tenth of the length lowers the moisture flux by 12 to 22% for fixed air.
+- `do_ps_tv` in this case: 1 h on a CPU with 16 x 16 columns stays within 0.03 hPa of 1029 hPa; without it the pressure falls by 0.13 hPa. On a Frontier GPU, main at e2453fa with it off gives the
+  checksums of the first set's build over 20 steps.
 - `scripts/astex/test_make_case.py` (ctest `astex_make_case`): the files from a made-up input against the known values.
 - All 55 ctest entries pass on a CPU in single precision; `sgs_tests` and `restart_tests` pass on a Frontier GPU (one rank).
 - Reviewed by codex and by a separate Claude, which found the two traps; claims were checked in the code and the file before a change. agy was not available.

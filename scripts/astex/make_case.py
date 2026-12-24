@@ -15,6 +15,7 @@ Writes, in the format of docs/MAGPIE.md:
                      interpolated, it turns the wind of the free air (ufa, vfa) by the Coriolis force as in the file, within 0.04 m/s over 40 h
   lsnudge_tv.dat, lsnudge_tv_rate.dat   the wind of the free air, only in the damping layer above 2400 m
   sst_tv.dat, namelist.input
+  ps_tv.dat          the surface pressure, constant. Without it (do_ps_tv=.false.) the closed top keeps the mass and the pressure drifts
 
 name=value replaces a value of the namelist below. One roughness length for wind, heat and moisture, as in the paper (sfc_z0h).
 The total water of the file is a specific humidity; cm1k gets q/(1 - q).
@@ -79,7 +80,7 @@ NAMELIST = """! {title}
  do_lsforce_tv = .true., do_lsnudge_tv = .true., do_sst_tv = .true.,
  /
  &cm1k
- sfc_z0h = 0.0002, fix_top_subsidence = 1, output_maps = 1, map_z1 = 200.0, map_z2 = 600.0, map_z3 = 1500.0,
+ sfc_z0h = 0.0002, do_ps_tv = .true., fix_top_subsidence = 1, output_maps = 1, map_z1 = 200.0, map_z2 = 600.0, map_z3 = 1500.0,
  /
 """
 
@@ -138,6 +139,7 @@ def main(argv=None):
     write_profiles(a.out/"lsnudge_tv_rate.dat", title, ("rate_th", "rate_qv", "rate_u", "rate_v"), np.array([0.0]), zl, (0*rate, 0*rate, rate, rate))
     sst, lat, lon = series("Tg"), float(x("lat").ravel()[0]), float(x("lon").ravel()[0])
     write_series(a.out/"sst_tv.dat", title, ("tsk",), t, (sst,))
+    write_series(a.out/"ps_tv.dat", title, ("ps",), t, (series("Ps"),))
     text = NAMELIST.format(title=title, nx=a.nx, nz=len(faces) - 1, timax=end, fcor=2*OMEGA*math.sin(math.radians(lat)), damp=DAMP, lat=lat, lon=lon, sst=sst[0])
     (a.out/"namelist.input").write_text(set_values(text, a.sets))
     print(f"{a.out}: {a.nx} x {a.nx} x {len(faces) - 1}, top {faces[-1]:.0f} m, {a.hours:g} h, SST {sst[0]:.2f} to {sst[-1]:.2f} K, r_t {1000*r[0]:.2f} g/kg")
