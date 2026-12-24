@@ -168,8 +168,8 @@ after which $p$ and $\rho$ are recomputed. $M_1$ is computed at the start of the
 (\fn{Dyncore::initialize}, \fn{Dyncore::dry_mass}) and saved in restart files. Both sums are
 exact: each term is split into two 64-bit integers (resolution $2^{-60}$), so the result does not
 depend on the order of summation or on the number of ranks (\fn{ExactSum},
-\S\ref{sec:parallel}). The point count is formed in floating point; the Fortran's default-integer
-product $n_xn_yn_z$ overflows above $2^{31}$ points.
+\S\ref{sec:parallel}). The point count is formed in floating point, as in cm1-ucla since \fn{e640474}; the default-integer
+product $n_xn_yn_z$ of stock CM1 r21.0 overflows from $2^{31}$ points on.
 
 \impl{dynamics/cm1k_dyncore.cpp}{Dyncore::conserve_mass}
 

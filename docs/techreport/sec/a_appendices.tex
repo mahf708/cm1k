@@ -73,8 +73,8 @@ reported there kept every bit of the result.
 \section{Deliberate differences from CM1}\label{app:diffs}
 
 \begin{itemize}
-\item \textbf{Point count in the mass correction} is formed in floating point. The Fortran's
-  default-integer $n_xn_yn_z$ overflows above $2^{31}$ points (\fn{Dyncore::conserve_mass}).
+\item \textbf{Point count in the mass correction} is formed in floating point, as in cm1-ucla since \fn{e640474}. Stock
+  r21.0's default-integer $n_xn_yn_z$ overflows from $2^{31}$ points on (\fn{Dyncore::conserve_mass}).
 \item \textbf{Global sums that feed back into the state are exact} and independent of the order of addition (\fn{ExactSum}).
   The Fortran's are not; see Appendix~\ref{app:validation}.
 \item \textbf{\nl{rad_full_sun=1}}, the default as in cm1-ucla since \fn{e640474}, restores the sunlight
@@ -95,8 +95,8 @@ reported there kept every bit of the result.
 \item \textbf{Options that CM1 does not have}: surface fluxes from a file (\nl{do_sfcflux_tv}), a height below which \nl{do_lsnudge} does not act (\nl{lsnudge_zmin}),
   parcels placed by the namelist (\nl{prcl_*}), budgets by process (\nl{budgets}), maps (\nl{output_maps}) and a directory for the input files (\nl{input_dir}).
 \item \textbf{Radiation after the surface}: cm1k runs the surface scheme first, so where the sea-surface temperature changes in time it keeps the temperature from before the update for the radiation, as CM1 has it.
-\item \textbf{DYCOMS inversion height}: the Fortran reads outside its column when no level, or the uppermost, has more than 8\,g/kg of total water; cm1k then puts $z_i$ at 0 or at the model top.
-\item \textbf{Output}: an interval of 0 means never; fields are not rounded; the resolved TKE is that of one time level where CM1 averages two; for DYCOMS \fn{frad} is on $w$ levels and \fn{thrad} uses the
+\item \textbf{DYCOMS inversion height}: when no level, or the uppermost, has more than 8\,g/kg of total water, the Fortran interpolates with the ghost level below the ground or above the top, whose total water it has not set; cm1k then puts $z_i$ at 0 or at the model top.
+\item \textbf{Output}: an interval of 0 means never; fields are not rounded, where cm1-ucla rounds many surface fields in its NetCDF files; the resolved TKE is that of one time level where CM1 averages two; for DYCOMS \fn{frad} is on $w$ levels and \fn{thrad} uses the
   model's $\rho_i$ (reports 06, 08 and 19).
 \item \textbf{Option checking.} An unported option stops the run; CM1 would run with it.
 \end{itemize}
