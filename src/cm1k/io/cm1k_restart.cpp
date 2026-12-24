@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <set>
 #include <sstream>
@@ -651,11 +652,14 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
   if (checksum_of(numbers) != get_checksum(f, NcFile::global)) damaged("header");
   r->numbers.insert(numbers.begin(), numbers.end());
   const auto now = options(m_c);
+  // what a file without the name was run with: it is from before the option
+  const std::map<std::string, double> before_option = {{"fix_free_slip", 0}, {"fix_calm_znt", 0}, {"fix_clip_water", 0}, {"fix_top_subsidence", 0},
+                                                       {"advords", 5}, {"advordv", 5}};
   for (std::size_t n = 0; n < now.size(); ++n) {
     const auto& [name, v] = now[n];
     auto old = r->numbers.find(name);
-    // corrections that are on by default now: a file without the name is from before the option, so without the correction
-    if (old == r->numbers.end() && (name == "fix_free_slip" || name == "fix_calm_znt" || name == "fix_clip_water")) old = r->numbers.emplace(name, 0.0).first;
+    if (const auto before = before_option.find(name); old == r->numbers.end() && before != before_option.end())
+      old = r->numbers.emplace(name, before->second).first;
     if (old != r->numbers.end() && old->second == v) continue;
     if (n < kRequired) throw std::runtime_error("cm1k restart: " + path + " was written with another " + name);
     if (old == r->numbers.end()) continue;     // an option that the old version did not have

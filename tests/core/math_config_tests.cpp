@@ -83,6 +83,10 @@ TEST_CASE("Face interpolation", "[flux]") {
   REQUIRE(flx5(0, 0, 1, 1, 1) > 1.01_r);
   REQUIRE(weno5(0, 0, 1, 1, 1, 1.0e-18) <= 1.001_r);
   REQUIRE(weno5(0, 0, 0, 1, 1, 1.0e-18) >= -0.001_r);
+  // the centred ones are exact for the cell means of x^3 and x^5, here at the face x = 1
+  auto mean = [](int p, int n) { return Real((std::pow(n + 1.0, p + 1) - std::pow(double(n), p + 1))/(p + 1)); };   // cell n..n+1
+  REQUIRE(flx4(mean(3, -1), mean(3, 0), mean(3, 1), mean(3, 2)) == Approx(1));
+  REQUIRE(flx6(mean(5, -2), mean(5, -1), mean(5, 0), mean(5, 1), mean(5, 2), mean(5, 3)) == Approx(1).epsilon(1.0e-4));
   // centred: the same from both sides; the order of the face values goes down to 4 and 2 next to the bottom and the top
   REQUIRE(flx4(3, 1, 4, 2) == Approx(flx4(2, 4, 1, 3)));
   REQUIRE(flx6(3, 1, 4, 2, 7, 5) == Approx(flx6(5, 7, 2, 4, 1, 3)));
