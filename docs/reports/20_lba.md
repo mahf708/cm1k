@@ -6,7 +6,7 @@ The morning of 23 February 1999 in Rondônia, from shallow to deep convection in
 
 **Verdict:** cm1k has the same bits as the Fortran on a CPU, in single and double precision, also in rain and graupel,
 and Frontier's GPUs have the bits of the CPU in single precision. At full size (154 km, 100 m) the clouds go from shallow to deep, with the stages of Khairoutdinov and Randall
-in the right order, but the deepening is slower: at 13:30 the cloud tops are at 9.5 km (highest single cloud 12.0 km), against 12 km in the paper. At 250 m they reach 13.5 km.
+in the right order, but later: the highest cloud is at 8.1 km at 12:30, when the paper has its first tops of 12 km, and reaches 12.0 km at 13:30, the paper's height at the end.
 
 ## What was ported
 
@@ -47,25 +47,26 @@ Frontier job 6225493 (build `c3d5989`, single precision): three runs in one job 
 
 ![Cloud, rain and cloud tops of the three runs](img/20_lba.png)
 
-Local time. Dotted lines: stages in the paper; dot: its cloud tops at 13:30. Solid lines in the last panel: cloud top (below); dashed: highest cloud.
+Local time. Dotted lines: stages in the paper; dot: its cloud tops at 13:30. Last panel: cloud top (solid) and highest cloud (dashed, to be compared with the dot).
 
 | | Paper (100 m) | `kr06` | `kr06_250` |
 |---|---|---|---|
 | First cloud | about 09:30 | 08:47 | 09:05 |
 | First light rain (here: 0.001 mm/h) | shortly after 10:30 | 10:50 | 10:52 |
 | Rain spins up (here: 0.1 mm/h) | about 11:30 | 11:54 | 11:26 |
-| Cloud top at 11:30 | about 5 km | 5.1 km | 6.0 km |
-| Cloud top at 12:30 | "deep clouds" | 6.5 km | 10.0 km |
-| Cloud top at 13:30 (highest cloud) | 12 km | 9.5 km (12.0) | 13.5 km (14.7) |
+| Highest cloud at 11:30 | 4 to 5 km | 6.0 km | 6.9 km |
+| Highest cloud at 12:30 | "as high as 12 km" | 8.1 km | 11.1 km |
+| Highest cloud at 13:30 | "as high as 12 km" | 12.0 km | 14.7 km |
+| Cloud top (0.1% of the area) at 11:30, 12:30, 13:30 | not given | 5.1, 6.5, 9.5 km | 6.0, 10.0, 13.5 km |
 | Rain, mean of 13:00 to 13:30 | not in the text | 0.56 mm/h | 0.70 mm/h |
 
-Cloud top is the highest level with cloud over at least 0.1% of the area. The paper gives its stages in words, without thresholds, so the times compare to about a quarter of an hour at best,
-and its 12 km may be closer to our highest cloud than to our cloud top.
+The paper's heights are maximum cloud tops, so they compare with our highest cloud (a few points of the domain, more than 1e-5 kg/kg of water or ice), not with our cloud top, the highest level
+with cloud over at least 0.1% of the area. The paper gives no threshold for cloud, and its stages in words, so the times compare to about a quarter of an hour at best.
 
-- **Until 11:30 `kr06` follows the paper.** After that it stays between 5 and 7 km for an hour and a half, while the paper has deep clouds by 12:30.
-- **The coarser run deepens faster.** The paper finds the same tendency: deeper clouds in its 250 m run than at 100 m. The difference here, 4 km at 13:30, is one run of each.
-- **The cause of the slow deepening is not tested.** Known differences from the paper are the missing radiative cooling, the nudged wind, the microphysics and the model's sub-grid mixing.
-  Two runs would separate the first two: one with the paper's cooling, one without nudging.
+- **`kr06` is late, not lower.** Its highest cloud is above the paper's at 11:30, stays between 6 and 8 km until 12:30, and is at the paper's 12 km at 13:30.
+- **The coarser run deepens faster.** The paper finds the same tendency: deeper clouds in its 250 m run than at 100 m. The difference here, 3 km in the highest cloud at 13:30, is one run of each.
+- **The cause of the delay is being tested** (24 December). Known differences are the missing radiative cooling, the surface drag (the [case description](https://www2.mmm.ucar.edu/gcss-wg4/gcss/case4.html)
+  has none), the noise, the microphysics and the sub-grid mixing. The nudged wind is part of the case description (one hour); the paper does not mention it.
 - `boeing` rains from 09:36 and reaches 11.9 km at 15:30. It was not compared with Böing et al.
 
 There are no non-finite values in the statistics of the three runs (3-D snapshots not scanned), and the error in dry mass is at most 8e-8 of the total.
@@ -91,7 +92,7 @@ that a restart compares. The Frontier tests above are from before these repairs;
 
 1. Nudging of u or v is refused with `lspgrad /= 0`: CM1 then moves the geostrophic wind as well (solve3.F), which cm1k does not.
 2. Radiation is refused with `lu0 = 13`: cm1k's radiation has the albedo and emissivity of water. `les_LBA` has no radiation.
-3. Grabowski et al. and Khairoutdinov and Randall prescribe a radiative cooling; `les_LBA` has none, and nudges the wind.
+3. Grabowski et al. and Khairoutdinov and Randall prescribe a radiative cooling; `les_LBA` has none.
 4. `cm1most` computes no temperature and vapour at 2 m: `t2`, `qv2` and `th2` are left out of the files with `sfcmodel = 5`.
 5. The Fortran itself stops at its restart file in double precision ("Write exceeds length of DIRECT access record"), after the last dump. No effect on the comparison.
 
