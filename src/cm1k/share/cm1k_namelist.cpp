@@ -234,6 +234,21 @@ Real Namelist::getr(const std::string& key, Real def) const {
   }
 }
 
+std::vector<Real> Namelist::getrs(const std::string& key) const {
+  const std::string indexed = lower(key) + "(";
+  const auto it = m_values.lower_bound(indexed);
+  if (it != m_values.end() && it->first.compare(0, indexed.size(), indexed) == 0) throw std::runtime_error("cm1k: write '" + key + "' as one list, not by index");
+  std::vector<Real> x;
+  for (std::string s : getv(key)) {
+    std::replace(s.begin(), s.end(), 'd', 'e');
+    std::replace(s.begin(), s.end(), 'D', 'e');
+    try { x.push_back(Real(sizeof(Real) == 4 ? number(s, [](const std::string& t, std::size_t* n) { return double(std::stof(t, n)); })
+                                             : number(s, [](const std::string& t, std::size_t* n) { return std::stod(t, n); }))); }
+    catch (...) { throw std::runtime_error("cm1k: namelist value in '" + key + "' is not a real: " + s); }
+  }
+  return x;
+}
+
 bool Namelist::getb(const std::string& key, bool def) const {
   auto v = getv(key);
   if (v.empty()) return def;

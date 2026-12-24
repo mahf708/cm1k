@@ -24,6 +24,7 @@ struct Config {
   int psolver = 3;          // acoustic steps: 2 explicit, 3 implicit in the vertical (dynamics/cm1k_sound.hpp)
   int idiss = 0;            // 1: dissipated sub-grid TKE heats the air
   double tapfrq = 0, rstfrq = 0, statfrq = 0, diagfrq = 0;
+  double hifrqfrq = 0;   // s: files with 2-d fields, slabs and planes (cm1out_hf_*); 0: none, also if longer than the run
   double maps_frq = 0;   // &cm1k, s: files with the 2-d fields alone; does not change the time step. 0: none
   Real timax = 0, run_time = -999;   // end of the run (s): timax, or run_time after the start of this leg if > 0
   double end_time(double start) const { return run_time > 0 ? start+double(run_time) : double(timax); }

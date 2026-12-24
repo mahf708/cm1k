@@ -29,11 +29,12 @@ TEST_CASE("Uniform flow stays uniform", "[dyncore]") {
 
 TEST_CASE("cfl_sum limits the sum of the three Courant numbers", "[dyncore][cfl_sum]") {
   Namelist nl = testing::dry_case(16, 18, 16);
-  auto courant = [&](Real u, Real v, const char* s) {
+  auto courant = [&](Real u, Real v, const char* s, Real w = 0.0_r) {
     nl.set("cfl_sum", s);
     const Config c = Config::from_namelist(nl);
     Model m(c, testing::decomp(c.nx, c.ny));
     isentropic(m, u, v, 0.0);
+    Kokkos::deep_copy(m.state().wa.view(), w);
     return m.dyn().courant(m.dt())/double(m.dt()*m.grid().rdx);   // m/s, dx = dy
   };
   nl.set("adapt_dt", "1"); nl.set("viscosity", "1.5e-5"); nl.set("pr_num", "0.72");
@@ -41,6 +42,10 @@ TEST_CASE("cfl_sum limits the sum of the three Courant numbers", "[dyncore][cfl_
   REQUIRE(courant(-6.0_r, 6.0_r, "0.0") == Approx(6*std::sqrt(2.0)).epsilon(1e-5));    // diagonal wind: the sum is 1.41 times the root
   REQUIRE(courant(-6.0_r, 6.0_r, "1.25") == Approx(12/1.25).epsilon(1e-5));
   REQUIRE(courant(-6.0_r, 1.0_r, "1.25") == Approx(std::sqrt(37.0)).epsilon(1e-5));    // along x CM1's rule is the stricter one
+
+  const double mh = 100.0/nl.getd("dz", 0);                                            // dx / dz
+  REQUIRE(courant(3.0_r, -4.0_r, "0.0", -2.5_r) == Approx(std::sqrt(9+16+2.5*2.5*mh*mh)).epsilon(1e-5));
+  REQUIRE(courant(3.0_r, -4.0_r, "1.25", -2.5_r) == Approx((3+4+2.5*mh)/1.25).epsilon(1e-5));
 
   // a run at the limit: the step follows the sum, and without the option it is longer
   double dt[2];
@@ -50,6 +55,7 @@ TEST_CASE("cfl_sum limits the sum of the three Courant numbers", "[dyncore][cfl_
     const Config c = Config::from_namelist(nl);
     Model m(c, testing::decomp(c.nx, c.ny));
     isentropic(m, -6.0, 6.0, 1.0);
+    if (on) REQUIRE(m.dt() <= 1.0001*1.25*100.0/12.0);            // the first step, too
     for (int n = 0; n < 12; ++n) m.step();
     const double limit = m.dyn().courant(m.dt());                // of the present state with the next step
     REQUIRE(limit == Approx(1.0).epsilon(0.02));

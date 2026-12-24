@@ -226,13 +226,6 @@ int run(int argc, char** argv) {
     if (root) std::printf("cm1k_run: WARNING: rstfrq = %g, but this build cannot write restart files (CM1K_ENABLE_PNETCDF)\n", rstfrq);
     rstfrq = 0;
   }
-  if (const double hf = nl.getd("hifrqfrq", 0); root && hf >= 1.0e-6 && hf <= timax) {
-    std::printf("cm1k_run: WARNING: hifrqfrq = %g, but cm1k does not write the cm1out_hf files\n", hf);
-    // CM1 shortens the adaptive step to land on them. The same steps only if another output falls on the same times
-    bool same = cfg.adapt_dt == 0;
-    for (double every : {cfg.tapfrq, cfg.rstfrq, cfg.statfrq, cfg.diagfrq}) same = same || (every > 0 && std::fmod(hf, every) == 0.0);
-    if (!same) std::printf("cm1k_run: WARNING: CM1 also ends a time step every %g s for these files, cm1k does not, so the two take different steps\n", hf);
-  }
   if (rstfrq > 0) m.restart_checksums();   // an incomplete Process::restart_fields stops the run now, not after hours
 
   std::unique_ptr<Output> nc;
@@ -245,7 +238,7 @@ int run(int argc, char** argv) {
     }
   }
   // wall time of each kind of output, for the last line
-  struct Cost { double seconds = 0; int n = 0; } cost_stat, cost_prof, cost_snap, cost_maps;
+  struct Cost { double seconds = 0; int n = 0; } cost_stat, cost_prof, cost_snap, cost_maps, cost_hf;
   auto timed = [](Cost& c, const auto& write) {
     Kokkos::fence();
     Kokkos::Timer t;
@@ -259,6 +252,7 @@ int run(int argc, char** argv) {
   };
   auto snapshot = [&](bool scheduled) { timed(cost_snap, [&] { nc->write_snapshot(scheduled); }); };
   auto maps = [&] { timed(cost_maps, [&] { nc->write_maps(); }); };
+  auto hifrq = [&] { timed(cost_hf, [&] { nc->write_hifrq(); }); };
   auto profiles = [&] { timed(cost_prof, [&] { if (nc) nc->write_profiles(); else write_profiles(m, out); }); };
 
   if (root && (cold || !std::filesystem::exists(out + "/stats.txt"))) {
@@ -334,6 +328,7 @@ int run(int argc, char** argv) {
     if (cfg.diagfrq > 0) profiles();
     if (nc && cfg.tapfrq > 0) snapshot(nc->at_output_time());
     if (nc && cold && cfg.maps_frq > 0) maps();
+    if (nc && cold && cfg.hifrqfrq > 0) hifrq();
     if (dump && cold) write_dump();
   }
   bool fresh = true;   // statistics for this step written
@@ -356,6 +351,7 @@ int run(int argc, char** argv) {
     if (t_now.due(TimeControl::Diag)) profiles();
     if (do_tape && nc) snapshot(true);
     if (nc && nc->maps_due()) maps();
+    if (nc && t_now.due(TimeControl::Hifrq)) hifrq();
     if (do_dump) write_dump();
     if (do_restart) write_restart();
   }
@@ -376,9 +372,9 @@ int run(int argc, char** argv) {
   }
 #endif
   if (root && nc)
-    std::printf("netCDF output: statistics %d x %.3f s, profiles %d x %.3f s, snapshots %d x %.3f s, maps %d x %.3f s\n", cost_stat.n, cost_stat.seconds / std::max(cost_stat.n, 1),
+    std::printf("netCDF output: statistics %d x %.3f s, profiles %d x %.3f s, snapshots %d x %.3f s, maps %d x %.3f s, hf files %d x %.3f s\n", cost_stat.n, cost_stat.seconds / std::max(cost_stat.n, 1),
                 cost_prof.n, cost_prof.seconds / std::max(cost_prof.n, 1), cost_snap.n, cost_snap.seconds / std::max(cost_snap.n, 1),
-                cost_maps.n, cost_maps.seconds / std::max(cost_maps.n, 1));
+                cost_maps.n, cost_maps.seconds / std::max(cost_maps.n, 1), cost_hf.n, cost_hf.seconds / std::max(cost_hf.n, 1));
   if (root)
     std::printf("cm1k: finished at step %d, %.2f s; %lld steps in %.2f s (%.4f s/step, %.3e point-steps/s), %.2f s in all\n", m.nstep(), m.mtime(),
                 total_steps, total, total_steps ? total / double(total_steps) : 0.0,

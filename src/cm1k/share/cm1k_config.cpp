@@ -259,10 +259,12 @@ Config Config::from_namelist(const Namelist& nl) {
     c.viscosity = nl.getr("viscosity"); c.pr_num = nl.getr("pr_num");
     if (!(c.pr_num > 0.0_r)) throw std::runtime_error("cm1k: pr_num must be positive");
     if (c.nx <= 3 || c.ny <= 3) unported("adapt_dt = 1 with nx or ny <= 3");
-    // getnewdt shortens the step for this output too (and for hifrqfrq: cm1k_run warns)
+    // getnewdt shortens the step for this output too
     if (nl.getb("doazimavg", false)) unported("doazimavg = .true. with adapt_dt = 1");
   }
   c.timax = nl.getr("timax", 0.0_r); c.run_time = nl.getr("run_time", -999.0_r);
+  c.hifrqfrq = nl.getd("hifrqfrq", 0);
+  if (!(c.hifrqfrq >= 1.0e-6 && c.hifrqfrq <= double(c.run_time > 0 ? c.run_time : c.timax))) c.hifrqfrq = 0;   // param.F, hf2d
   c.testcase = nl.geti("testcase");
   c.sgsmodel = nl.geti("sgsmodel");
   c.ptype = nl.geti("ptype");

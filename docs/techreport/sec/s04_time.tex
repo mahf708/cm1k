@@ -197,7 +197,7 @@ $b=K_{\max}\Delta t/\Delta y^2$ with $K_{\max}=\max(K_{mh},K_{hh},K_{mv})$, give
 \item if \nl{cm1setup}$\,\ge1$ and $K_s$ would exceed 0.09 with this new step, the new step is at most $0.09/K_s$ times the step just taken;
 \item $\Delta t \le 2\,$\nl{dtl};
 \item shortened so that the run lands on the next output, restart, statistics and diagnostics
-  time: if that time is 2--3 steps away the steps become a third of the interval, 1--2 steps away
+  time (and that of the slices, \nl{hifrqfrq}): if that time is 2--3 steps away the steps become a third of the interval, 1--2 steps away
   a half, less than a step away the remainder;
 \item then $n_s$ is recomputed (\fn{acoustic_steps}).
 \end{itemize}
@@ -206,7 +206,7 @@ output times; a calm start begins with $1.1\,$\nl{dtl}. A NaN in a velocity make
 
 \paragraph{Wind along the diagonal.} In linear theory the three Runge--Kutta stages limit the sum $\sigma=|C_x|+|C_y|+|C_z|$, not the root of the squares: with
 5th-order upwind fluxes a wave grows if $\sigma>1.43$. At $C=1$ the sum reaches $\sqrt3=1.73$ where the three numbers are equal; at $\sigma=1.71$ a wave 3.4 cells long doubles in one step.
-With \nl{cfl_sum}$\,=S$ the rule above keeps $\sigma\le S$ in the wind of the last step. $S=1.25$ leaves 13\% for the growth of the wind within the next one. The step is shorter only where one point carries wind in more than one direction, at most by the factor $S/\sqrt3$.
+With \nl{cfl_sum}$\,=S$ the rule above keeps $\sigma\le S$ in the wind of the last step. $S=1.25$ leaves 13\% for the growth of the wind within the next one. For $S\ge1$ the step is shorter only where one point carries wind in more than one direction, at most by the factor $S/\sqrt3$.
 
 \impl{driver/cm1k_time_control.cpp}{TimeControl::new_dt}
 \impl{dynamics/cm1k_dyncore.cpp}{Dyncore::courant}

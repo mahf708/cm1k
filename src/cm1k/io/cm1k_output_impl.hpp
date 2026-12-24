@@ -4,15 +4,28 @@
 // Reductions shared by the output files.
 
 #include "driver/cm1k_model.hpp"
+#include "io/cm1k_output.hpp"
 #include "microphysics/cm1k_morrison_process.hpp"
 #include "microphysics/cm1k_reflectivity.hpp"
 #include "share/cm1k_comm.hpp"
 #include "share/cm1k_farray.hpp"
 
+#include <functional>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace cm1k {
+
+// A variable of the snapshot or hf file.
+struct Output::Var {
+  enum Dims { D2, S, U, V, W, Slab, XZ, YZ };
+  std::string name, long_name, units;
+  Dims dims = S;
+  std::function<void(NcFile&, int)> write;   // (file, variable id)
+  std::string former_name, comment;
+  std::vector<int> levels = {};              // of a Slab
+};
 
 // misclibs.F, calcshflhf: heat fluxes from the kinematic fluxes that the model
 // applies, the same for every surface scheme (hfx and qfx of the schemes have
@@ -29,6 +42,27 @@ struct SurfaceHeatFluxes {
   }
   KOKKOS_INLINE_FUNCTION Real sensible(int i, int j) const { return rf(i, j, 1)*cp*(1.0_r+0.8_r*qv(i, j, 1))*thflux(i, j); }
   KOKKOS_INLINE_FUNCTION Real latent(int i, int j) const { return rf(i, j, 1)*(lv1-lv2*tsk(i, j))*qvflux(i, j); }
+};
+
+// Density and liquid-water potential temperature and total water as in domaindiag.F and hifrq.F
+struct DensityTheta {
+  FArray3 tha, ppi;
+  FArray4 q;
+  FArray1 th0, pi0;
+  int nqv, nql1, nql2, nqs1, nqs2;   // species: all liquid, all ice
+  Real repsm1, xlv, cp;
+  static DensityTheta of(Model& m) {
+    const auto& st = m.state(); const auto& g = m.grid(); const auto& c = m.config(); const Constants k = m.constants();
+    return {st.tha, st.ppi, st.qa, g.th0, g.pi0, c.nqv, c.nql1, c.nql2, c.nqs1, c.nqs2, k.repsm1, k.xlv, k.cp};
+  }
+  KOKKOS_INLINE_FUNCTION Real sum(int i, int j, int k, int first, int last) const { Real x = 0; if (first > 0) for (int n = first; n <= last; ++n) x = x+q(i, j, k, n); return x; }
+  KOKKOS_INLINE_FUNCTION Real theta(int i, int j, int k) const { return th0(k)+tha(i, j, k); }
+  KOKKOS_INLINE_FUNCTION Real thv(int i, int j, int k) const { return theta(i, j, k)*(1.0_r+repsm1*q(i, j, k, nqv)-sum(i, j, k, nql1, nql2)-sum(i, j, k, nqs1, nqs2)); }
+  KOKKOS_INLINE_FUNCTION Real thl(int i, int j, int k) const {
+    const Real th = theta(i, j, k);
+    return th*(1.0_r-xlv*sum(i, j, k, nql1, nql2)/(cp*th*(pi0(k)+ppi(i, j, k))));
+  }
+  KOKKOS_INLINE_FUNCTION Real qt(int i, int j, int k) const { return q(i, j, k, nqv)+sum(i, j, k, nql1, nql2)+sum(i, j, k, nqs1, nqs2); }
 };
 
 // magnitude of the surface stress over density at a scalar point (turb.F)
