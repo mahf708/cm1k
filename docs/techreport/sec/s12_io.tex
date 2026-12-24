@@ -11,6 +11,7 @@ variable names, units and layout, so that analysis scripts written for CM1 read 
 File & Interval & Contents\\
 \midrule
 \fn{cm1out_NNNNNN.nc} & \nl{tapfrq} & 2-D and 3-D fields at one time; number 1 is $t=0$. The \nl{output_*} switches choose the variables (\fn{writeout.F}, \fn{writeout_nc.F})\\
+\fn{cm1maps_NNNNNN.nc} & \nl{maps_frq} & (cm1k only) the 2-D fields of a snapshot alone, at the first step at or after each multiple of the interval; the time step is not shortened for it. Number 1 is $t=0$\\
 \fn{cm1out_stats.nc} & \nl{statfrq} & domain extremes and integrals (\fn{statpack.F}), chosen by the \nl{stat_*} switches\\
 \fn{cm1out_diag.nc} & \nl{diagfrq} & horizontal means, variances and fluxes, cloud statistics (\fn{domaindiag.F})\\
 \fn{stats.txt} & \nl{statfrq} & a text summary: step, time, extremes, Courant number, relative error of the dry mass\\
@@ -30,7 +31,7 @@ through the \fn{NcFile} wrapper only: PnetCDF 1.12.3 there writes zeros when it 
 
 Beside the model's state the files hold what the processes make. The snapshots have reflectivity \fn{dbz} and composite \fn{cref} (\nl{output_dbz}), the fall speeds of the
 species (\nl{output_fallvel}), RRTMG's heating rates and the main fluxes (\nl{output_radten=1}), all of them with the clear-sky ones (\nl{output_radten=2}; with \nl{output_radten_cldfra} also the 3-D cloud fraction), and horizontal maps at three heights
-(\nl{output_maps}, \nl{map_z1}--\nl{map_z3}, group \fn{\&cm1k}). The profile file \fn{cm1out_diag.nc} has CAPE, CIN, LCL and LFC of a parcel mixed over the
+(\nl{output_maps}, \nl{map_z1}--\nl{map_z3}, group \fn{&cm1k}). The profile file \fn{cm1out_diag.nc} has CAPE, CIN, LCL and LFC of a parcel mixed over the
 lowest 500\,m, and the profiles of the large-scale forcing and nudging that are on.
 The state is checked every \nl{statfrq}: a NaN or an infinite value stops the run with the names of the fields.
 
@@ -41,7 +42,7 @@ minimum), \nl{output_srs} and \nl{output_sgs} (rain and graupel there), \nl{outp
 \impl{driver/cm1k_swaths.cpp}{Swaths::diagnose, Swaths::update}
 
 \paragraph{Budgets.} With \nl{budgets=1} (group
-\fn{\&cm1k}) cm1k writes domain-mean budgets per process of $\theta$, $q_v$, $u$, $v$, total water
+\fn{&cm1k}) cm1k writes domain-mean budgets per process of $\theta$, $q_v$, $u$, $v$, total water
 and energy (\fn{thb_*}, \fn{qvb_*}, \fn{ub_*}, \fn{vb_*}, \fn{wat_*}, \fn{ene_*}), measured where the parts of the step meet, so that the terms add up to the change of the state: damping (for $u$ and $v$ with the
 geostrophic forcing), radiation, sub-grid scheme with the surface fluxes, large-scale forcing with nudging, any other process, the rest of the dynamics, microphysics. These are
 cm1k's own and not CM1's per-term budgets; they change no result.
@@ -56,7 +57,7 @@ cm1k's own and not CM1's per-term budgets; they change no result.
 \subsection{Parcels}\label{sec:parcels}
 
 With \nl{iprcl=1} cm1k carries Lagrangian parcels. They start at \nl{prcl_start} (s) on a lattice of spacing \nl{prcl_dxy} in the horizontal and \nl{prcl_dz} in the vertical from
-\nl{prcl_z1} to \nl{prcl_z2} (m; group \fn{\&cm1k}, where CM1 sets the first positions in its source). After each step they move with Heun's method,
+\nl{prcl_z1} to \nl{prcl_z2} (m; group \fn{&cm1k}, where CM1 sets the first positions in its source). After each step they move with Heun's method,
 \begin{equation}
 \mathbf x^{*}=\mathbf x^n+\Delta t\,\mathbf v(\mathbf x^n),\qquad
 \mathbf x^{n+1}=\mathbf x^n+\tfrac12\Delta t\,[\mathbf v(\mathbf x^n)+\mathbf v(\mathbf x^{*})],

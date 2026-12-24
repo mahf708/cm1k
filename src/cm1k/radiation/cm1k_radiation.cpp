@@ -81,6 +81,10 @@ Sun sun_at(const Config::Radiation& o, int testcase, double mtime, Real dtrad) {
     s.solcon = 650.83_r;
     s.coszen = std::cos(50.5_r*phys::pi/180.0_r);
   }
+  if (o.fixed_sza) {                             // cm1-ucla a80574e; declin stays that of the date
+    s.coszen = std::cos(o.sza_deg*phys::pi/180.0_r);
+    if (o.fixed_solcon > 0.0_r) s.solcon = o.fixed_solcon;
+  }
   return s;
 }
 
@@ -203,6 +207,7 @@ void Radiation::setup(Model& m) {
   o.year = c.radiation.year;
   o.co2_ppm = c.radiation.co2_ppm; o.ch4_ppm = c.radiation.ch4_ppm; o.n2o_ppm = c.radiation.n2o_ppm;
   o.full_sun = c.radiation.full_sun;
+  o.rcemip_ozone = c.radiation.rcemip_ozone; o.no_cfc = c.radiation.no_cfc;
   o.clear_sky = c.diagfrq > 0;
   o.scratch_bytes = size_t(c.radiation.scratch_gib*double(size_t(1) << 30));
   m_scheme = std::make_unique<rrtmg::Rrtmg>(o, m.decomp());

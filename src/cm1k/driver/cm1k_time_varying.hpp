@@ -23,7 +23,12 @@ struct ProfileFile;
 // Radiative heating (do_radheat_tv, not in CM1): the temperature tendency dtdt (K/s) of radheat_tv.dat, divided by
 // the Exner function of the base state, becomes thfrc.
 //
-// Nothing goes to the restart files: the profiles depend on the time and the files only.
+// Surface pressure (do_ps_tv, not in CM1): the walls and the lid keep the dry mass, so a column that the forcing warms gains
+// pressure, while real air flows out of it. Here the dry mass that apmasscon = 1 restores follows the domain mean of the
+// surface pressure to the values of ps_tv.dat, within about 10 minutes. The correction is uniform in the Exner function: it
+// changes neither theta nor the hydrostatic balance. The mass is in the restart files (mass1).
+//
+// Nothing else goes to the restart files: the profiles depend on the time and the files only.
 class TimeVaryingForcing : public Process {
 public:
   using Profile = std::vector<Real>;                    // [k - 1]
@@ -42,6 +47,7 @@ public:
 private:
   void update_targets(const Model& m, double mtime);
   void update_above(Model& m, double mtime);
+  void update_mass(Model& m);
   void update_heating(Model& m, double mtime);
   // [k - 1 + levels*(column + columns*time)]
   std::vector<double> m_forcing, m_targets, m_heating;

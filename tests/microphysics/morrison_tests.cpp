@@ -5,8 +5,11 @@
 #include "microphysics/cm1k_morrison_impl.hpp"
 #include "microphysics/cm1k_morrison_process.hpp"
 #include "morrison_replay.hpp"
+#include "share/cm1k_comm.hpp"
 #include "share/cm1k_libm.hpp"
+#include "share/cm1k_saturation.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -121,8 +124,114 @@ TEST_CASE("The namelist selects the scheme", "[morrison]") {
   nl.set("efall", "1");
   REQUIRE_THROWS(Config::from_namelist(nl));
   nl.set("efall", "0");
+  REQUIRE_FALSE(Config::from_namelist(nl).subcloud_homog);
   nl.set("do_subcloud_homog", ".true.");
+  REQUIRE((Config::from_namelist(nl).subcloud_homog && Config::from_namelist(nl).homog_vapour));
+  nl.set("homog_vapour", "0");
+  REQUIRE_FALSE(Config::from_namelist(nl).homog_vapour);
+  REQUIRE(Config::from_namelist(nl).fix_homog_means);
+  nl.set("do_subcloud_homog", ".false.");
   REQUIRE_THROWS(Config::from_namelist(nl));
+}
+
+TEST_CASE("do_subcloud_homog spreads the rain evaporation of a level evenly", "[morrison]") {
+  testing::MorrisonCase a(golden("graupel_sb")), b(golden("graupel_sb")), start(golden("graupel_sb"));
+  // the lowest levels at +5 C, 80% relative humidity, with rain in every other column only
+  const int warm = 4;
+  for (auto* c : {&a, &b, &start}) {
+    const auto t = c->t, p = c->prs;
+    const auto q = c->q;
+    const Real eps = 287.04_r / 461.5_r;
+    Kokkos::parallel_for(box3(1, c->ni, 1, c->nj, 1, warm), KOKKOS_LAMBDA(int i, int j, int k) {
+      for (int n = 1; n <= numq; ++n) q(i, j, k, n) = 0.0_r;
+      t(i, j, k) = 278.15_r + 0.1_r * Real(i);
+      q(i, j, k, nqv) = 0.8_r * rslf(p(i, j, k), t(i, j, k), eps);
+      if ((i + j) % 2 == 0) { q(i, j, k, nqr) = 1.0e-3_r; q(i, j, k, nncr) = 1.0e4_r; }
+    });
+  }
+  const auto q0 = start.q.to_host();
+  Decomp d;
+  d.nx = d.ni = a.ni; d.ny = d.nj = a.nj;
+  Morrison(a.opt, a.ni, a.nj, a.nk).mp_graupel(a.dt, a.dzq, a.rho, a.prs, a.t, a.q, a.out);
+  Morrison(b.opt, b.ni, b.nj, b.nk).mp_graupel(b.dt, b.dzq, b.rho, b.prs, b.t, b.q, b.out, &d, 2);
+  const auto qa = a.q.to_host(), qb = b.q.to_host();
+  const auto ta = a.t.to_host(), tb = b.t.to_host();
+  const double tol = sizeof(Real) == 4 ? 2.0e-3 : 1.0e-9;
+  for (int k = 1; k <= a.nk; ++k) {
+    double sa = 0, sb = 0, ca = 0, cb = 0, lo = 1, hi = 0;
+    int other = 0, moved = 0;
+    for (int j = 1; j <= a.nj; ++j)
+      for (int i = 1; i <= a.ni; ++i) {
+        sa += double(qa(i, j, k, nqv)) - double(q0(i, j, k, nqv));
+        const double gain = double(qb(i, j, k, nqv)) - double(q0(i, j, k, nqv));
+        sb += gain; lo = std::min(lo, gain); hi = std::max(hi, gain);
+        ca += ta(i, j, k); cb += tb(i, j, k);
+        moved += qa(i, j, k, nqv) != qb(i, j, k, nqv) || ta(i, j, k) != tb(i, j, k);
+        for (int n = 2; n <= numq; ++n) other += qa(i, j, k, n) != qb(i, j, k, n);
+      }
+    REQUIRE(other == 0);                            // the rain itself is not touched
+    if (k > 2) { REQUIRE(moved == 0); continue; }
+    REQUIRE(moved > 0);
+    REQUIRE(sa > 0.0);
+    REQUIRE(sb == Approx(sa).epsilon(tol));         // the same water and heat in the level
+    REQUIRE(cb == Approx(ca).epsilon(1.0e-6));
+    REQUIRE(hi - lo <= 0.01 * hi);                  // the same gain of vapour in every column
+  }
+}
+
+TEST_CASE("The cooling of weak showers is not lost when it is spread", "[morrison]") {
+  // light rain in one column of 96 below saturation: a mean cooling of about 1e-5 K per step
+  for (const char* vapour : {"1", "0"}) {
+    double sum[2][2];          // change of theta and vapour, summed over level 1, with local and with even evaporation
+    int cooled = 0, points = 0;
+    std::vector<Real> local;   // vapour of level 1 with local evaporation
+    for (int run = 0; run < 2; ++run) {
+      Namelist nl = moist_case();
+      nl.set("fix_clip_water", "0");
+      if (run == 1) { nl.set("do_subcloud_homog", ".true."); nl.set("fix_homog_means", "1"); nl.set("homog_vapour", vapour); }
+      const Config cfg = Config::from_namelist(nl);
+      Model m(cfg, testing::decomp(cfg.nx, cfg.ny));
+      const auto& g = m.grid();
+      const auto& s = m.state();
+      const auto& b = g.b;
+      const auto pi0 = g.pi0, th0 = g.th0, rmh = g.rmh, zh = g.zh;
+      const auto th3d = s.th3d, pp3d = s.pp3d, rho = s.rho, prs = s.prs;
+      const auto q3d = s.q3d;
+      const Real rd = 287.04_r, rv = 461.5_r, cp = 1005.7_r, dz = g.dz;
+      const int i1 = m.decomp().myi1, j1 = m.decomp().myj1;
+      Kokkos::parallel_for(Kokkos::RangePolicy<ExeSpace>(b.kb, b.ke + 1), KOKKOS_LAMBDA(int k) {
+        rmh(k) = 1.0_r; zh(k) = (Real(k) - 0.5_r)*dz; th0(k) = 300.0_r; pi0(k) = 1.0_r - 9.81_r*(Real(k) - 0.5_r)*dz/(cp*300.0_r);
+      });
+      Kokkos::parallel_for(box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+        for (int n = 1; n <= numq; ++n) q3d(i, j, k, n) = 0.0_r;
+        th3d(i, j, k) = 0.0_r; pp3d(i, j, k) = 0.0_r; prs(i, j, k) = 1.0e5_r*Kokkos::pow(pi0(k), cp/rd);
+        q3d(i, j, k, nqv) = k <= 5 ? 0.012_r : 0.0_r;
+        rho(i, j, k) = prs(i, j, k)/(th0(k)*pi0(k)*(rd + rv*q3d(i, j, k, nqv)));
+        if (i + i1 == 2 && j + j1 == 2 && k == 1) { q3d(i, j, k, nqr) = 2.0e-5_r; q3d(i, j, k, nncr) = 1.0e3_r; }
+      });
+      MorrisonProcess process;
+      process.initialize(m);
+      process.adjust(m);
+      const auto th = th3d.to_host();
+      const auto q = q3d.to_host();
+      sum[run][0] = sum[run][1] = 0.0;
+      for (int j = 1; j <= b.nj; ++j)
+        for (int i = 1; i <= b.ni; ++i) {
+          sum[run][0] += th(i, j, 1); sum[run][1] += double(q(i, j, 1, nqv)) - 0.012;
+          if (run == 0) local.push_back(q(i, j, 1, nqv));
+          else cooled += th(i, j, 1) < 0.0_r;
+          // homog_vapour = 0: the vapour stays where the rain evaporated
+          if (run == 1 && !cfg.homog_vapour) REQUIRE(q(i, j, 1, nqv) == local[std::size_t((j - 1) * b.ni + i - 1)]);
+        }
+      points = b.ni * b.nj;
+    }
+    INFO("homog_vapour " << vapour << ": theta " << sum[0][0] << ", " << sum[1][0] << "; vapour " << sum[0][1] << ", " << sum[1][1] << "; mean " << sum[1][0] / points);
+    REQUIRE(sum[0][0] < 0.0);
+    REQUIRE(cooled == points);                                   // the dry columns too
+    REQUIRE(sum[1][0] == Approx(sum[0][0]).epsilon(0.05));
+    // the vapour itself is stored to half a digit of 0.012, about a twelfth of the increment in single precision
+    REQUIRE(std::fabs(sum[1][1] - sum[0][1]) <= 0.05 * sum[0][1] + 0.5 * points * 0.012 * std::numeric_limits<Real>::epsilon());
+  }
 }
 
 TEST_CASE("The process condenses, rains and conserves water and the equation of state", "[morrison]") {
@@ -223,6 +332,52 @@ TEST_CASE("Negative cloud water in a clear column is filled from the vapour", "[
       REQUIRE(q(1, 1, k, nqv) == Approx(on && k == 5 ? 4.9e-3 : 5.0e-3).epsilon(1e-5));
       if (on && k == 5) REQUIRE(th(1, 1, k) > 0.2);   // latent heat of 0.1 g/kg
       else REQUIRE(th(1, 1, k) == 0);
+    }
+  }
+}
+
+TEST_CASE("Rain falls with the speed that rain_fall selects", "[morrison]") {
+  // rain in the lowest level only, in supersaturated air, where none evaporates: what it loses in a short step has fallen out
+  struct Case { const char* irain; const char* fall; double dv, speed, number; };   // speeds of mass and number
+  const double c = std::sqrt(1.225 / 1.15);
+  for (const Case& x : {Case{"0", "0", 80, 0, 0}, Case{"0", "1", 80, 0.28, 0.18}, Case{"0", "1", 300, 1.6, 0.95},
+                        Case{"1", "1", 80, c * (9.65 - 10.3 * std::pow(1 + 0.048 / 1.8171206, -4)), 0.001},
+                        Case{"1", "1", 500, c * (9.65 - 10.3 * std::pow(1 + 0.3 / 1.8171206, -4)), c * (9.65 - 10.3 / (1 + 0.3 / 1.8171206))},
+                        // Beard's speeds, integrated over the exponential spectrum outside cm1k
+                        Case{"0", "2", 40, 0.223, 0.027}, Case{"0", "2", 100, 0.801, 0.128}, Case{"1", "2", 200, 1.766, 0.346}, Case{"0", "2", 1200, 7.061, 2.413},
+                        Case{"0", "2", 4000, 9.1 * std::pow(1.0837 / 1.15, 0.54), 5.33}}) {
+    Namelist nl = moist_case();
+    nl.set("irain", x.irain);
+    nl.set("rain_fall", x.fall);
+    const Config cfg = Config::from_namelist(nl);
+    Model m(cfg, testing::decomp(cfg.nx, cfg.ny));
+    const auto& b = m.grid().b;
+    const auto pi0 = m.grid().pi0, th0 = m.grid().th0, rmh = m.grid().rmh;
+    const auto th3d = m.state().th3d, pp3d = m.state().pp3d, rho = m.state().rho, prs = m.state().prs;
+    const auto q3d = m.state().q3d;
+    const Real qr = 1.0e-6_r, mass = Real(3.14159265 / 6 * 997 * std::pow(x.dv * 1e-6, 3));
+    const Real t = 295.0_r, p = 1.15_r * 287.04_r * 295.0_r;
+    const Real es = 611.2_r * std::exp(17.67_r * (t - 273.15_r) / (t - 29.65_r)), qv = 1.01_r * 0.62197_r * es / (p - es);
+    Kokkos::parallel_for(Kokkos::RangePolicy<ExeSpace>(b.kb, b.ke + 1), KOKKOS_LAMBDA(int k) { rmh(k) = 1.0_r; th0(k) = t; pi0(k) = 1.0_r; });
+    Kokkos::parallel_for(box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+      for (int n = 1; n <= numq; ++n) q3d(i, j, k, n) = 0.0_r;
+      q3d(i, j, k, nqv) = qv;
+      if (k == 1) { q3d(i, j, k, nqr) = qr; q3d(i, j, k, nncr) = qr / mass; }
+      prs(i, j, k) = p;
+      rho(i, j, k) = 1.15_r;
+      th3d(i, j, k) = pp3d(i, j, k) = 0.0_r;
+    });
+    MorrisonProcess proc;
+    proc.initialize(m);
+    proc.adjust(m);
+    const auto q = m.state().q3d.to_host();
+    const double levels = m.grid().dz / m.dt();
+    const double speed = (1 - double(q(1, 1, 1, nqr)) / qr) * levels, number = (1 - double(q(1, 1, 1, nncr)) * mass / qr) * levels;
+    INFO("irain " << x.irain << " rain_fall " << x.fall << " diameter " << x.dv << " speeds " << speed << " " << number);
+    if (x.speed == 0) REQUIRE(speed > 0.7);                        // Morrison's 842*D**0.8
+    else {
+      REQUIRE(speed == Approx(x.speed).epsilon(0.03));
+      REQUIRE(number == Approx(x.number).epsilon(0.03).margin(0.01));
     }
   }
 }

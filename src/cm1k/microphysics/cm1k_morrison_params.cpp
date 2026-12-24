@@ -14,6 +14,7 @@ void Options::check() const {
   };
   need(ihail == 0 || ihail == 1, "ihail must be 0 or 1");
   need(irain == 0 || irain == 1, "irain must be 0 or 1");
+  need(rain_fall >= 0 && rain_fall <= 2, "rain_fall must be 0, 1 or 2");
   need(eqtset == 1 || eqtset == 2, "eqtset must be 1 or 2");
   need(radopt >= 0 && radopt <= 2, "radopt must be 0, 1 or 2");
   need(ndcnst > 1.0e-6_r, "ndcnst must be positive");        // param.F
@@ -32,6 +33,7 @@ Params Params::init(const Options& o) {
   Params P;
   P.ihail = o.ihail;
   P.irain = o.irain;
+  P.rain_fall = o.rain_fall;
   P.ndcnst = o.ndcnst;
 
   // FALLSPEED PARAMETERS (V=AD^B)

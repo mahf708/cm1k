@@ -56,6 +56,15 @@ The scheme runs once per step, after the Runge--Kutta stages, as the \fn{adjust}
   p = \rho\,(R_d + R_v q_v)\,T,\qquad \pi' = (p/p_{00})^{R_d/c_p} - \pi_0,\qquad \theta' = T/(\pi_0+\pi') - \theta_0.
   \end{equation}
 \end{enumerate}
+With \nl{rain_fall=1} (cm1k only) rain falls out with the speeds that belong to its warm-rain scheme, for the
+exponential spectrum of slope $\lambda$: with \nl{irain=0} (Khairoutdinov and Kogan 2000) $V_q=0.012\,r_v-0.2$ and $V_N=0.007\,r_v-0.1$ (m\,s$^{-1}$, $r_v$ the mean
+volume radius in $\mu$m), with \nl{irain=1}
+$V_k=(1.225/\rho)^{1/2}\,[9.65-10.3\,(1+600/\lambda)^{-(k+1)}]$, $k=3$ for mass and 0 for number; both at least 1\,mm\,s$^{-1}$.
+Morrison's $842\,D^{0.8}$ gives 0.8\,m\,s$^{-1}$ at a mean volume diameter of 80\,$\mu$m, these 0.3 and 0.4; above 200\,$\mu$m the mass speeds are within a fifth of
+each other. With \nl{rain_fall=2} the speeds are those of Beard (1976) at 283\,K and 960\,hPa, averaged over the spectrum (a fit in $\ln D_v$, $D_v$ the mean volume diameter, for 35\,$\mu$m to 5\,mm;
+$\propto D_v^2$ below), for either \nl{irain} and without a density factor: 0.80 and 0.13\,m\,s$^{-1}$ for mass and number at 100\,$\mu$m, where Morrison's are 0.98 and 0.31.
+Only the fallout changes: rain evaporation keeps Morrison's speed in its ventilation.
+
 Surface rain accumulates in \fn{rain} (cm) and its rate in \fn{prate}.
 
 \impl{microphysics/cm1k_morrison_process.cpp}{MorrisonProcess::adjust}

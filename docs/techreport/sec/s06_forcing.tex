@@ -52,7 +52,7 @@ tendencies, and the geostrophic wind (\fn{init_forcing}):
 & BOMEX (\nl{testcase=3}; Siebesma et al.\ 2003) & RICO (\nl{testcase=7}; van Zanten et al.\ 2011)\\
 \midrule
 $w_\mathrm{ls}$ & 0 to $-0.65$\,cm/s at 1500\,m, back to 0 at 2100\,m, linear & 0 to $-0.5$\,cm/s at 2260\,m, constant above\\
-$\dot\theta_\mathrm{ls}$ & $-2$\,K/day below 1500\,m, to 0 at 2100\,m & $-2.5$\,K/day everywhere\\
+$\dot\theta_\mathrm{ls}$ & $-2$\,K/day below 1500\,m, to 0 at 2100\,m (published: 3000\,m, \nl{fix_bomex_cooling=1}) & $-2.5$\,K/day everywhere\\
 $\dot q_{v,\mathrm{ls}}$ & $-1.2\times10^{-8}$\,s$^{-1}$ below 300\,m, to 0 at 500\,m & $-1$ to $+0.3456$\,g/kg/day, linear to 2980\,m, constant above\\
 $u_g$, $v_g$ & $u_g=-10+0.0018z$\,m/s, $v_g=0$ & the initial wind $u_0$, $v_0$\\
 \midrule
@@ -87,8 +87,8 @@ advection (\S\ref{sec:subs}).
 
 \subsection{Forcing, nudging and surface from files that vary in time}\label{sec:tv}
 
-The switches of \fn{\&param23} replace the built-in profiles by files (\nl{testcase} 0 or 17 for the forcing). They follow
-\fn{lsforce_tv.F} of cm1-ucla (since \fn{a80574e}, later than the commit pinned in \fn{externals/}); \fn{do_sfcflux_tv} is cm1k's own.
+The switches of \fn{&param23} replace the built-in profiles by files (\nl{testcase} 0 or 17 for the forcing). They follow
+\fn{lsforce_tv.F} of cm1-ucla (since \fn{a80574e}, later than the commit pinned in \fn{externals/}); \nl{do_sfcflux_tv} is cm1k's own, and so are \nl{do_ps_tv}, \nl{do_sun_tv} and \nl{do_rad_tv}, which stand in the group \fn{&cm1k}.
 
 \begin{center}\small
 \begin{tabular}{L{2.5cm}L{3.4cm}L{8.5cm}}
@@ -100,6 +100,9 @@ Switch & File & Columns\\
 & \fn{lsnudge_tv_rate.dat} & $z$; the rates $r_\theta$, $r_{q_v}$, $r_u$, $r_v$ (1/s), one block, constant in time\\
 \nl{do_sst_tv} & \fn{sst_tv.dat} & $t$; $T_s$ (K), 250 to 320\,K\\
 \nl{do_sfcflux_tv} & \fn{sfcflux_tv.dat} & $t$; sensible and latent heat flux (W/m$^2$, positive upward)\\
+\nl{do_ps_tv} & \fn{ps_tv.dat} & $t$; mean surface pressure (Pa), 500 to 1100\,hPa\\
+\nl{do_sun_tv} & \fn{sun_tv.dat} & $t$; latitude, longitude (degrees north, east), for the sun (\S\ref{sec:radiation})\\
+\nl{do_rad_tv} & \fn{rad_tv.dat} & $z$; $p$ (Pa), $T$ (K), $q_v$ and ozone (kg/kg), for the radiation (\S\ref{sec:radiation}); a single block is constant in time\\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -121,6 +124,17 @@ fluxes those at its end, where the surface scheme runs.
 the same at every point of a level, with ground-relative winds in the bracket. Eddies are therefore not damped. A rate with $r\Delta t>1$ would overshoot and stops the run.
 The tendencies, targets and rates are in the profile file (\fn{thb_ntv}, \fn{ntv_tgt_th}, \fn{ntv_rate_th}, \dots).
 
+\paragraph{Surface pressure (\nl{do_ps_tv}).} The lid and the periodic sides keep the dry mass, so a column that the forcing warms gains surface pressure and one that it cools loses it, where real air would flow
+out or in: 9\,hPa in the first 12\,h of MAGIC, up to 9\,hPa in 83\,h of the flowers. With this option the dry mass $M_1$ that \nl{apmasscon=1} restores (\S\ref{sec:mass}) is moved at the start of every step,
+\begin{equation}
+M_1 \leftarrow M_1\Big[1+\min\!\Big(\frac{\Delta t}{600\,\mathrm s},1\Big)\Big(\frac{p_s^\mathrm{file}(t)}{\langle p_s\rangle}-1\Big)\Big],
+\end{equation}
+with $\langle p_s\rangle$ the domain mean of the pressure extrapolated to the ground, an exact sum. The surface pressure then follows the file within about ten minutes. The correction that brings the mass there is uniform in $\pi'$,
+so it changes neither $\theta$ nor the horizontal pressure gradients. The air that is added or taken away carries its vapour and energy, which a budget of the column has to count:
+\fn{cm1out_stats.nc} then has \fn{dry_mass} and \fn{psfc_mean}.
+
+\impl{driver/cm1k_time_varying.cpp}{TimeVaryingForcing::update_mass, TimeVaryingForcing::update_above}
+\impl{dynamics/cm1k_dyncore.cpp}{Dyncore::mean_surface_pressure}
 \impl{driver/cm1k_time_varying.cpp}{TimeVaryingForcing::initialize, TimeVaryingForcing::prepare, TimeVaryingForcing::update_forcing, TimeVaryingForcing::add_tendencies (kernel "nudging")}
 \impl{share/cm1k_profile_file.cpp}{ProfileFile::read, SeriesFile::read_columns, interpolate_height, time_interval}
 
@@ -150,7 +164,7 @@ z_k = z_{k-1} + \frac{R_d}{g}\,\frac{T_{v,k-1}+T_{v,k}}{2}\,\ln\frac{p_{k-1}}{p_
 \end{gather}
 Here $q$ is taken as a specific humidity, and $\theta$ as constant between the ground and the lowest level. By default \fn{divT} and \fn{divq} are the horizontal advection and $\omega$ acts as subsidence in cm1k;
 \fn{--advection total} takes the total advection instead and sets $w_\mathrm{ls}=0$. Below the lowest level of the file $w_\mathrm{ls}$ falls linearly to zero at the ground and the other profiles are constant. If the file
-holds cloud water (or with \fn{--liquid}) the sounding is written as $\theta_l$ and $q_t$. The other options (geostrophic wind, nudging times, SST from a separate file, surface fluxes, steady forcing) and the open question of whether
+holds cloud water (or with \fn{--liquid}) the sounding is written as $\theta_l$ and $q_t$. The other options (geostrophic wind, nudging times, SST from a separate file, surface fluxes, steady forcing, \fn{--surface-pressure} for \fn{ps_tv.dat}, \fn{--track} for \fn{sun_tv.dat}) and the open question of whether
 $q$ is a specific humidity are in \fn{docs/IOP.md}.
 
 \noindent{\small Code: \fn{scripts/iop/iop2cm1k.py}, \fn{class Column} (heights, $\theta$, density) and \fn{main} (tendencies); tests in \fn{scripts/iop/test_iop2cm1k.py}.}

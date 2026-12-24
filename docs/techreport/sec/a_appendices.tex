@@ -24,8 +24,8 @@ Restart & same bits as an uninterrupted run, any rank count, CPU to GPU & 05\\
 AMD MI250X (HIP) & the Fortran's bits for BOMEX, RICO and an ice supercell & 09\\
 Output files & every shared snapshot variable within CM1's write rounding; statistics within $10^{-5}$ & 06\\
 SS11 (\nl{testcase=16}) & identical on CPU and A100, also in double precision; a free run of 80\,h on the CPU & 14\\
-MAGPIE composite (17) & identical on CPU, also in double precision, 32$\times$32 columns, up to a model hour in single precision; on GPUs only with made-up inputs, against the CPU & 17\\
-DYCOMS RF01, RF02 (4, 5) & identical on MI250X in both precisions up to 1800 steps; on CPU up to step 900 (single) and 20 (double) & 19\\
+MAGPIE composite (17) & identical on CPU, also in double precision, 32$\times$32 columns, up to a model hour in single precision; MI250X in single precision has the CPU's checksums (120 steps) & 17\\
+DYCOMS RF01, RF02 (4, 5) & identical on MI250X in both precisions up to 1800 steps; on CPU up to step 900 (single); in double precision at every hourly output of RF02's 6\,h and to 2.9\,h of RF01 & 19\\
 LBA (20) & identical on CPU, also in double precision, up to 1,020 steps with rain and graupel; MI250X in single precision has the CPU's checksums & 20\\
 \bottomrule
 \end{tabular}
@@ -36,10 +36,11 @@ dry-mass sum, whose order depends on the loop and the decomposition, introduces 
 differences; with the same exact sum patched into the Fortran (\fn{oracle/exact_mass.patch}) the
 double-precision runs are identical as well (report 04), since 20 Dec 2026 also on an A100 and an
 MI250X, where \fn{libm} gives glibc's bits in double precision too (reports 12 and 09). Double
-precision has not yet been run at full size.
+precision has not yet been run on the 200\,km domain.
 
-Not compared with the Fortran, because it has no such option or was not run: surface fluxes from a file (\nl{do_sfcflux_tv}), whose tests compare it with the formulas of \S\ref{sec:most}, and
-the made-up inputs with which cases on GPUs were compared to the CPU only. Compared, with the same bits, but recorded in the work log of 23 December 2026 and the commit \fn{9a691fe} instead of a report: \nl{psolver=2}, \nl{idiss=1},
+Not compared with the Fortran, because it has no such option or was not run: surface fluxes from a file (\nl{do_sfcflux_tv}), whose tests compare it with the formulas of \S\ref{sec:most}; the options of cm1k's own in Table~\ref{tab:options}, which have
+unit tests and leave the reference bits unchanged when off; and the flowers, ASTEX, GATE, RCE and MAGIC cases, which CM1 does not have. The tests of those are the papers. GATE at 1600 to 400\,m rains 11.7 to 13.5\,mm/day over hours 12 to 24, where
+Khairoutdinov et al.\ (2009) have 12.2, with a latent heat flux of 55 to 57\,W/m$^2$ (56) and a CAPE 5 to 9\% lower (report 18, one run each); the budget nearly fixes the rain, so its mean is a weak test. ASTEX has not yet been run to its 40\,h, nor RCE to equilibrium. Compared, with the same bits, but recorded in the work log of 23 December 2026 and the commit \fn{9a691fe} instead of a report: \nl{psolver=2}, \nl{idiss=1},
 nudging of the vapour, parcels, and centred advection.
 
 The BOMEX and RICO statistics of cm1k on an A100 equal those of the Fortran with the same random
@@ -85,14 +86,15 @@ reported there kept every bit of the result.
   the cloud of the sounding; 0 starts it without cloud water, as CM1 did before.
 \item \textbf{\nl{fix_clip_water=1}}, the default as in cm1-ucla since \fn{c07c3ce}: with Morrison, negative condensate is
   filled from the vapour of its point before the clipping; 0 keeps CM1's clipping, which makes water.
-\item \textbf{Changes that are off by default}: \nl{fix_wdiff}, \nl{fix_top_subsidence}, \nl{tke_shear}
+\item \textbf{Changes that are off by default}: \nl{fix_wdiff}, \nl{fix_top_subsidence}, \nl{fix_bomex_cooling}, \nl{tke_shear}, \nl{rain_fall}
   and \nl{rad_index_seeds} (Table~\ref{tab:options}).
   With them off, cm1k matches cm1-ucla bit for bit.
 \item \textbf{RRTMG stops} (\fn{kTropopause}) where the Fortran would pick a layer silently when
   pressure rises with height near 96\,hPa.
 \item \textbf{Restart files} are cm1k's own: one CDF-5 file, or several with \fn{--restart-files}, independent of the decomposition,
   with per-array checksums. CM1's restart files (\nl{irst=1}) are not read.
-\item \textbf{Options that CM1 does not have}: surface fluxes from a file (\nl{do_sfcflux_tv}), a height below which \nl{do_lsnudge} does not act (\nl{lsnudge_zmin}),
+\item \textbf{Options that CM1 does not have}: surface fluxes from a file (\nl{do_sfcflux_tv}), a height below which \nl{do_lsnudge} does not act (\nl{lsnudge_zmin}), surface pressure, position of the sun and the air above the model top from files (\nl{do_ps_tv}, \nl{do_sun_tv}, \nl{do_rad_tv}),
+  albedo, emissivity, gases and ozone for RRTMG (\nl{sfc_albedo}, \nl{co2_ppm}, \nl{rad_rcemip_ozone}, \nl{rad_no_cfc} etc.), \nl{sfc_z0h}, \nl{sfc_min_wind}, \nl{sfc_qsat_factor}, files of maps (\nl{maps_frq}),
   parcels placed by the namelist (\nl{prcl_*}), budgets by process (\nl{budgets}), maps (\nl{output_maps}) and a directory for the input files (\nl{input_dir}).
 \item \textbf{Radiation after the surface}: cm1k runs the surface scheme first, so where the sea-surface temperature changes in time it keeps the temperature from before the update for the radiation, as CM1 has it.
 \item \textbf{DYCOMS inversion height}: when no level, or the uppermost, has more than 8\,g/kg of total water, the Fortran interpolates with the ghost level below the ground or above the top, whose total water it has not set; cm1k then puts $z_i$ at 0 or at the model top.

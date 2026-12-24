@@ -94,6 +94,7 @@ struct Params {
   Real vsgd;            // subgrid gustiness of coarse grids (Mahrt and Sun 1995)
   Real qsat_factor = 1; // saturation specific humidity over the sea relative to fresh water
   Real z0h;             // roughness length for heat and moisture; 0: that of the scheme
+  Real min_wind = 0.1_r; // m/s, floor of the wind that makes the fluxes (0.1 in WRF)
   bool set_znt;         // keep znt instead of the Charnock relation
 };
 
@@ -136,7 +137,7 @@ KOKKOS_INLINE_FUNCTION Output column(const Tables& f, const Params& c, const Inp
   const Real vconv = Kokkos::sqrt(dthvm);
   Real wspd = Kokkos::sqrt(a.u*a.u+a.v*a.v);
   wspd = Kokkos::sqrt(wspd*wspd+vconv*vconv+c.vsgd*c.vsgd);
-  wspd = Kokkos::fmax(wspd, 0.1_r);
+  wspd = Kokkos::fmax(wspd, c.min_wind);
   Real br = govrth*za*dthvdz/(wspd*wspd);
   if (mol < 0.0_r) br = Kokkos::fmin(br, 0.0_r);
   o.wspd = wspd;

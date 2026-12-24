@@ -33,8 +33,10 @@ What each part computes, equation by equation with the function that does it, an
 | MAGPIE composite, forcing from files that vary in time | 17 | unpublished, not in this repository: [MAGPIE.md](docs/MAGPIE.md) | [17](docs/reports/17_magpie.md) |
 | LBA, shallow to deep convection over land | 20 | cm1-ucla `les_LBA`, `scripts/deepening/make_lba.sh` | [20](docs/reports/20_lba.md) |
 | No forcing of its own: a sounding file, and forcing from files if wanted | 0 | your own; [MAGPIE.md](docs/MAGPIE.md) has the file formats | |
-| Subsiding shells of Mulhern et al. (2026) | 0 | `scripts/shells/` | |
+| Subsiding shells of Mulhern et al. (2026) | 0 | `scripts/shells/` | [22](docs/reports/22_subsiding_shells.md) |
 | MAGIC Leg 15A, and other cases of E3SM's library (IOP files) | 17, with the files of the case | `scripts/magic/make_case.sh`; `scripts/iop/iop2cm1k.py`, [IOP.md](docs/IOP.md) | |
+| EUREC4A flowers of 2 February 2020 (Raghunathan et al. 2025), 83 h | 0 | `scripts/flowers/make_case.py`, with the forcing file of their archive | |
+| GATE giga-LES (Khairoutdinov et al. 2009); radiative-convective equilibrium (RCEMIP) | 0 | `scripts/gate_rce/make_case.py gate` or `rce` | [18](docs/reports/18_gate_rce.md) |
 | ASTEX (GASS/EUCLIPSE), drizzling stratocumulus to cumulus over 40 h | 17, with the files of the case | `scripts/astex/make_case.py` | [21](docs/reports/21_astex.md) |
 
 MAGPIE has the Fortran's bits on a CPU, and the same checksums on Frontier's GPUs and CPUs; a 51 km pilot at 20 m ran for twelve model hours.

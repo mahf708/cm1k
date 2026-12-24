@@ -30,6 +30,10 @@ Means over hours 3-6 (BOMEX) and 20-24 (RICO).
 | Surface rain (mm/day) | 0.074 | 0.074 | 0.067 ± 0.028 (0.029 to 0.144) | 0 to 1.1 (Table 3: 0 to 31 W/m²) |
 | Rain starts (h): 0.01 mm has fallen | 22.6 | 22.6 | 19.9 ± 1.7 (16.2 to 22.9) | not given |
 
+Note of 24 Dec 2026: these BOMEX runs, Fortran and cm1k, have less radiative cooling than the published case. CM1 lets the -2 K/day fall to 0 between 1500 and 2100 m;
+Siebesma et al. (2003, Table B1) end it at 3000 m, which gives 25% more cooling in the column. `fix_bomex_cooling = 1` in cm1k has the published profile.
+It does not matter for cm1k against the Fortran, but it may for the last column of the BOMEX rows.
+
 Origin: computed by `oracle/ensemble_stats.py` from `cm1out_diag.nc` (every 60 s;
 `qcfrac_col`, `lwp`, `qcfrac`, `tke_res_zf + tke_sgs`, `rwp`, `rain`). Runs: `W/cases/runs/gpu_a/full_*_sp`
 and `W/runs/ens/` ([report 00](00_fortran_ensembles.md)); W is in [LOCATIONS.md](../LOCATIONS.md).

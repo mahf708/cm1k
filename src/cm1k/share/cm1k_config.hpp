@@ -24,6 +24,7 @@ struct Config {
   int psolver = 3;          // acoustic steps: 2 explicit, 3 implicit in the vertical (dynamics/cm1k_sound.hpp)
   int idiss = 0;            // 1: dissipated sub-grid TKE heats the air
   double tapfrq = 0, rstfrq = 0, statfrq = 0, diagfrq = 0;
+  double maps_frq = 0;   // &cm1k, s: files with the 2-d fields alone; does not change the time step. 0: none
   Real timax = 0, run_time = -999;   // end of the run (s): timax, or run_time after the start of this leg if > 0
   double end_time(double start) const { return run_time > 0 ? start+double(run_time) : double(timax); }
   Real viscosity = 0, pr_num = 1;
@@ -45,17 +46,23 @@ struct Config {
   // Shear production of sub-grid TKE. 0: stress times strain rate where the stresses are, then averaged
   // (r21.0, cm1-ucla); 1: viscosity at the w level times averaged squared strain (CM1 to r19, and from r21.1)
   int tke_shear = 0;
+  // Morrison: fall of rain. 0: 842*D**0.8 (CM1); 1: the formula that belongs to irain; 2: Beard (1976)
+  int rain_fall = 0;
   // corrections of CM1's formulas (docs/reports/04_turbulence_surface.md)
   bool fix_wdiff = false;             // vertical diffusion of w with the vertical viscosity (tconfig = 2)
   bool fix_free_slip = true;          // no stress at a free-slip boundary (cm1-ucla 1915afa); 0: that of the level next to it
   bool fix_clip_water = false;        // Morrison: negative condensate is refilled from the vapour of its point, energy kept (issue 41); on by default with ptype = 5 (cm1-ucla c07c3ce)
   int fix_top_subsidence = 0;         // 1: large-scale subsidence brings the start profile in at the top; CM1 has no inflow there, and differences at the top grow. 2: the targets of lsnudge_tv.dat come in
+  bool fix_bomex_cooling = false;     // testcase = 3: the radiative cooling ends at 3000 m, as in Siebesma et al. (2003); CM1: 2100 m
   bool fix_calm_znt = true;           // set_ust = 1: roughness at most the height of the lowest level (cm1-ucla 1915afa)
   bool fix_cloud_start = false;       // isnd = 16 only, there on by default (cm1-ucla f18f4d5): the first state has the cloud of the sounding; 0: none
 
   // Morrison microphysics (ptype = 5): 0 graupel, 1 hail; warm rain of
   // 0 Khairoutdinov-Kogan, 1 Seifert-Beheng; droplet number (cm-3)
   int ihail = 1, irain = 0;
+  bool subcloud_homog = false;        // do_subcloud_homog: rain evaporation and its cooling spread evenly over each level below cloud base
+  bool fix_homog_means = false;       // cm1k option, do_subcloud_homog: the level means go straight to theta, the Exner function and vapour
+  bool homog_vapour = true;           // cm1k option: 0 spreads only the cooling, and the vapour stays where the rain evaporated
   Real ndcnst = 0;
 
   bool use_tke() const { return cm1setup == 1 && sgsmodel == 1; }
@@ -65,6 +72,7 @@ struct Config {
   std::shared_ptr<const ProfileFile> lsforce_tv, lsnudge_tv, lsnudge_rate;   // do_lsforce_tv; do_lsnudge_tv: targets, rates
   std::shared_ptr<const ProfileFile> radheat_tv;                             // do_radheat_tv (not in CM1): radiative heating, K/s
   std::shared_ptr<const SeriesFile> sst_tv;                                  // do_sst_tv
+  std::shared_ptr<const SeriesFile> ps_tv;                                   // do_ps_tv (not in CM1): domain mean of the surface pressure, Pa
   std::shared_ptr<const SeriesFile> shflx_tv, lhflx_tv;                      // do_sfcflux_tv (not in CM1): surface fluxes, W/m2
 
   // water species (param.F): q(:,:,:,n), n = 1..numq; liquid nql1..nql2, ice nqs1..nqs2
@@ -105,6 +113,7 @@ struct Config {
     Real tsk0 = 0;            // sea-surface temperature
     Real qsat_factor = 1;     // sfc_qsat_factor: saturation specific humidity over the sea relative to fresh water (salt: 0.98)
     Real z0h = 0;             // sfc_z0h (&cm1k), sfcmodel = 3: roughness length for heat and moisture; 0: that of the scheme
+    Real min_wind = 0.1_r;    // sfc_min_wind, m/s: floor of the wind that makes the fluxes, sfcmodel = 3 only
   } surface;
   // RRTMG (radiation/cm1k_radiation.hpp); read if radopt = 2
   struct Radiation {
@@ -118,6 +127,11 @@ struct Config {
     Real co2_ppm = -1, ch4_ppm = -1, n2o_ppm = -1;      // by volume; negative: CM1's (CO2 from the year)
     bool full_sun = true;        // rad_full_sun (&param11 of cm1-ucla, default 1; rrtmg::Rrtmg::Options)
     bool fix_swddni = false;     // retired 22 Dec 2026 (no effect but a warning): swddni is bounded
+    bool fixed_sza = false;      // rad_fixed_sza: the sun stands at sza_deg (rad_sza_deg) all the time
+    Real sza_deg = 0;
+    Real fixed_solcon = 0;       // rad_fixed_solcon, W/m2: with fixed_sza, if positive, in place of the date's
+    bool rcemip_ozone = false;   // rad_rcemip_ozone (&cm1k): ozone of Wing et al. (2018); CM1: the annual mean of O3DATA
+    bool no_cfc = false;         // rad_no_cfc (&cm1k): no CCl4 and CFCs in the longwave
     bool index_seeds = false;    // rad_index_seeds = 1: cloud samples from the column's number, not from its pressure
     bool keep_cldfra = false;    // 3-d cloud fraction for the snapshots (output_radten_cldfra = 1)
     double scratch_gib = 4.0;
