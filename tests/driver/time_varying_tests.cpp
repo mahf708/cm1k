@@ -340,7 +340,8 @@ TEST_CASE("Sea surface and trace gases: CM1's values unless set, and each option
     REQUIRE(salt > 0.8*fresh);
     REQUIRE(salt < 0.98*fresh);                      // the vapour of the air stays the same
   }
-  for (const auto& [k, v] : {std::pair<const char*, const char*>{"sfc_albedo", "6.0"}, {"sfc_emiss", "-0.1"}, {"sfc_qsat_factor", "98.0"}, {"co2_ppm", "-1.0"}}) {
+  const std::pair<const char*, const char*> bad[] = {{"sfc_albedo", "6.0"}, {"sfc_emiss", "-0.1"}, {"sfc_qsat_factor", "98.0"}, {"co2_ppm", "-1.0"}};
+  for (const auto& [k, v] : bad) {
     INFO(k);
     REQUIRE_THROWS(run({{k, v}}));
   }

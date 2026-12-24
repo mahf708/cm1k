@@ -100,7 +100,8 @@ Config::Radiation read_radiation(const Config& c, const Namelist& nl) {
   r.keep_cldfra = nl.geti("output_radten", 0) >= 1 && nl.geti("output_radten_cldfra", 0) >= 1;
   r.albedo = nl.getr("sfc_albedo", r.albedo); r.emiss = nl.getr("sfc_emiss", r.emiss);
   if (!(r.albedo >= 0.0_r && r.albedo <= 1.0_r && r.emiss >= 0.0_r && r.emiss <= 1.0_r)) throw std::runtime_error("cm1k: sfc_albedo and sfc_emiss must be 0 to 1");
-  for (auto [name, x] : {std::pair<const char*, Real*>{"co2_ppm", &r.co2_ppm}, {"ch4_ppm", &r.ch4_ppm}, {"n2o_ppm", &r.n2o_ppm}}) {
+  const std::pair<const char*, Real*> gases[] = {{"co2_ppm", &r.co2_ppm}, {"ch4_ppm", &r.ch4_ppm}, {"n2o_ppm", &r.n2o_ppm}};   // a named array: for nvcc
+  for (const auto& [name, x] : gases) {
     if (!nl.has(name)) continue;
     *x = nl.getr(name);
     if (!(*x >= 0.0_r && *x <= 1.0e4_r)) throw std::runtime_error(std::string("cm1k: ") + name + " must be 0 to 10000 (parts per million by volume)");
