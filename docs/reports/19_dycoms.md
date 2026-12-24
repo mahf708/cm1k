@@ -88,9 +88,11 @@ The numbers of the papers were read from the PDFs by a tool, not checked by eye.
 
 ## Where RF02 loses its rain
 
-Too little rain forms in the cloud, about five times too little; evaporation is not the main cause. We found no error in the rain scheme that explains it. The likeliest reason is the case itself: the flight crossed
-heavily raining open cells and lightly raining closed ones, and the case starts from their average. Ackerman et al. (2009) say so, and expect a mismatch even from a perfect model, because drizzle is not linear in droplet
-number and water path; more than half of their models have much less rain at cloud base than measured. We have not simulated the two populations separately.
+Too little rain forms in the cloud, about five times too little; evaporation is not the main cause. We found no error in the rain scheme that explains it.
+One possible reason is the case itself: the flight crossed heavily raining open cells and lightly raining closed ones, and the initial temperature and moisture are their average. Ackerman et al. (2009) say so, and expect a
+mismatch even from a perfect model; more than half of their models have much less rain at cloud base than measured. Droplet number does not support this explanation: it was 54 to 56 per cm3 in the open cells and 60 to 80 in
+the closed ones (their Table 1), and the case already uses the open-cell value. What remains is moisture. The papers we could read call the open cells colder and moister below cloud but give no numbers and no separate
+soundings, so the two populations cannot be set up as two cases.
 
 What was checked:
 
@@ -185,5 +187,5 @@ Runs of these two sections: `/lustre/orion/cli115/proj-shared/mahf708/cm1k/dycom
 ## What stays open
 
 - `budgets = 1`: the energy budget has a residual for these two cases, because their latent heat does not change with temperature (`lv2 = 0`) while the budget's formula assumes the usual constants. The water budget closes.
-- RF02 as two cases, open and closed cells, each with its own droplet number and moisture: the direct test of the explanation above. It needs the measurements of the two populations.
+- How much moister than the mean the air must be for the observed rain in RF02: sensitivity runs are under way. Separate runs of open and closed cells would need their soundings from the flight data.
 - `ptype = 6`: no `rain` field, and no fall speed.
