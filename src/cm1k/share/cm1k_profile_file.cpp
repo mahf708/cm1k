@@ -127,17 +127,19 @@ ProfileFile ProfileFile::read(const std::string& path, const std::vector<std::st
   return p;
 }
 
-SeriesFile SeriesFile::read(const std::string& path, const std::string& name) {
+std::vector<SeriesFile> SeriesFile::read_columns(const std::string& path, const std::vector<std::string>& names) {
   Reader r(path);
-  SeriesFile s;
+  std::vector<SeriesFile> s(names.size());
   r.text("the title");
   const int nt = r.counts("nt", 1)[0];
   if (nt < 2) r.fail("nt must be at least 2");
-  r.names({"t", name});
+  std::vector<std::string> header{"t"};
+  header.insert(header.end(), names.begin(), names.end());
+  r.names(header);
   for (int n = 0; n < nt; ++n) {
-    const auto v = r.numbers("row " + std::to_string(n + 1), 2);
-    if (n > 0 && !(v[0] > s.t.back())) r.fail("the times must increase");
-    s.t.push_back(v[0]); s.x.push_back(v[1]);
+    const auto v = r.numbers("row " + std::to_string(n + 1), 1 + names.size());
+    if (n > 0 && !(v[0] > s[0].t.back())) r.fail("the times must increase");
+    for (std::size_t c = 0; c < s.size(); ++c) { s[c].t.push_back(v[0]); s[c].x.push_back(v[c + 1]); }
   }
   r.end("row (nt = " + std::to_string(nt) + ")");
   return s;
@@ -145,6 +147,10 @@ SeriesFile SeriesFile::read(const std::string& path, const std::string& name) {
 
 double ProfileFile::checksum() const { return hash({&z, &t, &x}); }
 double SeriesFile::checksum() const { return hash({&t, &x}); }
+double SeriesFile::at(double time, const std::string& what) const {
+  const auto [n, a] = time_interval(t, time, what);
+  return x[std::size_t(n)] + a*(x[std::size_t(n) + 1]-x[std::size_t(n)]);
+}
 
 double interpolate_height(const std::vector<double>& z, const double* p, double zt) {
   std::size_t j = 0;

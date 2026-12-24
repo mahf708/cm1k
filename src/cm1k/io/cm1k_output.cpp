@@ -411,7 +411,7 @@ void Output::put_config(NcFile& f) const {
   // other settings that CM1 does not have, if on
   const std::pair<const char*, bool> settings[] = {{"rad_index_seeds", c.radiation.index_seeds}, {"budgets", c.budgets}, {"tke_shear", c.tke_shear == 1},
       {"fix_wdiff", c.fix_wdiff}, {"fix_top_subsidence", c.fix_top_subsidence},
-      {"do_lsforce_tv", bool(c.lsforce_tv)}, {"do_lsnudge_tv", bool(c.lsnudge_tv)}, {"do_sst_tv", bool(c.sst_tv)}, {"snd_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}};
+      {"do_lsforce_tv", bool(c.lsforce_tv)}, {"do_lsnudge_tv", bool(c.lsnudge_tv)}, {"do_sst_tv", bool(c.sst_tv)}, {"do_sfcflux_tv", bool(c.shflx_tv)}, {"snd_thl_qt", !c.sounding.empty() && c.sounding.thetal_qt}};
   for (const auto& [n, on] : settings) if (on) f.att(G, n, 1);
   // on by default since cm1-ucla 1915afa: always written
   f.att(G, "fix_free_slip", int(c.fix_free_slip));

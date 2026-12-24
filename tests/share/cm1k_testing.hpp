@@ -124,6 +124,17 @@ inline Namelist shells_case(int nx, int ny) {
   return nl;
 }
 
+// Convection over land (testcase = 20, LBA): surface fluxes prescribed in W/m2 with sfcmodel = 5, nudging of the wind.
+// The sounding and the nudging profile are the made-up ones of shells_case.
+inline Namelist lba_case(int nx, int ny) {
+  Namelist nl = shells_case(nx, ny);
+  const std::pair<const char*, const char*> kv[] = {{"testcase", "20"}, {"psolver", "3"}, {"idiss", "0"}, {"bbc", "3"}, {"irdamp", "2"}, {"iprcl", "0"},
+    {"isfcflx", "1"}, {"sfcmodel", "5"}, {"lu0", "13"}, {"set_flx", "0"}, {"cnst_ust", "0.25"}, {"do_lsnudge_u", ".true."}, {"do_lsnudge_v", ".true."},
+    {"do_lsnudge_qv", ".false."}, {"lsnudge_tau", "3600.0"}, {"lsnudge_zmin", "0.0"}};
+  for (const auto& x : kv) nl.set(x.first, x.second);
+  return nl;
+}
+
 // testcase = 17 with made-up profiles (tests/share/tv): theta and vapour from input_sounding, forcing, nudging and
 // SST from files that change with time, moving grid. The case itself needs files that are not public (docs/MAGPIE.md).
 inline Namelist tv_case(int nx, int ny) {
