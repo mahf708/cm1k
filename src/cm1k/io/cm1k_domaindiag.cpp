@@ -222,8 +222,9 @@ SeriesList domain_diagnostics(Model& m, const Namelist& nl) {
     }
     auto sum = r.get();
     sum_over_ranks(d, sum);
+    const auto computed = [&](const std::string& f) { return m.config().surface.sfcmodel != 5 || (f != "t2" && f != "q2" && f != "th2"); };   // cm1most: no 2 m values
     for (size_t n = 0; n < std::size(surface); ++n)
-      if (const auto& x = surface[n]; f2.count(x.field)) scalar(x.name, x.long_name, x.units, sum[n].v[0] / points, x.former);
+      if (const auto& x = surface[n]; f2.count(x.field) && computed(x.field)) scalar(x.name, x.long_name, x.units, sum[n].v[0] / points, x.former);
   }
   if (SurfaceHeatFluxes::available(m.fields())) {
     const auto h = SurfaceHeatFluxes::of(m);

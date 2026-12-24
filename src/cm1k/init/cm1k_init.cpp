@@ -65,7 +65,7 @@ InitConfig InitConfig::from_namelist(const Namelist& nl, const Config& c) {
   ic.stretch_z = nl.geti("stretch_z");
   // base.F: testcase 11 changes the sounding of isnd = 19; the other
   // testcases have forcing that is not ported
-  if (c.testcase != 0 && c.testcase != 3 && c.testcase != 4 && c.testcase != 5 && c.testcase != 7 && c.testcase != 16 && c.testcase != 17) unported("initial state of testcase = " + std::to_string(c.testcase) + " (only 0, 3, 4, 5, 7, 16 and 17)");
+  if (c.testcase != 0 && c.testcase != 3 && c.testcase != 4 && c.testcase != 5 && c.testcase != 7 && c.testcase != 16 && c.testcase != 17 && c.testcase != 20) unported("initial state of testcase = " + std::to_string(c.testcase) + " (only 0, 3, 4, 5, 7, 16, 17 and 20)");
   if (ic.isnd != 7 && ic.isnd != 15 && ic.isnd != 16 && ic.isnd != 19 && ic.isnd != 20) unported("isnd = " + std::to_string(ic.isnd) + " (only 7, 15, 16, 19 and 20)");
   const bool dycoms = c.testcase == 4 || c.testcase == 5;
   if (dycoms != (ic.isnd == 15)) unported("testcase = " + std::to_string(c.testcase) + " with isnd = " + std::to_string(ic.isnd) + " (4 and 5 go with 15)");
@@ -393,7 +393,7 @@ void init_forcing(const Config& c, const Constants& cst, const Grid& g, Forcing&
       wprof(k) = std::min(1.84e-6_r*(c.sounding.p_sfc-p), 0.0180_r);    // Pa/s
       wprof(k) = wprof(k)/(-rf0(k)*cst.g);
     }
-  } else if (c.testcase != 0 && c.testcase != 17) {   // these two: the initial wind and nothing else, or lsforce_tv.dat (driver/cm1k_time_varying.hpp)
+  } else if (c.testcase != 0 && c.testcase != 17 && c.testcase != 20) {   // these: the initial wind and nothing else, or lsforce_tv.dat (driver/cm1k_time_varying.hpp)
     unported("forcing of testcase = " + std::to_string(c.testcase));
   }
   for (int k = kb; k <= ke; ++k) { ug(k) = ug(k)-c.umove; vg(k) = vg(k)-c.vmove; }
@@ -452,9 +452,9 @@ void init_fields(const InitConfig& ic, const Config& c, const Constants& cst, co
   if (ic.irandp == 1) {
     // init3d.F draws `draws` numbers for every point (ii,jj) = 0:nx+1, 0:ny+1 (testcase 0: to nx+2, ny+2)
     // of the whole domain on each level up to `ztop`, i fastest
-    const bool plain = c.testcase == 0, pair = c.testcase == 3 || c.testcase == 17;      // BOMEX and MAGPIE: vapour too
+    const bool plain = c.testcase == 0, pair = c.testcase == 3 || c.testcase == 17 || c.testcase == 20;      // BOMEX, MAGPIE and LBA: vapour too
     const Real ztop = ic.pert_ztop >= 0 ? ic.pert_ztop : plain ? zh(nk) : c.testcase == 3 ? 1600.0_r : 1000.0_r;   // 17 has no default: from_namelist
-    const Real amplitude = ic.pert_th_amp >= 0 ? ic.pert_th_amp : plain ? 0.25_r : 0.10_r, qamplitude = ic.pert_qv_amp >= 0 ? ic.pert_qv_amp : pair ? 0.025_r : 0.0_r;
+    const Real amplitude = ic.pert_th_amp >= 0 ? ic.pert_th_amp : plain ? 0.25_r : 0.10_r, qamplitude = ic.pert_qv_amp >= 0 ? ic.pert_qv_amp : c.testcase == 20 ? 0.1_r : pair ? 0.025_r : 0.0_r;
     const bool two = pair || qamplitude > 0.0_r;
     const std::uint64_t draws = two || plain ? 2 : 1, edge = plain ? 3 : 2;
     const std::uint64_t row = (std::uint64_t(d.nx) + edge) * draws;

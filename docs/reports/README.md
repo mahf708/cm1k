@@ -21,6 +21,7 @@
 | [16](16_moving_grid.md) Moving grid | Why does a moving grid give more cloud water? | on a fixed grid the 5th-order scheme diffuses the short eddies along the wind (Fortran budgets and spectra); at 9th order the fixed and the moving grid have the same liquid water, and it is the horizontal order that does it (two members) |
 | [17](17_magpie.md) MAGPIE | Does the composite case run, with the Fortran's bits? | yes on a CPU, in both precisions, also with forcing that changes in time; with made-up inputs GPUs give the bits of the CPU |
 | [19](19_dycoms.md) DYCOMS-II RF01, RF02 | Do the two stratocumulus cases run, with the Fortran's bits? | yes, on CPUs and GPUs; three settings of the Fortran's RF01 differ from the paper; six-hour runs queued |
+| [20](20_lba.md) LBA | Does shallow-to-deep convection over land run, with the Fortran's bits? | yes, in both precisions, with storms |
 
 Later reports correct earlier ones; a correction is marked with its date or a link in the earlier report.
 

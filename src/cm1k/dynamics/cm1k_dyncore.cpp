@@ -94,7 +94,7 @@ void Dyncore::begin_tendencies() {
   const auto ua = m_s.ua, va = m_s.va, wa = m_s.wa, tha = m_s.tha;
   const auto u0 = m_g.u0, v0 = m_g.v0, tauh = m_g.tauh, taus = m_g.taus, tauf = m_g.tauf;
   m_t.qten.fill(0.0_r);
-  if (m_c.irdamp == 2 || m_c.lsnudge_tv) m_means.compute(m_c, m_d, m_g, m_s);
+  if (m_c.irdamp == 2 || m_c.lsnudge_tv || m_c.nudging.on) m_means.compute(m_c, m_d, m_g, m_s);
   if (m_c.irdamp == 2) {                           // toward the domain means
     const Real rdalpha = m_c.rdalpha;
     const auto uavg = m_means.u, vavg = m_means.v, thavg = m_means.th, th0 = m_g.th0;

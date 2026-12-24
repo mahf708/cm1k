@@ -66,14 +66,18 @@ z wls thl_adv qt_adv u_adv v_adv ug vg
 | `lsnudge_tv.dat` (nt >= 2) | `th qv u v` | K, kg/kg, m/s, m/s |
 | `lsnudge_tv_rate.dat` (nt = 1) | `rate_th rate_qv rate_u rate_v` | 1/s, not negative |
 | `sst_tv.dat`: title, `nt`, `t tsk`, then one line per time | | s, K |
+| `sfcflux_tv.dat`: title, `nt`, `t shflx lhflx`, then one line per time | | s, W/m2, W/m2 (positive upward) |
 
 `lsforce_tv.dat`: `wls` is the subsidence (m/s, negative downward), `thl_adv` (K/s) and `qt_adv` (kg/kg/s) go to theta and vapour, `u_adv` and
 `v_adv` are m/s2, `ug` and `vg` the geostrophic wind (m/s). All winds are relative to the ground; cm1k subtracts `umove` and `vmove`.
 
-Made-up examples, linear in height, are in `tests/share/tv/`.
+`sfcflux_tv.dat` is read with `do_sfcflux_tv = .true.` in `&param23`, which is not in CM1. It needs `sfcmodel = 5` (friction velocity from similarity theory, with the
+roughness `cnst_znt` or that of `lu0`) or `sfcmodel = 1` with `set_flx = 1`, and `testcase` 0 or 17 ([report 20](reports/20_lba.md)).
+
+Made-up examples, linear in height, are in `tests/share/tv/`; `sfcflux_tv.dat` in `tests/share/shells/`.
 
 - **Height:** linear, once, in double precision; no extrapolation. A file must reach from the lowest to the highest scalar level.
-- **Time:** linear between two times of the file, at the start of each step for forcing and targets, at its end for the SST. At a time of the file, exactly
+- **Time:** linear between two times of the file, at the start of each step for forcing and targets, at its end for the SST and the surface fluxes. At a time of the file, exactly
   its profile. The file must cover the run up to `timax`, or the run stops at the start.
 - **Nudging:** `-rate (<X> - target)`, the same at all points of a level, with the domain mean `<X>` at the start of the step. A run stops if the
   largest rate times the time step exceeds 1. With nudging, `irdamp = 1` becomes 2: the damping layer pulls to the domain mean, not to the initial state.
