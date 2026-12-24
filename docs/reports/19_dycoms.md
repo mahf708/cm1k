@@ -88,9 +88,22 @@ The numbers of the papers were read from the PDFs by a tool, not checked by eye.
 
 ## Where RF02 loses its rain
 
-Too little rain forms in the cloud, about five times too little; evaporation is not the main cause, and why formation is short is open. Morrison's drizzle does fall too fast. With accurate speeds (`rain_fall = 2`)
-the share that evaporates becomes the observed one and the surface rain two to three times larger, but the flux in the cloud hardly changes with the shipped rates (0.25 to 0.28 mm/day). The published speeds
-(`rain_fall = 1`) give more rain in the cloud largely because they are too slow. No set-up tested here matches rain at cloud base, rain at the surface and entrainment together.
+Too little rain forms in the cloud, about five times too little; evaporation is not the main cause. We found no error in the rain scheme that explains it. The likeliest reason is the case itself: the flight crossed
+heavily raining open cells and lightly raining closed ones, and the case starts from their average. Ackerman et al. (2009) say so, and expect a mismatch even from a perfect model, because drizzle is not linear in droplet
+number and water path; more than half of their models have much less rain at cloud base than measured. We have not simulated the two populations separately.
+
+What was checked:
+
+- **Fall speed of drizzle:** too fast in Morrison, but not the cause. With accurate speeds (`rain_fall = 2`) the evaporated share becomes the observed one and the surface rain two to three times larger; the flux in the cloud
+  goes from 0.25 to 0.28 mm/day with the shipped rates. The published speeds (`rain_fall = 1`) give more largely because they are too slow.
+- **Collection (accretion):** right. On our own fields full drop spectra collect 0.30 to 0.34 mm/day where Khairoutdinov-Kogan has 0.25, and 0.15 to 0.16 where Seifert-Beheng has 0.15.
+- **New drizzle (autoconversion):** not short for the spectra measured. Full spectra on our fields give 0.02, 0.19, 0.33 and 0.50 mm/day for relative dispersions of the droplet radius of 0.15, 0.25, 0.30 and 0.35; the schemes give
+  0.12 and 0.09. Ackerman et al. put the droplet spectra of RF02 at a geometric standard deviation near 1.2, which is a dispersion of 0.18 (the case prescribes 1.5, 0.42, for the droplets' fall).
+- **A too even cloud:** no. The water path has a standard deviation of 51 g/m2 and the depth of 80 m, the same in boxes of 6.4, 12.8 and 25.6 km. But deep columns seem to last only 5 to 10 minutes: a column model whose depth
+  fluctuates needs that memory to match our rain. This memory was inferred, not measured.
+- **Grid, domain, advection, sub-grid mixing:** see the table.
+
+No set-up tested here matches rain at cloud base, rain at the surface and entrainment together.
 
 **Budget** (hours 2 to 6, 3 seeds, mm/day; rates summed inside Morrison in a private build that keeps the bits; closes to 0.2%)
 
@@ -142,7 +155,8 @@ Two options, both off by default: `rain_fall = 1` takes the speeds published wit
 - Our cloud is 303 m deep (base 539 m, top 842 m), the observed one 360 m (top 800 m), at about the same water path. Drizzle at cloud base is often scaled as depth³/N. The observed flux divided by that is 0.16
   (mm/day per 10⁵ m³ cm³), the shipped run's 0.05, and with Beard's speeds 0.05 to 0.07. So the depth explains only a part: at equal depth the flux is still 2 to 3 times too small.
 - Less mixing gives more rain through a thicker cloud, but lowers entrainment below the observed range.
-- A column model with full drop spectra (project thread on the science of cm1k, not in this repository) gives about 1.5 mm/day at cloud base for this water path, but 0.12 to 5 for relative dispersions of the droplet radius of 0.1 to 0.35.
+- The numbers from full drop spectra come from a column model with collisions, fall, mixing and evaporation (project thread on the science of cm1k, not in this repository). With our spread of depths and a memory of 5 to 10 minutes it gives
+  0.6 to 0.8 mm/day at cloud base for a dispersion of 0.25, still half of the observed flux.
 - No effect beyond the seeds: 25 m columns, a doubled domain, and with `rain_fall = 1` domains up to 25.6 km (1 seed).
 - 4th-order centred advection for everything is not usable here: a quarter to a third of the variance of w under the inversion is grid noise, and the water path falls to 39 g/m2.
 - Observed rain is patchy: 6.6% of the path at 70 m had at least 1 mm/day and carried 85% of the rain. Shipped run: under 0.05%. With `rain_fall = 1`: 0.6 to 1.6% of the area with 18 to 38% (Khairoutdinov-Kogan),
@@ -171,5 +185,5 @@ Runs of these two sections: `/lustre/orion/cli115/proj-shared/mahf708/cm1k/dycom
 ## What stays open
 
 - `budgets = 1`: the energy budget has a residual for these two cases, because their latent heat does not change with temperature (`lv2 = 0`) while the budget's formula assumes the usual constants. The water budget closes.
-- Why too little rain forms in RF02: the rates of the bulk schemes, their drop spectra, or a cloud that is too thin and too even. A spectral (bin) scheme would separate these.
+- RF02 as two cases, open and closed cells, each with its own droplet number and moisture: the direct test of the explanation above. It needs the measurements of the two populations.
 - `ptype = 6`: no `rain` field, and no fall speed.
