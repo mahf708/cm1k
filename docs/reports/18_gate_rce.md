@@ -73,7 +73,7 @@ Frontier, single precision, 24 h, code `00e9c51` (100 m: `34fb02b`). Means of ho
 | 800 m, other amplitude of the first noise | 12.9 | 56 | 10.3 | 1368 | 48 | 59 | 203 |
 | 400 m | 11.7 | 57 | 10.0 | 1362 | 48 | 54 | 179 |
 | 200 m | 13.1 | 59 | 10.1 | 1327 | 46 | 55 | 217 |
-| **100 m** | **12.4** | **58** | **9.8** | **1352** | | **54** | **196** |
+| **100 m** | **12.4** | **58** | **9.8** | **1352** | **50** | **54** | **196** |
 
 - At the paper's own grid of 100 m the rain (12.4 against 12.2 mm/day) and the latent heat (58 against 56 W/m2) agree with it. The budget nearly forces the rain, so its mean is a weak test: single hours differ by several mm/day.
 - CAPE is 5 to 12% lower than in SAM, 10% at 100 m, and the sensible heat 10 to 17% higher. Not explained; schemes for microphysics, mixing and surface all differ.
@@ -90,8 +90,22 @@ Frontier, single precision, 24 h, code `00e9c51` (100 m: `34fb02b`). Means of ho
 
   At 100 m the burst is still an hour early, and CAPE has built up less by then. The first noise, the moisture cut at 99% and the mixing scheme could each do that; none has been tested at this grid.
 
-**Cloud cover.** The paper gives no definition. At 400 m (hours 12 to 24) an optical depth above 3 gives 26%, above 1 39%, above 0.1 100%; a path above 20 g/m2 29%. At 10 to 12 km
+**Cloud cover.** The paper gives no definition. At 100 m an optical depth above 3 gives 27%, above 1 39%, above 0.3 68%; a path above 20 g/m2 30%, above 50 g/m2 19%; the hourly values differ by several percent. 400 m is the same within 5%: there (hours 12 to 24) an optical depth above 3 gives 26%, above 1 39%, above 0.1 100%; a path above 20 g/m2 29%. At 10 to 12 km
 83 to 92% of the domain has more than 1e-6 kg/kg of cloud, but only 4 to 14% more than 1e-5. So the difference in the table can be one of definition, and the comparison decides nothing. (Optical depth: drops from 100 per cm3, ice crystals of 30 um, both assumed.)
+
+**Updrafts.** Cloudy points that rise faster than 1 m/s, hours 12 to 24, mean w in m/s and water (vapour, cloud water, ice) above the mean of the level in g/kg:
+
+| Height, km | w: 800 m | 400 m | 200 m | 100 m | water: 800 m | 400 m | 200 m | 100 m | area at 100 m, % |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 1.90 | 2.07 | 2.11 | 2.10 | 2.16 | 2.11 | 2.07 | 2.01 | 0.88 |
+| 3 | 2.69 | 2.90 | 3.10 | 3.11 | 2.03 | 2.06 | 2.15 | 2.12 | 0.86 |
+| 5 | 3.64 | 3.66 | 3.86 | 3.68 | 1.72 | 1.74 | 1.78 | 1.69 | 0.69 |
+| 8 | 3.15 | 2.91 | 3.09 | 2.93 | 0.79 | 0.77 | 0.82 | 0.77 | 0.56 |
+| 10 | 2.81 | 2.66 | 2.75 | 2.50 | 0.23 | 0.23 | 0.24 | 0.21 | 0.50 |
+
+Below 4 km the cores speed up from 800 to 200 m and not further at 100 m. Higher up there is no order.
+
+A film and a map of the 100 m run are on [Clouds from cm1k](https://claude.ai/artifact/59b8pakAS7uJinWFiBq38S).
 
 **Water and mass.** The change of vapour and condensate plus rain minus evaporation is 9.93 to 9.96 mm in 24 h in all runs; the forcing puts in 9.96. The surface pressure falls by 0.1 hPa
 in 24 h, so the drift that a closed lid causes in the flowers case does not matter here.
@@ -129,4 +143,4 @@ No difference is larger than the noise. The option stays off.
 
 ## Still to come
 
-Cloud cover and updrafts of the 100 m run. RCE at 295, 300 and 305 K: at day 70 of 100.
+RCE at 295, 300 and 305 K: at day 85 of 100.
