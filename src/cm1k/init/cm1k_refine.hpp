@@ -15,7 +15,7 @@
 namespace cm1k {
 
 struct RefineStats {
-  struct Field { std::string name; double coarse_mean = 0, mean = 0, coarse_max = 0, max = 0; };   // volume means, largest absolute value
+  struct Field { std::string name; double coarse_mean = 0, mean = 0, coarse_max = 0, max = 0, scale = 1; };   // volume means, largest absolute value; factor that gave condensate its old amount
   int rx = 1, ry = 1, nx = 0, ny = 0, nz = 0;   // ratios, and the size of the coarse grid
   double mtime = 0;                             // of the coarse run, which starts again from 0 here
   double seconds = 0;

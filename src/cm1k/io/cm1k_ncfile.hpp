@@ -87,6 +87,9 @@ public:
   // empty for a scalar variable. T may differ from the type in the file.
   template <typename T> void put(int var, const std::vector<std::int64_t>& start, const std::vector<std::int64_t>& count, const T* data);
   template <typename T> void get(int var, const std::vector<std::int64_t>& start, const std::vector<std::int64_t>& count, T* data) const;
+  // Collective, in one call: several boxes of a field, one after the other in `data`. They must not overlap; none is allowed too
+  struct Box { std::vector<std::int64_t> start, count; };
+  void get_boxes(int var, const std::vector<Box>& boxes, Real* data) const;
   void sync();
 
 private:

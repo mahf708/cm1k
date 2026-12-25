@@ -328,10 +328,11 @@ Each rank reads only the coarse columns under its own points, so no restart of t
 
 - Interpolated, cubic in each direction (linear next to the lowest and highest level): wind on its own faces, theta, vapour and Exner function minus their base
   states, condensate, number concentrations and sub-grid TKE. All but the wind stay between the neighbouring coarse values. The TKE is multiplied by
-  (fine width / coarse width)^(2/3). Below the lowest coarse level the wind over the ground follows a logarithmic profile, and the rest is constant.
+  (fine width / coarse width)^(2/3). Condensate and number concentrations are then scaled, one factor for each species, to the volume mean of the coarse run
+  (if both have the same top), because the limits add some around small clouds. Below the lowest coarse level the wind over the ground follows a logarithmic profile, and the rest is constant.
 - New, as in any start: base state, forcing, surface fields, rain totals, microphysics tendencies of the last step, dry mass, clock and output times.
 - Interpolated winds do not have the divergence of the coarse ones; the acoustic steps remove the difference. Nothing is projected and no noise is added.
-- Refused: `ramp_sgs = 1` (the ramp would start again), forcing that depends on time, a moving sun, and another case, species or moving frame than in F.
+- Refused: `ramp_sgs = 1` (the ramp would start again), forcing that depends on time, a moving sun, a base state with cloud, and another case, sounding, species or moving frame than in F.
 - `tapfrq > 0` writes a snapshot at the start, as in any new run; set it to 0 on very large grids.
 
 The log lists the volume mean and the largest value of each field before and after.

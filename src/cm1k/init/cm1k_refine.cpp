@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <fstream>
 #include <stdexcept>
+#include <utility>
 
 namespace cm1k {
 
@@ -152,9 +153,8 @@ public:
   // rx, ry: this rank verifies the coarse points whose first fine point it owns.
   FArray3 read(const std::string& name, Stagger s, int ia, int ib, int ja, int jb, int rx, int ry) const {
     const int ni = ib - ia + 1, nj = jb - ja + 1, nk = nz + (s == Stagger::W);
-    const auto px = pieces(ia, ib, nx), py = pieces(ja, jb, ny);
-    int most[2] = {int(px.size()), int(py.size())};
-    MPI_Allreduce(MPI_IN_PLACE, most, 2, MPI_INT, MPI_MAX, comm_of(m_d));
+    // each point once: PnetCDF 1.12.3 returns wrong values for boxes that overlap. The rest repeats them (patches wider than the domain)
+    const auto px = pieces(ia, std::min(ib, ia + nx - 1), nx), py = pieces(ja, std::min(jb, ja + ny - 1), ny);
     FArray3 a("refine_coarse", {1, 1, 1}, {ni, nj, nk});
     const auto host = Kokkos::create_mirror_view(a.view());
     std::vector<Real> some;
@@ -162,21 +162,29 @@ public:
       const int id = q.file.var(name);
       const bool last = q.j0 + q.ny == ny;
       if (q.file.shape(id) != std::vector<std::int64_t>{nk, q.ny + (s == Stagger::V && last), nx + (s == Stagger::U)}) refuse("field " + name + " of " + m_path + " has an unexpected shape");
-      for (int b = 0; b < most[1]; ++b)
-        for (int c = 0; c < most[0]; ++c) {      // every rank takes part in each call, with nothing if need be
-          Piece x{0, 0, 0}, y{0, 0, 0};
-          if (c < int(px.size()) && b < int(py.size())) {
-            const int j1 = std::max(py[std::size_t(b)].from, q.j0), j2 = std::min(py[std::size_t(b)].from + py[std::size_t(b)].count, q.j0 + q.ny);
-            if (j2 > j1) { x = px[std::size_t(c)]; y = {py[std::size_t(b)].at + j1 - py[std::size_t(b)].from, j1 - q.j0, j2 - j1}; }
-          }
-          some.resize(std::size_t(x.count)*std::size_t(y.count)*std::size_t(nk) + 1);
-          q.file.get(id, {0, y.from, x.from}, {y.count > 0 ? nk : 0, y.count, x.count}, some.data());
-          const Real* from = some.data();
-          for (int k = 0; k < (y.count > 0 ? nk : 0); ++k)
-            for (int j = 0; j < y.count; ++j)
-              for (int i = 0; i < x.count; ++i) host(x.at + i, y.at + j, k) = *from++;
+      std::vector<NcFile::Box> boxes;
+      std::vector<std::pair<Piece, Piece>> places;
+      std::size_t points = 0;
+      for (const Piece& y : py)
+        for (const Piece& x : px) {
+          const int j1 = std::max(y.from, q.j0), j2 = std::min(y.from + y.count, q.j0 + q.ny);
+          if (j2 <= j1) continue;
+          places.emplace_back(x, Piece{y.at + j1 - y.from, j1 - q.j0, j2 - j1});
+          boxes.push_back({{0, j1 - q.j0, x.from}, {nk, j2 - j1, x.count}});
+          points += std::size_t(nk)*std::size_t(j2 - j1)*std::size_t(x.count);
         }
+      some.resize(points + 1);
+      q.file.get_boxes(id, boxes, some.data());      // one collective call for each part, with nothing if need be
+      const Real* from = some.data();
+      for (const auto& [x, y] : places)
+        for (int k = 0; k < nk; ++k)
+          for (int j = 0; j < y.count; ++j)
+            for (int i = 0; i < x.count; ++i) host(x.at + i, y.at + j, k) = *from++;
     }
+    if (ni > nx || nj > ny)
+      for (int k = 0; k < nk; ++k)
+        for (int j = 0; j < nj; ++j)
+          for (int i = 0; i < ni; ++i) host(i, j, k) = host(i % nx, j % ny, k);
     verify(name, s, host, ia, ja, rx, ry);
     Kokkos::deep_copy(a.view(), host);
     return a;
@@ -305,6 +313,26 @@ RefineStats refine_case(Model& m, const InitConfig& ic, const std::string& path,
   const auto zh_c = f.column("zh", f.nz, ghosts), zf_c = f.column("zf", f.nz + 1, ghosts), qv0_c = f.column("qv0", f.nz, ghosts);
   const auto zh = g.zh.to_host(), zf = g.zf.to_host();
   if (double(zf(nk + 1)) > zf_c.back()*(1 + 1.0e-5)) refuse("the coarse run has a lower model top");
+  const bool same_top = std::fabs(double(zf(nk + 1)) - zf_c.back()) <= 1.0e-5*zf_c.back();
+  {   // the perturbations belong to a base state: that of the coarse run must be this one, up to the kinks between its levels
+    const auto th0 = g.th0.to_host(), qv0 = g.qv0.to_host(), qc0 = g.qc0.to_host();
+    std::vector<double> z;
+    for (int k = 1; k <= nk; ++k) z.push_back(double(zh(k)));
+    const auto th0_c = f.column("th0", f.nz, ghosts);
+    for (int l = 0; l < f.nz; ++l) {
+      if (zh_c[std::size_t(l)] > z.back()) break;
+      const Stencil x = refine::vertical(zh_c[std::size_t(l)], z);
+      double th = 0, qv = 0;
+      for (int a = 1; a <= 2; ++a) {                  // the two levels around it
+        const double lower = z[std::size_t(x.first + 1)], upper = z[std::size_t(x.first + 2)];
+        const double t = std::min(1.0, std::max(0.0, (zh_c[std::size_t(l)] - lower)/(upper - lower)));
+        th += (a == 1 ? 1 - t : t)*double(th0(x.first + a + 1)); qv += (a == 1 ? 1 - t : t)*double(qv0(x.first + a + 1));
+      }
+      if (std::fabs(th - th0_c[std::size_t(l)]) > 0.5 || std::fabs(qv - qv0_c[std::size_t(l)]) > 1.0e-3)
+        refuse("the coarse run had another base state (sounding) at " + std::to_string(zh_c[std::size_t(l)]) + " m");
+    }
+    for (int k = 1; k <= nk; ++k) if (qc0(k) > 0.0_r) refuse("a base state with cloud is not supported");
+  }
 
   // stencils of the owned points, and for the wind the face behind them
   auto line = [&](int first, int n, int r, bool face) {
@@ -349,7 +377,7 @@ RefineStats refine_case(Model& m, const InitConfig& ic, const std::string& path,
   field("va", s.va, Stagger::V, false, 1.0_r, nullptr);
   if (c.bbc == 3) {
     // below the lowest coarse level the wind over the ground follows a logarithmic profile
-    const double z0 = c.surface.set_znt == 1 ? std::max(1.0e-5, double(c.surface.cnst_znt)) : 2.0e-4;
+    const double z0 = c.surface.set_znt == 1 ? std::max(1.0e-5, double(c.surface.cnst_znt)) : 1.0e-4;      // over water, as Surface starts
     std::vector<double> part;
     for (int k = 1; k <= nk; ++k) part.push_back(double(zh(k)) < zh_c[0] && double(zh(k)) > z0 ? std::log(double(zh(k))/z0)/std::log(zh_c[0]/z0) : 1.0);
     const FArray1 p = device_column(part);
@@ -375,6 +403,14 @@ RefineStats refine_case(Model& m, const InitConfig& ic, const std::string& path,
       Kokkos::parallel_for("refine_vapour", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) { q(i, j, k) = Kokkos::fmax(0.0_r, q(i, j, k)+qv0(k)); });
     }
     finish(q);
+    // The limits cut hollows and peaks unequally, which adds condensate around small clouds: give each species its old amount
+    auto& r = st.fields.back();
+    if (n != c.nqv && same_top && r.mean > 0 && r.coarse_mean >= 0) {
+      r.scale = r.coarse_mean/r.mean;
+      const Real a = Real(r.scale);
+      Kokkos::parallel_for("refine_amount", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) { q(i, j, k) = a*q(i, j, k); });
+      finish(q);
+    }
   }
   for (const auto& name : f.names())
     if (name.rfind("qa_", 0) == 0 && std::find(c.qname.begin(), c.qname.end(), name.substr(3)) == c.qname.end()) refuse(path + " holds " + name + ", which this run does not have");

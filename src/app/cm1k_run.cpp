@@ -219,8 +219,8 @@ int run(int argc, char** argv) {
       const auto s = refine_case(m, ic, refine, hints);
       if (root) {
         std::printf("refined %s: %d x %d x %d points at %.2f s, %d x %d times finer, in %.2f s\n", refine.c_str(), s.nx, s.ny, s.nz, s.mtime, s.rx, s.ry, s.seconds);
-        std::printf("  %-8s %15s %15s %15s %15s\n", "field", "coarse mean", "fine mean", "coarse max", "fine max");
-        for (const auto& f : s.fields) std::printf("  %-8s %15.7e %15.7e %15.7e %15.7e\n", f.name.c_str(), f.coarse_mean, f.mean, f.coarse_max, f.max);
+        std::printf("  %-8s %15s %15s %15s %15s %10s\n", "field", "coarse mean", "fine mean", "coarse max", "fine max", "scaled by");
+        for (const auto& f : s.fields) std::printf("  %-8s %15.7e %15.7e %15.7e %15.7e %10.6f\n", f.name.c_str(), f.coarse_mean, f.mean, f.coarse_max, f.max, f.scale);
       }
     }
     if (const int n = saturated_levels(m.constants(), m.grid()); root && n > 0 && !cfg.sounding.empty() && !cfg.sounding.thetal_qt)
