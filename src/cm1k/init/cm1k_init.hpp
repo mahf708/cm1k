@@ -28,10 +28,14 @@ void init_base_state(const InitConfig& ic, const Config& c, const Constants& k, 
 void init_forcing(const Config& c, const Constants& k, const Grid& g, Forcing& f);            // base.F, by testcase
 void init_fields(const InitConfig& ic, const Config& c, const Constants& k, const Decomp& d, const Grid& g, State& s);   // init3d.F
 
+void diagnose_density(const Constants& k, const Grid& g, const State& s, int nqv);             // init3d.F: prs and rho from ppi, tha and vapour
+
 // Levels of the base state above 99.9% relative humidity; a theta and vapour sounding (isnd = 7) cannot start a cloud there
 int saturated_levels(const Constants& k, const Grid& g);
 
-// All of the above, then Model::start().
+// All of the above
+void build_case(Model& m, const InitConfig& ic);
+// and then Model::start()
 void initialize_case(Model& m, const InitConfig& ic);
 
 } // namespace cm1k
