@@ -73,7 +73,7 @@ Frontier, single precision, 24 h, code `00e9c51` (100 m: `34fb02b`). Means of ho
 | 800 m, other amplitude of the first noise | 12.9 | 56 | 10.3 | 1368 | 48 | 59 | 203 |
 | 400 m | 11.7 | 57 | 10.0 | 1362 | 48 | 54 | 179 |
 | 200 m | 13.1 | 59 | 10.1 | 1327 | 46 | 55 | 217 |
-| **100 m** | **12.4** | **58** | **9.8** | **1352** | | **54** | **196** |
+| **100 m** | **12.4** | **58** | **9.8** | **1352** | **50** | **54** | **196** |
 
 - At the paper's own grid of 100 m the rain (12.4 against 12.2 mm/day) and the latent heat (58 against 56 W/m2) agree with it. The budget nearly forces the rain, so its mean is a weak test: single hours differ by several mm/day.
 - CAPE is 5 to 12% lower than in SAM, 10% at 100 m, and the sensible heat 10 to 17% higher. Not explained; schemes for microphysics, mixing and surface all differ.
@@ -90,8 +90,22 @@ Frontier, single precision, 24 h, code `00e9c51` (100 m: `34fb02b`). Means of ho
 
   At 100 m the burst is still an hour early, and CAPE has built up less by then. The first noise, the moisture cut at 99% and the mixing scheme could each do that; none has been tested at this grid.
 
-**Cloud cover.** The paper gives no definition. At 400 m (hours 12 to 24) an optical depth above 3 gives 26%, above 1 39%, above 0.1 100%; a path above 20 g/m2 29%. At 10 to 12 km
+**Cloud cover.** The paper gives no definition. At 100 m an optical depth above 3 gives 27%, above 1 39%, above 0.3 68%; a path above 20 g/m2 30%, above 50 g/m2 19%; the hourly values differ by several percent. 400 m is the same within 5%: there (hours 12 to 24) an optical depth above 3 gives 26%, above 1 39%, above 0.1 100%; a path above 20 g/m2 29%. At 10 to 12 km
 83 to 92% of the domain has more than 1e-6 kg/kg of cloud, but only 4 to 14% more than 1e-5. So the difference in the table can be one of definition, and the comparison decides nothing. (Optical depth: drops from 100 per cm3, ice crystals of 30 um, both assumed.)
+
+**Updrafts.** Cloudy points that rise faster than 1 m/s, hours 12 to 24, mean w in m/s and water (vapour, cloud water, ice) above the mean of the level in g/kg:
+
+| Height, km | w: 800 m | 400 m | 200 m | 100 m | water: 800 m | 400 m | 200 m | 100 m | area at 100 m, % |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 1.90 | 2.07 | 2.11 | 2.10 | 2.16 | 2.11 | 2.07 | 2.01 | 0.88 |
+| 3 | 2.69 | 2.90 | 3.10 | 3.11 | 2.03 | 2.06 | 2.15 | 2.12 | 0.86 |
+| 5 | 3.64 | 3.66 | 3.86 | 3.68 | 1.72 | 1.74 | 1.78 | 1.69 | 0.69 |
+| 8 | 3.15 | 2.91 | 3.09 | 2.93 | 0.79 | 0.77 | 0.82 | 0.77 | 0.56 |
+| 10 | 2.81 | 2.66 | 2.75 | 2.50 | 0.23 | 0.23 | 0.24 | 0.21 | 0.50 |
+
+Below 4 km the cores speed up from 800 to 200 m and not further at 100 m. Higher up there is no order.
+
+A film and a map of the 100 m run are on [Clouds from cm1k](https://claude.ai/artifact/59b8pakAS7uJinWFiBq38S).
 
 **Water and mass.** The change of vapour and condensate plus rain minus evaporation is 9.93 to 9.96 mm in 24 h in all runs; the forcing puts in 9.96. The surface pressure falls by 0.1 hPa
 in 24 h, so the drift that a closed lid causes in the flowers case does not matter here.
@@ -127,6 +141,26 @@ CM1's BOMEX lets the cooling of 2 K/day end at 2100 m, the published case at 300
 
 No difference is larger than the noise. The option stays off.
 
-## Still to come
+## RCE: 100 days at 295, 300 and 305 K
 
-Cloud cover and updrafts of the 100 m run. RCE at 295, 300 and 305 K: at day 70 of 100.
+96 x 96 columns at 1 km, 74 levels, one run per temperature. The rain is steady from about day 40. Means of days 60 to 100 (radiation: to day 99.5):
+
+| | 295 K | 300 K | 305 K | RCEMIP at 300 K: CM1 | 17 model versions: median (range) |
+|---|---|---|---|---|---|
+| Rain, mm/day | 2.29 | 2.80 | 3.47 | 2.8 | 2.9 (1.6 to 4.8) |
+| Latent heat, W/m2 | 64.0 | 77.7 | 95.4 | 75.1 | 79 (47 to 103) |
+| Sensible heat, W/m2 | 9.3 | 8.6 | 7.4 | 7.9 | 9.7 (4.5 to 35) |
+| Radiative cooling of the air, W/m2 | 73.0 | 87.2 | 105.2 | 88.5 | 89 (52 to 122) |
+| Outgoing longwave, W/m2 | 239.5 | 244.9 | 251.5 | 243.0 | 253 (225 to 263) |
+| Water vapour, mm | 26.8 | 40.6 | 61.6 | 42.6 | 38 (29 to 48) |
+| Ice, snow, graupel, g/m2 | 106 | 94 | 86 | 94 | 43 (3 to 94) |
+| Cloud water, g/m2 | 13.7 | 14.0 | 14.2 | | |
+| CAPE, J/kg | 1183 | 2336 | 4118 | | |
+
+The last two columns are the small-domain runs at 1 km in Wing et al. (2020, [10.1029/2020MS002138](https://doi.org/10.1029/2020MS002138)), appendix table; the median is ours, over the models with resolved convection. Their liquid water path is left out, because it may include rain.
+
+- At 300 K cm1k is close to CM1 (release 19.6) in every row: 4% or less apart in rain, latent heat, cooling and longwave, 5% in vapour, 9% in sensible heat. It shares CM1's place at the top of the range in ice.
+- From 295 to 305 K rain grows by 4% per degree and vapour by 9% per degree. High cloud moves up, its peak from near 10 to near 12 km.
+- **Open:** in the steady state it rains 0.03, 0.04 and 0.07 mm/day more than evaporates (1.2, 1.6 and 2.0%). The model makes this water; the cause is being looked for.
+
+Cost: 16 days per hour of wall time on 2 GPUs, 0.03 s per step of 12 s.
