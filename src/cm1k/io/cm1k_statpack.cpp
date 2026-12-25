@@ -251,6 +251,7 @@ SeriesList statistics(Model& m, const Namelist& nl) {
   }
   // not in CM1: the relative change of the dry mass since t = 0, or against the mass that do_ps_tv asks for
   add("dry_mass_error", m.config().ps_tv ? "dry mass over the mass that fits ps_tv.dat, minus 1 (cm1k)" : "dry mass over dry mass at t = 0, minus 1 (cm1k)", "nondimensional", m.dyn().dry_mass() / m.dyn().mass1() - 1.0);
+  if (m.config().fix_water_mass) add("water_removed", "water made by the dynamics and taken out of the vapour since t = 0 (cm1k, fix_water_mass)", "kg/m2", m.dyn().water_removed());
   if (m.config().ps_tv) {      // the mass that left, with its vapour and energy, belongs in every budget of the column
     const auto& c = m.config();
     add("dry_mass", "dry mass per area, moved by do_ps_tv (cm1k)", "kg/m2", m.dyn().dry_mass()*double(c.dz)/(double(c.nx)*double(c.ny)));

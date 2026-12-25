@@ -165,6 +165,7 @@ void Model::load_dump(const std::string& root, int nstep) {
 }
 
 void Model::write_dump(const std::string& root) const {
+  if (m_c.fix_water_mass) throw std::runtime_error("cm1k: a state dump does not hold the account of fix_water_mass; write a restart file");
   char rank[32];
   std::snprintf(rank, sizeof rank, "/rank_%04d", m_d.myid);
   DumpWriter w(DumpReader::step_dir(m_d.numprocs > 1 ? root + rank : root, m_nstep), m_nstep, m_mtime);
