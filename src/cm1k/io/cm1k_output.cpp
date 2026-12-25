@@ -485,6 +485,7 @@ void Output::put_config(NcFile& f) const {
   const std::pair<const char*, std::pair<Real, Real>> factors[] = {{"drop_fall", {c.drop_fall, 1.0_r}}, {"drop_law", {Real(c.drop_law), 0.0_r}}, {"auto_fac", {c.auto_fac, 1.0_r}},
                                                                    {"auto_nd", {c.auto_nd, 0.0_r}}, {"ft_qt_fac", {c.ft_qt_fac, 1.0_r}}};
   for (const auto& [n, v] : factors) if (v.first != v.second) f.att(G, n, float(v.first));
+  if (c.fix_mp_rounding) f.att(G, "fix_mp_rounding", 1);
   if (c.fix_top_subsidence) f.att(G, "fix_top_subsidence", c.fix_top_subsidence);
   // on by default since cm1-ucla 1915afa: always written
   f.att(G, "fix_free_slip", int(c.fix_free_slip));

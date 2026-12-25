@@ -336,6 +336,47 @@ TEST_CASE("Negative cloud water in a clear column is filled from the vapour", "[
   }
 }
 
+TEST_CASE("fix_mp_rounding keeps the heat of small changes", "[morrison]") {
+  // a little rain evaporates in almost saturated air, by less per step than the last digit of a temperature in single precision.
+  // With the option 200 calls change temperature and vapour as the latent heat asks for, and theta does not drift
+  for (const bool fix : {true, false}) {
+    Namelist nl = moist_case();
+    nl.set("fix_mp_rounding", fix ? "1" : "0");
+    const Config cfg = Config::from_namelist(nl);
+    Model m(cfg, testing::decomp(cfg.nx, cfg.ny));
+    const auto& b = m.grid().b;
+    const auto pi0 = m.grid().pi0, th0 = m.grid().th0, rmh = m.grid().rmh;
+    const auto th3d = m.state().th3d, pp3d = m.state().pp3d, rho = m.state().rho, prs = m.state().prs;
+    const auto q3d = m.state().q3d;
+    const Real pi = Real(std::pow(0.95, 287.04 / 1005.7));
+    Kokkos::parallel_for(Kokkos::RangePolicy<ExeSpace>(b.kb, b.ke + 1), KOKKOS_LAMBDA(int k) { rmh(k) = 1.0_r; th0(k) = 290.0_r; pi0(k) = pi; });
+    Kokkos::parallel_for(box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+      for (int n = 1; n <= numq; ++n) q3d(i, j, k, n) = 0.0_r;
+      q3d(i, j, k, nqv) = 9.3e-3_r;
+      q3d(i, j, k, nqr) = 2.0e-6_r;
+      q3d(i, j, k, nncr) = 1.5e2_r;
+      th3d(i, j, k) = pp3d(i, j, k) = 0.0_r;
+      prs(i, j, k) = 0.95e5_r;
+      rho(i, j, k) = 0.95e5_r / ((287.04_r + 461.5_r * 9.3e-3_r) * 290.0_r * pi);
+    });
+    MorrisonProcess p;
+    p.initialize(m);
+    for (int n = 0; n < 200; ++n) p.adjust(m);
+    const auto q = m.state().q3d.to_host();
+    const auto th = m.state().th3d.to_host(), pp = m.state().pp3d.to_host();
+    double dt = 0, dq = 0;
+    for (int k = 1; k <= b.nk; ++k) {
+      dt += (290.0 + double(th(1, 1, k))) * (double(pi) + double(pp(1, 1, k))) - 290.0 * double(pi);
+      dq += double(q(1, 1, k, nqv)) - double(9.3e-3_r);
+    }
+    INFO("fix_mp_rounding = " << fix << ", mean change of temperature " << dt / b.nk << " K, of vapour " << dq / b.nk);
+    REQUIRE(dq > 0);
+    const double heat = dt / dq;    // -(latent heat - Rv T)/cv, about -3200 K; without the option about -10 K in single precision
+    if (fix || sizeof(Real) == 8) REQUIRE(heat == Approx(-3200).epsilon(0.05));
+    else REQUIRE(heat > -2000);
+  }
+}
+
 TEST_CASE("Rain falls with the speed that rain_fall selects", "[morrison]") {
   // rain in the lowest level only, in supersaturated air, where none evaporates: what it loses in a short step has fallen out
   struct Case { const char* irain; const char* fall; double dv, speed, number; };   // speeds of mass and number

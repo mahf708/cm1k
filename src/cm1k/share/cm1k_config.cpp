@@ -426,6 +426,9 @@ Config Config::from_namelist(const Namelist& nl) {
   c.fix_calm_znt = nl.geti("fix_calm_znt", 1) != 0;
   c.fix_cloud_start = !c.sounding.empty() && c.sounding.thetal_qt && nl.geti("fix_cloud_start", 1) != 0;   // theta_l soundings have a cloud; on since cm1-ucla f18f4d5 (22 Dec 2026)
   c.fix_clip_water = c.ptype == 5 && nl.geti("fix_clip_water", 1) != 0;   // Morrison only; on since cm1-ucla c07c3ce (23 Dec 2026)
+  c.fix_mp_rounding = nl.geti("fix_mp_rounding", 0) != 0;
+  if (c.fix_mp_rounding && c.ptype != 5 && c.ptype != 6) unported("fix_mp_rounding without ptype = 5 or 6");
+  if (c.fix_mp_rounding && c.subcloud_homog) unported("fix_mp_rounding with do_subcloud_homog");
   c.fix_top_subsidence = nl.geti("fix_top_subsidence", 0);
   if (c.fix_top_subsidence < 0 || c.fix_top_subsidence > 2) throw std::runtime_error("cm1k: fix_top_subsidence must be 0, 1 or 2");
   if (c.fix_top_subsidence == 2 && !c.lsnudge_tv) throw std::runtime_error("cm1k: fix_top_subsidence = 2 takes the air above the top from lsnudge_tv.dat: it needs do_lsnudge_tv (the rates may be 0)");

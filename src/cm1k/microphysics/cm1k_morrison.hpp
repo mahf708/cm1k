@@ -45,6 +45,7 @@ struct Options {
   Real rd = 287.04_r, cp = 1005.7_r;
   bool lognormal_droplets = false;   // testcase = 5 or drop_law = 1: droplets fall as a lognormal spectrum with sigma_g = 1.5 (Ackerman et al. 2009)
   bool fix_clip_water = false;  // negative condensate refilled from vapour before pdefq (cm1k option, issue 41)
+  bool fix_rounding = false;    // cm1k option fix_mp_rounding, driver() with eqtset = 2 only
   // round-off thresholds of cm1.F
 #ifdef CM1K_DOUBLE_PRECISION
   Real tsmall = 0.000000000001_r, qsmall = 1.0e-24_r;

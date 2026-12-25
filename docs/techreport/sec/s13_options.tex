@@ -114,6 +114,7 @@ Option & Accepted & Notes\\
 \nl{fix_calm_znt} & 0, 1 & (default 1) \nl{set_ust=1}: $z_0\le z_a$\\
 \nl{fix_cloud_start} & 0, 1 & (default 1) sounding file in $\theta_l$, $q_t$: the run starts with its cloud\\
 \nl{fix_clip_water} & 0, 1 & (default 1) Morrison: negative condensate refilled from vapour, with its latent heat\\
+\nl{fix_mp_rounding} & 0, 1 & \nl{ptype=5} and 6: end of the microphysics in double precision, against a warming by round-off in single precision\\
 \nl{fix_bomex_cooling} & 0, 1 & \nl{testcase=3}: the radiative cooling falls to zero at 3000 m, as published, not at 2100 m\\
 \nl{fix_top_subsidence} & 0, 1, 2 & large-scale subsidence brings in air of the start profile at the top; CM1 has no inflow there, and vapour differences in the top level grow; 2: air of the nudging targets; \S\ref{sec:subs}\\
 \nl{do_sun_tv}, \nl{do_rad_tv} & false, true & need \nl{radopt=2}, and neither \nl{rad_fixed_sza} (sun) nor \nl{rad_rcemip_ozone} (air); \S\ref{sec:radiation}. Position of the sun from \fn{sun_tv.dat}; air above the model top, and ozone, from \fn{rad_tv.dat}\\

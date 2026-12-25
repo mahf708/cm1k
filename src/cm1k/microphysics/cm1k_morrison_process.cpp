@@ -32,6 +32,7 @@ void MorrisonProcess::initialize(Model& m) {
   o.ndcnst = c.ndcnst;
   o.radopt = c.radopt;
   o.fix_clip_water = c.fix_clip_water;
+  o.fix_rounding = c.fix_mp_rounding;
   o.rd = m.constants().rd;
   o.cp = m.constants().cp;
   o.lognormal_droplets = c.testcase == 5 || c.drop_law == 1;

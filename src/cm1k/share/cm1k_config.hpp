@@ -62,6 +62,7 @@ struct Config {
   bool fix_wdiff = false;             // vertical diffusion of w with the vertical viscosity (tconfig = 2)
   bool fix_free_slip = true;          // no stress at a free-slip boundary (cm1-ucla 1915afa); 0: that of the level next to it
   bool fix_clip_water = false;        // Morrison: negative condensate is refilled from the vapour of its point, energy kept (issue 41); on by default with ptype = 5 (cm1-ucla c07c3ce)
+  bool fix_mp_rounding = false;       // the microphysics returns temperature, pressure and theta without the loss of single precision (docs/reports/02_morrison.md)
   int fix_top_subsidence = 0;         // 1: large-scale subsidence brings the start profile in at the top; CM1 has no inflow there, and differences at the top grow. 2: the targets of lsnudge_tv.dat come in
   bool fix_bomex_cooling = false;     // testcase = 3: the radiative cooling ends at 3000 m, as in Siebesma et al. (2003); CM1: 2100 m
   bool fix_calm_znt = true;           // set_ust = 1: roughness at most the height of the lowest level (cm1-ucla 1915afa)

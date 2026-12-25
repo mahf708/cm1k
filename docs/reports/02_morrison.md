@@ -159,6 +159,52 @@ The LBA set-up uses both, and there was no reference for it. New Fortran runs of
 hail, single and double precision, 64 ranks: in each of the four, all 352 comparisons of single steps (225, 300, 600 and 900)
 are identical, and so are the runs from cm1k's own initial state to step 900.
 
+## Single precision warms cloudy air (25 Dec, `fix_mp_rounding`)
+
+In single precision the end of the microphysics adds a little heat in every step, always with the same sign. The CM1 Fortran does the same. Two causes, both checked by codex and agy:
+
+- **1/p00.** The code computes pi = (p * rp00)**(R/cp) with rp00 = 1/p00. In single precision rp00 is 2.5e-8 too small (relative), so theta = T/pi comes out 2.1e-6 K too large on average,
+  at every pressure, in every step, at every point that the scheme changes. With p/p00 the mean error is below 6e-8 K. The saturation adjustment of `ptype = 6` has the same line.
+- **Small changes to a full temperature.** The last digit of 290 K is 3e-5 K. A change below 1.5e-5 K per step is lost, while the vapour keeps its part. Drizzle and light rain then moisten the
+  air below cloud without cooling it. Slow condensation would lose its warming in the same way. Shorter steps lose more.
+
+DYCOMS-II RF02, 128 x 128 x 96, 50 m x 5 m, 100 droplets per cm3, 2 h, one run each. The residual is the heat of the column (K kg/m2) that surface fluxes, radiation, rain and subsidence do not
+explain; its value in double precision is an offset of the bookkeeping, only differences count.
+
+| Run | Steps | Residual | Cooling by drizzle below 200 m |
+|---|---|---|---|
+| double | 2600 | 17.1 | 6.2 |
+| single | 2535 | 23.6 | 4.9 |
+| single, p/p00 only | 2540 | 19.4 | 5.5 |
+| single, `fix_mp_rounding = 1` | 2577 | 17.3 | |
+| single, quarter steps | 9973 | 42.5 | 0.6 |
+| single, quarter steps, p/p00 only | 10017 | 28.4 | 1.7 |
+| single, quarter steps, `fix_mp_rounding = 1` | 10014 | 17.4 | |
+| Fortran, double (shipped physics) | 3600 | 34.9 | |
+| Fortran, single | 3600 | 44.5 | |
+| Fortran, single, half steps | 7200 | 51.0 | |
+
+So 2.6e-3 K kg/m2 per step, about 2.7e-6 K per step over the 800 m below the inversion, in cm1k and in the Fortran. Nothing above the inversion, and no drift of the water. With `ptype = 6` (cloud, no
+drizzle) it is 1.1e-3 per step, all from 1/p00, and the option removes it. Radiation and surface fluxes make no difference to it.
+
+`fix_mp_rounding = 1` (`&cm1k`, default 0, `ptype = 5` or 6, not with `do_subcloud_homog`) keeps what is rounded off the temperature through the scheme and computes pressure, pi and theta at the end in
+double precision; they are stored in single. No measurable cost (0.072 against 0.073 s per step). Off: the same output file, byte for byte, as before.
+
+**RICO at 40 m** (128 x 128 x 100, `cfl_sum = 1.25`, 30 000 steps a day, first 20 h, little rain yet). Single minus double precision, heat made by the microphysics, K per day; one run each:
+
+| | Mean, 0 to 2500 m | 600 to 1500 m | Below 600 m |
+|---|---|---|---|
+| `irain = 0` | +0.006 | +0.013 | +0.002 |
+| `irain = 0`, half steps | +0.010 | +0.017 | +0.003 |
+| `irain = 1` | +0.010 | +0.015 | +0.007 |
+| `irain = 0`, `fix_mp_rounding` | -0.002 | -0.002 | 0.000 |
+| `irain = 1`, `fix_mp_rounding` | -0.001 | -0.001 | 0.000 |
+
+Small against the 2 K per day of the forcing, because few points are cloudy. Over 100 000 steps: 0.02 to 0.03 K in RICO, but 0.27 K below the inversion in RF02, where every column has cloud. A point that
+is cloudy all the time gains 0.21 K from 1/p00 alone. Not tested: the rainy, organized stage of RICO, and ice.
+
+Scripts and runs: `F/entrain/drift` on Frontier (jobs 6230282, 6230336, 6230389, 6230415).
+
 ## Open problems and follow-ups
 
 - The work space of 1.5 GB is held for the whole run. Clear columns are skipped since report 11.

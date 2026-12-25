@@ -148,7 +148,7 @@ TEST_CASE("Options that are not ported throw", "[config]") {
     REQUIRE_FALSE((off.fix_free_slip || off.fix_calm_znt));
   }
   {   // cm1k's own options are off unless asked for
-    REQUIRE_FALSE((c.budgets || c.tke_shear || c.rain_fall || c.fix_wdiff || c.fix_top_subsidence || c.fallvel || !c.swaths.empty()));
+    REQUIRE_FALSE((c.budgets || c.tke_shear || c.rain_fall || c.fix_wdiff || c.fix_top_subsidence || c.fix_mp_rounding || c.fallvel || !c.swaths.empty()));
     Namelist m = nl;
     for (const char* k : {"budgets", "tke_shear", "fix_wdiff", "fix_free_slip", "fix_calm_znt", "fix_clip_water", "fix_top_subsidence", "output_sws", "output_shs"}) { REQUIRE(Namelist::known(k)); m.set(k, "1"); }
     const Config on = Config::from_namelist(m);
@@ -159,6 +159,9 @@ TEST_CASE("Options that are not ported throw", "[config]") {
     REQUIRE_FALSE(c.fix_clip_water);
     Namelist m = testing::rico_case(16, 16);
     REQUIRE(Config::from_namelist(m).fix_clip_water);
+    REQUIRE_FALSE(Config::from_namelist(m).fix_mp_rounding);
+    m.set("fix_mp_rounding", "1");
+    REQUIRE(Config::from_namelist(m).fix_mp_rounding);
     m.set("fix_clip_water", "0");
     REQUIRE_FALSE(Config::from_namelist(m).fix_clip_water);
   }
