@@ -141,6 +141,26 @@ CM1's BOMEX lets the cooling of 2 K/day end at 2100 m, the published case at 300
 
 No difference is larger than the noise. The option stays off.
 
-## Still to come
+## RCE: 100 days at 295, 300 and 305 K
 
-RCE at 295, 300 and 305 K: at day 85 of 100.
+96 x 96 columns at 1 km, 74 levels, one run per temperature. The rain is steady from about day 40. Means of days 60 to 100 (radiation: to day 99.5):
+
+| | 295 K | 300 K | 305 K | RCEMIP at 300 K: CM1 | 17 model versions: median (range) |
+|---|---|---|---|---|---|
+| Rain, mm/day | 2.29 | 2.80 | 3.47 | 2.8 | 2.9 (1.6 to 4.8) |
+| Latent heat, W/m2 | 64.0 | 77.7 | 95.4 | 75.1 | 79 (47 to 103) |
+| Sensible heat, W/m2 | 9.3 | 8.6 | 7.4 | 7.9 | 9.7 (4.5 to 35) |
+| Radiative cooling of the air, W/m2 | 73.0 | 87.2 | 105.2 | 88.5 | 89 (52 to 122) |
+| Outgoing longwave, W/m2 | 239.5 | 244.9 | 251.5 | 243.0 | 253 (225 to 263) |
+| Water vapour, mm | 26.8 | 40.6 | 61.6 | 42.6 | 38 (29 to 48) |
+| Ice, snow, graupel, g/m2 | 106 | 94 | 86 | 94 | 43 (3 to 94) |
+| Cloud water, g/m2 | 13.7 | 14.0 | 14.2 | | |
+| CAPE, J/kg | 1183 | 2336 | 4118 | | |
+
+The last two columns are the small-domain runs at 1 km in Wing et al. (2020, [10.1029/2020MS002138](https://doi.org/10.1029/2020MS002138)), appendix table; the median is ours, over the models with resolved convection. Their liquid water path is left out, because it may include rain.
+
+- At 300 K cm1k is close to CM1 (release 19.6) in every row: 4% or less apart in rain, latent heat, cooling and longwave, 5% in vapour, 9% in sensible heat. It shares CM1's place at the top of the range in ice.
+- From 295 to 305 K rain grows by 4% per degree and vapour by 9% per degree. High cloud moves up, its peak from near 10 to near 12 km.
+- **Open:** in the steady state it rains 0.03, 0.04 and 0.07 mm/day more than evaporates (1.2, 1.6 and 2.0%). The model makes this water; the cause is being looked for.
+
+Cost: 16 days per hour of wall time on 2 GPUs, 0.03 s per step of 12 s.
