@@ -187,7 +187,7 @@ Two options, both off by default: `rain_fall = 1` takes the speeds published wit
 
 ## Why RF01 entrains too fast
 
-Mostly through the sub-grid mixing of heat and water at the inversion; scalar WENO plays a small part. The radiation and the grid are not the cause. Without that mixing entrainment falls from 5.4 to 4.7 mm/s, and to 4.1 with WENO off as well
+The largest effect found is the sub-grid mixing of heat and water at the inversion; the 5 m levels add a part, scalar WENO a small one. The radiation is not the cause. Finer columns do not slow it. Without that mixing entrainment falls from 5.4 to 4.7 mm/s, and to 4.1 with WENO off as well
 (observed 3.9 ± 1). Means over hours 2 to 6, 3 seeds.
 
 **With a stable time step** (`cfl_sum = 1.25`; runs in `F/entrain`). The shipped step passes the stability limit in diagonal wind and gives single-point spikes at the inversion in the first two hours, in the Fortran too.
@@ -207,6 +207,17 @@ Two more checks with `cfl_sum = 1.25` (3 seeds, hours 2 to 6):
 - Grid that moves with the wind (7, -5.5 m/s): 5.15 mm/s and 31 g/m2, against 5.19 and 38 on the fixed grid. The cloud blowing through the grid does not explain the fast entrainment. Mild spikes (at most 1.8 g/kg of cloud water) remain in the
   first two hours at any time step; their cause is unknown.
 - A quarter of the time step, run only with Morrison microphysics at 100 droplets/cm3: 4.87 mm/s and 43.6 g/m2, against 4.89 and 44.2. The results no longer depend on the step there.
+
+**Finer grids** (Morrison microphysics, 100 droplets/cm3, not the shipped RF01 set-up; `cfl_sum = 1.25`, hours 2 to 6; runs in `F/entrain`):
+
+| Columns (RF01 / RF02) x levels (m) | RF01 entrainment (mm/s) | RF01 water path (g/m2) | RF02 entrainment (mm/s) | RF02 water path (g/m2) |
+|---|---|---|---|---|
+| 35 / 50 x 5 (shipped grids) | 4.89 | 44 | 7.45 | 100 |
+| 5.83 / 6.25 x 5 | 5.06 | 34 | 7.72 | 67 |
+| 35 / 50 x 1.25 | 4.44 | 57 | 6.47 | 125 |
+| 5.83 / 6.25 x 1.25 (one seed) | 4.57 | 54 | 6.67 | 111 |
+
+Finer levels slow entrainment in both cases, by about 0.5 (RF01) and 1.0 mm/s (RF02); finer columns do not. RF01 at 1.25 m is within the observed 3.9 ± 1. The results have not converged in the level spacing; 0.625 m levels are next.
 
 **With the shipped time step** (job 6225954):
 
