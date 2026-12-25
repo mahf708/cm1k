@@ -18,6 +18,7 @@ Dynamical core (dry) & identical on CPU and A100: every stage, and 100-step runs
 Initial state and driver & identical on CPU (1, 16 ranks) and A100; equal checksums on 1--32 A100s & 03\\
 Morrison microphysics & identical on CPU and A100, scheme alone and whole microphysics step; warm rain, ice, hail & 02\\
 Sub-grid turbulence and surface & identical on CPU and A100, one call and free runs; \nl{sfcmodel} 1 and 3 & 04\\
+Smagorinsky (\nl{sgsmodel=2}) & identical on CPU and MI250X, stages and free runs of BOMEX and RICO; RICO on MI250X also in double precision & 04\\
 RRTMG & identical on CPU and A100: 15 reference calls and 390 steps of RICO across sunset & 07\\
 Full BOMEX (6 h) and RICO (24 h) & identical wherever the full state was compared; same 60-s statistics for the whole runs & 08\\
 Restart & same bits as an uninterrupted run, any rank count, CPU to GPU & 05\\
