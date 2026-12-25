@@ -7,7 +7,7 @@ On 2 February 2020 the trade cumulus east of Barbados formed "flowers": stratifo
 **Verdict: cm1k makes flowers, but the first cloud event is weak and the second strong.** In the first event (hours 54 to 72) the liquid water path peaks at 15 g/m²,
 inside the 13 to 41 g/m² of the four LES, while the rain is at or below the least of them (0.06 and 0.15 mm/day in two members, 0.16 to 1.1 in the others). After hour 72 the clouds grow again; by hour 83 the largest is 27 km wide in one member and 39 km in the other, against 17 km in MONC. Total rain is inside their range.
 Moisture gathers in patches about five hours later than in MONC. We do not know why. MONC is ahead already at hour 48, and cm1k's motion near the sea is the weakest of all five models from hour 2; the WENO weights on momentum do that, but without them the patches form no faster. cm1k also has a higher cloud base, a weaker transition layer below it and smaller fluctuations of water than SAM-UW and MicroHH; whether that weakens the event is not known.
-**Not done yet:** a larger domain.
+A domain twice as wide (307 km) gives the same weak first event and a second event between those of the two members.
 
 ## Runs
 
@@ -15,7 +15,7 @@ Moisture gathers in patches about five hours later than in MONC. We do not know 
   hourly forcing, winds, sea temperature and surface pressure. `scripts/flowers/make_case.py` writes the case; the options it uses are in [STATE.md](../STATE.md)
   ([PR 60](https://github.com/mahf708/cm1k/pull/60), [PR 63](https://github.com/mahf708/cm1k/pull/63)). There is no Fortran twin.
 - Frontier, build ff26963, single precision, 8 nodes, about 14 node-hours. Restarts gave the same bits. There is no ice.
-- Two members of the large cm1k run, one run of every other model. Tables show the first member unless they say otherwise.
+- Two members of the 153.6 km run (the *large* or *full* run below), one run of every other model. Tables show the first member unless they say otherwise.
 - The archive's MicroHH run applies the temperature advection without the Exner factor (11 to 15% too weak below 7 km) and full saturation at the sea, not 98%.
   It is a reference for the spread, not a target. Its maps, and those of SAM-UW and DALES, are not in the archive: cloud sizes compare with MONC only.
 
@@ -246,21 +246,48 @@ What does differ is the layer around cloud base. Hours 6 to 48:
 Centred advection left vapour of -3e-19 kg/kg. The theta-e statistic took a power of the negative humidity, became NaN, and writing it stopped the run at hour 58.8. Statistics and profiles now treat such vapour as 0;
 where vapour is not negative nothing changes.
 
+## A domain twice as wide
+
+307.2 km, settings of the first member, 83 h, 33.7 node-hours on 16 nodes (25 Dec 2026). Restart exact, surface pressure within 0.2 hPa of ERA5. *Quarters* are the four 153.6 km parts of this run, cut open at their edges. A *flower* is a patch at least 5 km long
+where the 3 km mean of cloud and rain water exceeds 0.05 kg/m²; numbers are per (153.6 km)². Means over the hours given:
+
+| | 307 km | Its quarters | First member | Second member | MONC |
+|---|---|---|---|---|---|
+| **Hours 60 to 66** | | | | | |
+| Spread of column vapour, 9.6 km blocks (kg/m²) | 0.82 | 0.72 to 0.94 | 0.85 | 0.86 | 2.38 |
+| Spread of column vapour, 38.4 km blocks (kg/m²) | 0.31 | 0.25 to 0.38 | 0.29 | 0.34 | 1.39 |
+| Largest cloud (km) | 13.1 | 8.5 to 12.9 | 9.6 | 10.4 | 16.8 |
+| Flowers | 10.0 | 9.2 to 10.9 | 11.8 | 10.5 | 7.6 |
+| Distance to the nearest flower (km) | 27 | 28 to 32 | 27 | 24 | 35 |
+| Cloud and rain water (g/m²) | 12.1 | 10.6 to 14.9 | 12.0 | 12.3 | 14.7 |
+| **Hours 77 to 83** | | | | | |
+| Spread of column vapour, 9.6 km blocks (kg/m²) | 1.41 | 1.07 to 1.47 | 1.12 | 1.65 | 0.88 |
+| Spread of column vapour, 38.4 km blocks (kg/m²) | 1.17 | 0.78 to 1.21 | 0.74 | 1.41 | 0.58 |
+| Largest cloud (km) | 28.5 | 18.1 to 26.2 | 21.5 | 29.2 | 7.6 |
+| Flowers | 8.3 | 8.4 to 10.8 | 7.1 | 7.8 | 4.4 |
+| Distance to the nearest flower (km) | 25 | 27 to 32 | 25 | 19 | 24 |
+| Cloud and rain water (g/m²) | 22.1 | 15.9 to 31.2 | 21.9 | 23.4 | 7.8 |
+
+- **First event: the box does not matter.** At hour 60 the spread between 9.6 km blocks is 0.55 kg/m² against 0.58 in both members, and 2.12 in MONC. 153.6 km is wide enough, and box size does not explain the gap.
+- **After it, chance is as large between quarters as between runs.** At hour 83 their cloud and rain water goes from 16 to 43 g/m². The second event of the large box lies between the two members (largest cloud 37 km, against 27 and 39).
+- **Flowers do not reach the observed 55 km.** What does appear late is a pattern wider than the small box: the spread between the four quarters is 0.66 kg/m² at hour 83, which a 153.6 km box cannot hold. Whether it changes the second event one run cannot show.
+- Distances between flowers are rough, with about ten flowers per small box.
+
 ## What a larger domain costs
 
-Measured on the full run and scaled by area, 83 h at 150 m, ±30%:
+Scaled by area from the 153.6 km run, 83 h at 150 m, ±30%, before the 307 km run (which took 33.7 node-hours and holds 0.18 TB):
 
 | Domain | Nodes | Time | Node-hours | Output |
 |---|---|---|---|---|
 | 307.2 km | 16 | 2 h | 30 | 1.1 TB, or 0.2 TB with only two restarts kept |
 | 614.4 km | 64 | 2 h | 120 | 4.4 TB, or 0.9 TB |
 
-The paper has no test of domain size, and its flowers are half as wide as the observed ones. The second event is the one to compare: it is strong in both members, with largest clouds of 27 and 39 km in a box of 154 km.
+The 614 km run is not worth its cost for the first event. For hours after about 66, several members at 153.6 km tell more than one wider run.
 
 ## Open
 
-1. The cause of the weak first event and of the small fluctuations of water at cloud base. No setting tested here explains them.
-2. A 307 km domain, submitted.
+1. The cause of the weak first event and of the small fluctuations of water at cloud base. No setting tested here explains them, nor does the size of the box.
+2. Whether the wide patterns of the last hours change the second event: this needs several runs.
 
 ## Scripts
 
