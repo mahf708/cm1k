@@ -161,6 +161,42 @@ The last two columns are the small-domain runs at 1 km in Wing et al. (2020, [10
 
 - At 300 K cm1k is close to CM1 (release 19.6) in every row: 4% or less apart in rain, latent heat, cooling and longwave, 5% in vapour, 9% in sensible heat. It shares CM1's place at the top of the range in ice.
 - From 295 to 305 K rain grows by 4% per degree and vapour by 9% per degree. High cloud moves up, its peak from near 10 to near 12 km.
-- **Open:** in the steady state it rains 0.03, 0.04 and 0.07 mm/day more than evaporates (1.2, 1.6 and 2.0%). The model makes this water; the cause is being looked for.
+- In the steady state it rains 0.03, 0.04 and 0.07 mm/day more than evaporates (1.2, 1.6 and 2.0%). The model makes this water, and so does CM1: next section.
 
 Cost: 16 days per hour of wall time on 2 GPUs, 0.03 s per step of 12 s.
+
+## The model makes water: 1 to 2% of the rain
+
+**CM1 does the same.** A 4 h storm on 48 x 48 columns (1 km, the RCE levels, the sounding of Weisman and Klemp (1982) with shear, no surface fluxes, so water can only leave as rain), single precision, on the CPU:
+
+| Hour | Water in the air, mm | Rain, mm | Water made, mm | of which by clipping negative values |
+|---|---|---|---|---|
+| 0 | 45.220 | 0 | 0 | 0 |
+| 1 | 45.119 | 0.121 | 0.021 | 0.0002 |
+| 2 | 43.529 | 1.750 | 0.059 | 0.0005 |
+| 4 | 41.296 | 3.998 | 0.074 (1.9% of the rain) | 0.0008 |
+
+These are the Fortran's numbers (f18f4d5). cm1k has the same bits after all 2400 steps, in temperature, pressure, wind, vapour and every kind of condensate (`fix_clip_water = 0`).
+
+**Cause: the way vapour is advected.** CM1 advances the mixing ratio q, with the base-state density rho0: `dq/dt = -(1/rho0) [div(rho0 u q) - q div(rho0 u)]`. That keeps the sum of rho0 q, not of rho q. The true density comes afterwards from pressure, temperature and vapour,
+and does not follow the mass flux exactly. Both terms were computed inside the model, in RCE runs continued from day 100 (10 to 12 h):
+
+| mm/day | 295 K | 300 K | 305 K |
+|---|---|---|---|
+| Water made, measured | 0.032 | 0.045 | 0.072 |
+| Predicted, sum of: | 0.033 | 0.047 | 0.075 |
+| fluxes across differences of rho/rho0 | 0.017 | 0.022 | 0.036 |
+| density change that does not match the mass flux | 0.013 | 0.019 | 0.032 |
+| the dry-mass correction (`apmasscon`) | 0.003 | 0.0045 | 0.007 |
+
+Ruled out by 2-day runs from day 100 or from the start:
+
+- Accounting: evaporation and rain summed over every step close the budget to 0.002 mm in 2 days.
+- Clipping and microphysics: 0.002 mm/day or less, with `fix_clip_water` 0 or 1.
+- Rounding and time step: 0.061 mm/day in double precision against 0.057 in single; 0.067 with half the time step against 0.073.
+
+What it means:
+
+- It comes with deep convection; before the first clouds it is 0.002 mm/day. It adds up only in long runs, or where the water budget itself is the result.
+- In RCE it carries latent heat: 1.3 W/m2 at 300 K and 2.1 at 305 K, about the energy imbalance of the air in these runs.
+- A trial correction, one factor for all vapour in the domain, takes the water made from 0.072 to 0.002 mm/day at 305 K (10 to 12 h). It is not in cm1k, and its effect on the climate is untested.
