@@ -250,7 +250,7 @@ void interpolate(const FArray3& c, const FArray3& f, const Line& x, const Line& 
     Real sum = 0, lo = 0, hi = 0;
     bool any = false;
     for (int kk = 0; kk < 4; ++kk) {
-      if (k0 + kk < 1 || k0 + kk > nc || zw(k - 1, kk) == 0.0_r) continue;
+      if (k0 + kk < 1 || k0 + kk > nc || zw(k - 1, kk) == Real(0)) continue;   // nvcc 12.6 does not find _r here
       Real plane = 0;
       for (int jj = 0; jj < 4; ++jj) {
         Real row = 0;
