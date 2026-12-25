@@ -8,7 +8,7 @@ season. They have one run per season. This report repeats the pair with cm1k, ei
 pressure: 1.18 ± 0.23 of the 1.50 ± 0.35 m²/s² of extra work. A few clouds with many parcels carry much of it: with every cloud counted once it leads by little (0.66 against 0.48 for effective buoyancy).
 The paper has 3.5 for that term. A sample as small as theirs scatters about twice as much as ours, which makes their kinetic energy and effective buoyancy compatible with ours, but not this term; rounding in the archived
 pressure solver could add to it. The extra buoyancy of the dry season is offset by its own pressure in part (58%, range 35 to 78%), where the paper says nearly entirely. Around congestus the difference is buoyancy, as they say.
-**Preliminary at 50 m** (one pair, the first 12 of 60 minutes): the dry season's extra dynamic pressure is smaller around deep clouds, but one pair cannot tell this from chance; around congestus effective buoyancy does clearly less work.
+**At 50 m** (one pair, the full hour) dynamic pressure again makes the difference around deep clouds, by the same amount as at 100 m within the scatter. Effective buoyancy no longer adds to it, and does clearly less work around congestus.
 
 ## Runs
 
@@ -52,7 +52,8 @@ expect of a single pair, from our runs.
 
 ![Dry minus wet](img/22_shells_difference.png)
 
-*Dry minus wet at the time of the most kinetic energy. Circles: shells as the paper defines them (two grid cells). Squares: up to 200 m from cloud.*
+*Dry minus wet at the time of the most kinetic energy. Circles: shells as the paper defines them (two grid cells). Squares: up to 200 m from cloud.
+Bars: 95% range of the mean at 100 m; for the one pair at 50 m the 95% range of single pairs at 100 m, since its own scatter is not known.*
 
 - **Deep: dynamic pressure.** It is by far the largest difference, also in shells 200 m and 400 m wide (1.36 ± 0.30 and 1.03 ± 0.15; effective buoyancy 0.37 ± 0.19 and 0.28 ± 0.11).
 - **Large clouds carry it.** Counted by cloud and not by parcel (members 0 to 5) the dynamic term is 0.66 and effective buoyancy 0.48 at the peak; by the end buoyancy leads (0.60 against 0.19). Leaving out the largest cloud changes little, so it is several clouds.
@@ -75,7 +76,7 @@ air. Dashed: the mean w is -0.5 m/s. Look right of the line in (c) and (g): the 
 - **Then it brakes them.** Below that height the push is upward. It is weaker but lasts longer: from the peak to the end of the descent the parcels lose most of the work again (2.65 to 0.13 wet, 3.83 to 1.05 dry).
 - **Heavier air in the same thin layer.** The outermost cloudy cell and the first clear one are about twice as heavy for their surroundings in the dry season (buoyancy of the first clear cell at the height of the fastest air -0.016 against
   -0.008 m/s²). Evaporation into drier air is the likely reason; we did not separate cooling from vapour and condensate. The pressure of this layer takes back a third of its buoyancy in the dry season and a seventh in the wet one.
-- **The sinking air** has a mean w of -1.7 m/s (dry) and -1.4 m/s (wet) 100 m from the edge, a little over half of it at 200 m, and -0.2 m/s in both seasons at 500 m. It is one or two cells wide; whether the grid sets that is a question for the 50 m runs.
+- **The sinking air** has a mean w of -1.7 m/s (dry) and -1.4 m/s (wet) 100 m from the edge, a little over half of it at 200 m, and -0.2 m/s in both seasons at 500 m. It is one or two cells wide, and the grid has a part in that (see 50 m).
 
 ## Differences from their analysis
 
@@ -111,33 +112,41 @@ or the first pair where the pressure is needed again (Frontier job 6226639; outp
 So the gap is not explained. A rare draw together with the numerical error could make it; nothing else we tried does. Left to test: their radial basis interpolation, and the profile
 of the nudging, which we had to guess. The archived solver stops at a typing error (`cfca`, read here as `cfa`), so it is not exactly what they ran.
 
-## 50 m, first 12 minutes (preliminary)
+## 50 m
 
-Same physics and analysis, times 36030 to 36720 s in both. One pair at 50 m against the eight runs per season at 100 m; "scatter" is that of one 100 m pair in the same 12 minutes, about twice that of the full hour. A single
-pair further than about 2.4 scatters from the mean is outside the 95% range. Shells are 200 or 400 m wide: the paper's two cells would be half as wide at 50 m.
+Same physics, same analysis, the same hour (36030 to 39600 s). One pair at 50 m against the eight runs per season at 100 m; "scatter" is that of one 100 m pair, and we assume that a 50 m pair scatters as much. Further than about
+2.4 scatters from the mean is outside the 95% range; with this many numbers a few near 2.4 are to be expected. Shells are 200 or 400 m wide, because the paper's two cells are half as wide at 50 m.
 
 | Dry minus wet, m²/s² | 100 m (scatter) | 50 m | Distance in scatters |
 |---|---|---|---|
-| Deep, 200 m: dynamic, peak | 1.60 (0.71) | 0.43 | -1.6 |
-| Deep, 200 m: dynamic, end | 1.09 (0.46) | -0.03 | -2.3 |
-| Deep, 200 m: effective buoyancy, peak | 0.32 (0.57) | 0.04 | -0.5 |
-| Deep, 200 m: kinetic energy, peak | 1.45 (0.94) | 0.36 | -1.1 |
-| Deep, 400 m: dynamic, peak | 1.05 (0.53) | 0.15 | -1.6 |
-| Deep, 400 m: dynamic, end | 0.67 (0.54) | 0.11 | -1.0 |
-| Deep, 400 m: effective buoyancy, peak | 0.31 (0.31) | 0.28 | -0.1 |
-| Congestus, 200 m: effective buoyancy, peak | 2.06 (0.58) | 0.87 | -1.9 |
-| Congestus, 200 m: effective buoyancy, end | 3.24 (0.39) | 1.99 | -3.0 |
-| Congestus, 200 m: dynamic, peak | -0.26 (0.60) | -0.49 | -0.3 |
-| Congestus, 400 m: effective buoyancy, peak | 0.91 (0.13) | 0.57 | -2.5 |
-| Congestus, 400 m: effective buoyancy, end | 1.61 (0.15) | 0.92 | -4.2 |
+| Deep, 200 m: dynamic, peak | 1.36 (0.39) | 1.24 | -0.3 |
+| Deep, 200 m: dynamic, end | 0.99 (0.30) | 0.88 | -0.3 |
+| Deep, 200 m: effective buoyancy, peak | 0.35 (0.27) | -0.26 | -2.2 |
+| Deep, 200 m: buoyancy, peak | 0.82 (0.40) | -0.51 | -3.2 |
+| Deep, 200 m: kinetic energy, peak | 1.14 (0.44) | 0.92 | -0.5 |
+| Deep, 400 m: dynamic, peak | 1.03 (0.20) | 1.06 | 0.1 |
+| Deep, 400 m: dynamic, end | 0.91 (0.24) | 0.94 | 0.1 |
+| Deep, 400 m: effective buoyancy, peak | 0.28 (0.14) | -0.08 | -2.4 |
+| Congestus, 200 m: effective buoyancy, peak | 1.99 (0.34) | 1.21 | -2.1 |
+| Congestus, 200 m: effective buoyancy, end | 3.24 (0.33) | 2.37 | -2.5 |
+| Congestus, 200 m: dynamic, peak | -0.53 (0.29) | -0.38 | 0.5 |
+| Congestus, 400 m: effective buoyancy, peak | 0.96 (0.10) | 0.66 | -2.7 |
+| Congestus, 400 m: effective buoyancy, end | 1.52 (0.15) | 1.02 | -3.1 |
 
-- **Deep shells: open.** The dynamic term differs less because it is lower in the dry season (2.88 against 3.94 at the peak, 200 m shells); the wet one is the same (2.45 against 2.34). All seven differences are smaller than at 100 m,
-  but they come from the same storms and are not seven independent votes. This neither confirms nor refutes the result at 100 m.
-- **Congestus: less work by effective buoyancy in both seasons**, 3.39 against 4.91 (wet) and 5.38 against 8.15 (dry) at the end in 200 m shells, 7 to 8 times the scatter of one run. Buoyancy still makes the difference between the seasons.
+- **Deep: dynamic pressure, at both spacings.** At 50 m it makes the whole difference. The extra buoyancy of the dry season is gone (its buoyancy work falls from 5.65 to 4.42 at the peak, the wet one stays at 4.9), so there is nothing left for its pressure to
+  offset. In this the 50 m pair is nearer to the paper's effective buoyancy (-0.4) than our 100 m runs are; one pair leaves room for chance.
+- **The paper's 3.5 is not reached at 50 m either**: 1.24 in 200 m shells, 1.59 in two-cell shells, which are only 100 m wide there.
+- **Congestus: effective buoyancy does less work in both seasons**, 3.37 against 4.97 (wet) and 5.74 against 8.21 (dry) at the end in 200 m shells, 8 to 14 times the scatter of one run. It still makes the difference between the seasons, 27 to 39% less of it.
+- **The forces add up better.** Around deep clouds (200 m) they exceed the kinetic energy at the end by 0.8 (wet) and 1.0 (dry), against 1.9 and 2.9 at 100 m. So a good part of that excess at 100 m belongs to the grid and the sampling, or to subgrid stress that shrinks with the spacing; we cannot tell which.
+- **The shell itself is not resolved.** Beside strong updrafts (68 wet, 67 dry, at 37800 s) the fastest sinking is in the first clear cell at either spacing, -1.5 m/s at 50 m from the edge against -1.5 (wet) and -1.8 (dry) at 100 m, and it falls to half within 200 m
+  in place of 300 m. 200 m from the edge the two grids are closer: -0.7 against -0.8 (wet) and -1.0 (dry).
+- 12 minutes were not enough: over the first 12 the dynamic term differed by 0.43, over the first 24 by 1.10.
+- The first 24 and the last 36 minutes on their own agree with the hour in sign around deep clouds (200 m, peak): dynamic 1.10 and 1.44, effective buoyancy -0.36 and -0.14, buoyancy -0.19 and -0.68 (100 m, last 36 minutes: 1.23, 0.46 and 1.15). They are parts of the
+  same run, so this does not replace more pairs.
 
 ## Open
 
-- **50 m.** The other 48 minutes of the hour are being computed. More pairs at 50 m may be needed for the deep shells.
+- **One pair at 50 m.** Two more are being run. They should settle whether the loss of the extra buoyancy around deep clouds is real, and a finer grid whether the shells keep narrowing.
 - Two soundings with slightly different winds and one microphysics scheme: this shows how these two soundings differ, not how the seasons do.
 - Of the updrafts for the last figure 14 to 30% were left out because they are strongest at the edge of the range of heights searched, more in the dry season.
 - Snapshots: only the first pair's are kept. Samples, parcels and restart files are kept for all runs (`F/shells/r100`). The first four of the other runs lost theirs before `check_samples.py` existed; their samples pass everything in it that needs no snapshots.

@@ -1795,7 +1795,7 @@ Column make_column(const Options& o, const Params& p, int nk, Real dt, const Kok
   c.eqtset = o.eqtset;
   c.radopt = o.radopt;
   c.fix_clip = o.fix_clip_water;
-  c.fix_round = o.fix_rounding && o.eqtset == 2;
+  c.fix_round = o.fix_rounding;   // check(): eqtset = 2 only
   c.rd = o.rd;
   c.cp = o.cp;
   c.lognormal = o.lognormal_droplets;

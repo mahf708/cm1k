@@ -18,6 +18,7 @@ void Options::check() const {
   need(drop_fall >= 0 && auto_fac >= 0 && auto_nd >= 0, "drop_fall, auto_fac and auto_nd must not be negative");
   need(irain == 0 || (auto_fac == 1 && auto_nd == 0), "auto_fac and auto_nd need irain = 0");
   need(eqtset == 1 || eqtset == 2, "eqtset must be 1 or 2");
+  need(!fix_rounding || eqtset == 2, "fix_mp_rounding needs eqtset = 2");
   need(radopt >= 0 && radopt <= 2, "radopt must be 0, 1 or 2");
   need(ndcnst > 1.0e-6_r, "ndcnst must be positive");        // param.F
 }

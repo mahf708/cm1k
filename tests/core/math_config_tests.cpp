@@ -162,6 +162,15 @@ TEST_CASE("Options that are not ported throw", "[config]") {
     REQUIRE_FALSE(Config::from_namelist(m).fix_mp_rounding);
     m.set("fix_mp_rounding", "1");
     REQUIRE(Config::from_namelist(m).fix_mp_rounding);
+    // it stops where it could not act
+    const auto stops = [&](const char* key, const char* value, const std::string& why) {
+      Namelist x = m;
+      x.set(key, value);
+      REQUIRE_THROWS_WITH(Config::from_namelist(x), Catch::Contains(why));
+    };
+    stops("do_subcloud_homog", ".true.", "fix_mp_rounding with do_subcloud_homog");
+    stops("ptype", "0", "fix_mp_rounding without ptype");
+    stops("eqtset", "1", "eqtset = 1");
     m.set("fix_clip_water", "0");
     REQUIRE_FALSE(Config::from_namelist(m).fix_clip_water);
   }

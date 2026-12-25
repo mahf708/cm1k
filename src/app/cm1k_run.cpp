@@ -12,6 +12,8 @@
 //     --restart DIR N    start from step N of such a dump instead of t = 0
 //     --restart-file F   continue from restart file F, on any number of ranks (of a
 //                        restart in several files: the name without _partNNNN)
+//     --refine F         start at t = 0 from restart file F of a coarser run of the
+//                        same case (init/cm1k_refine.hpp)
 //     --restart-files N  split every restart into N files (bands of rows)
 //     --background-io    write files while the model runs on, if the nodes have
 //                        the memory for a copy of what is written
@@ -24,6 +26,7 @@
 //     --write-now        write all output for the starting state after a
 //                        restart too (it is always written at t = 0); between
 //                        output times the snapshot is cm1out_step_NNNNNNNN.nc
+//     --no-first-snapshot  no snapshot at t = 0
 //     --no-netcdf        text output only
 //
 // Output, with the namelist's intervals (docs/reports/06_io.md):
@@ -42,6 +45,7 @@
 #include "driver/cm1k_diag.hpp"
 #include "driver/cm1k_parcels.hpp"
 #include "init/cm1k_init.hpp"
+#include "init/cm1k_refine.hpp"
 #include "io/cm1k_output.hpp"
 #include "radiation/cm1k_radiation.hpp"
 
@@ -104,11 +108,11 @@ void check_courant(const Model& m, double c) {
 }
 
 int run(int argc, char** argv) {
-  std::string nml, out = "output", restart, restart_file;
+  std::string nml, out = "output", restart, restart_file, refine;
   IoHints hints;
   std::vector<std::pair<std::string, std::string>> sets;
   int last_step = -1, restart_step = 0, member = 0;
-  bool dump = false, sums = false, netcdf = NcFile::available(), write_now = false;
+  bool dump = false, sums = false, netcdf = NcFile::available(), write_now = false, first_snapshot = true;
   OutputOptions options;
   RestartOptions ropt;
   bool background = false;
@@ -128,9 +132,11 @@ int run(int argc, char** argv) {
     else if (a == "--background-io") background = true;
     else if (a == "--stripes") options.stripes = std::stoi(next());
     else if (a == "--write-now") write_now = true;
+    else if (a == "--no-first-snapshot") first_snapshot = false;
     else if (a == "--no-netcdf") netcdf = false;
     else if (a == "--restart") { restart = next(); restart_step = std::stoi(next()); }
     else if (a == "--restart-file") restart_file = next();
+    else if (a == "--refine") refine = next();
     else if (a == "--io-hint") {
       const std::string kv = next();
       const auto eq = kv.find('=');
@@ -147,9 +153,10 @@ int run(int argc, char** argv) {
     } else if (a.rfind("--", 0) == 0 || !nml.empty()) throw std::runtime_error("cm1k_run: unknown argument " + a);
     else nml = a;
   }
-  if (nml.empty()) throw std::runtime_error("usage: cm1k_run <namelist.input> [--out DIR] [--input-dir DIR] [--set name=value] [--steps N] [--dump] [--restart DIR N | --restart-file F] [--io-hint K=V] [--checksum] [--member N] [--files N] [--restart-files N] [--background-io] [--stripes N] [--write-now] [--no-netcdf]");
+  if (nml.empty()) throw std::runtime_error("usage: cm1k_run <namelist.input> [--out DIR] [--input-dir DIR] [--set name=value] [--steps N] [--dump] [--restart DIR N | --restart-file F | --refine F] [--io-hint K=V] [--checksum] [--member N] [--files N] [--restart-files N] [--background-io] [--stripes N] [--write-now] [--no-first-snapshot] [--no-netcdf]");
 
   if (!restart.empty() && !restart_file.empty()) throw std::runtime_error("cm1k_run: --restart and --restart-file exclude each other");
+  if (!refine.empty() && !(restart.empty() && restart_file.empty())) throw std::runtime_error("cm1k_run: --refine starts a new run; it excludes --restart and --restart-file");
   const bool cold = restart.empty() && restart_file.empty();
 
   Namelist nl = Namelist::from_file(nml);
@@ -209,7 +216,15 @@ int run(int argc, char** argv) {
   if (cold) {
     InitConfig ic = InitConfig::from_namelist(nl, cfg);
     ic.member = member;
-    initialize_case(m, ic);
+    if (refine.empty()) initialize_case(m, ic);
+    else {
+      const auto s = refine_case(m, ic, refine, hints);
+      if (root) {
+        std::printf("refined %s: %d x %d x %d points at %.2f s, %d x %d times finer, in %.2f s\n", refine.c_str(), s.nx, s.ny, s.nz, s.mtime, s.rx, s.ry, s.seconds);
+        std::printf("  %-8s %15s %15s %15s %15s %10s\n", "field", "coarse mean", "fine mean", "coarse max", "fine max", "scaled by");
+        for (const auto& f : s.fields) std::printf("  %-8s %15.7e %15.7e %15.7e %15.7e %10.6f\n", f.name.c_str(), f.coarse_mean, f.mean, f.coarse_max, f.max, f.scale);
+      }
+    }
     if (const int n = saturated_levels(m.constants(), m.grid()); root && n > 0 && !cfg.sounding.empty() && !cfg.sounding.thetal_qt)
       std::printf("cm1k_run: WARNING: the sounding (theta and vapour) is saturated at %d levels; the run starts without cloud water there. "
                   "A sounding in theta_l and total water (snd_thl_qt = 1) can hold a cloud\n", n);
@@ -326,7 +341,7 @@ int run(int argc, char** argv) {
   if (cold || write_now) {
     statistics();
     if (cfg.diagfrq > 0) profiles();
-    if (nc && cfg.tapfrq > 0) snapshot(nc->at_output_time());
+    if (nc && cfg.tapfrq > 0 && first_snapshot) snapshot(nc->at_output_time());
     if (nc && cold && cfg.maps_frq > 0) maps();
     if (nc && cold && cfg.hifrqfrq > 0) hifrq();
     if (dump && cold) write_dump();

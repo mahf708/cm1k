@@ -405,6 +405,18 @@ void init_forcing(const Config& c, const Constants& cst, const Grid& g, Forcing&
   col.write_back();
 }
 
+void diagnose_density(const Constants& cst, const Grid& g, const State& s, int nqv) {
+  const auto pi0 = g.pi0, th0 = g.th0;
+  const auto th = s.tha, ppi = s.ppi, prs = s.prs, rho = s.rho;
+  const FArray3 qv = species(s.qa, nqv);
+  const Real rd = cst.rd, rv = cst.rv, cpdrd = cst.cpdrd;
+  Kokkos::parallel_for("init_rho", box3(1, g.b.ni, 1, g.b.nj, 1, g.b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+    using namespace phys;
+    prs(i, j, k) = p00*pow_pos(pi0(k)+ppi(i, j, k), cpdrd);
+    rho(i, j, k) = prs(i, j, k)/( (th0(k)+th(i, j, k))*(pi0(k)+ppi(i, j, k))*(rd+Kokkos::max(0.0_r, qv(i, j, k))*rv) );
+  });
+}
+
 void init_fields(const InitConfig& ic, const Config& c, const Constants& cst, const Decomp& d, const Grid& g, State& s) {
   const auto& b = g.b;
   const int ni = b.ni, nj = b.nj, nk = b.nk;
@@ -493,8 +505,8 @@ void init_fields(const InitConfig& ic, const Config& c, const Constants& cst, co
     Kokkos::parallel_for("initial cloud", box3(b.ib, b.ie, b.jb, b.je, b.kb, b.ke), KOKKOS_LAMBDA(int i, int j, int k) { qc(i, j, k) = qc0(k); });
   }
 
-  const auto u0 = g.u0, v0 = g.v0, pi0 = g.pi0, th0 = g.th0, zfd = g.zf;
-  const auto ua = s.ua, va = s.va, th = s.tha, ppi = s.ppi, ppx = s.ppx, prs = s.prs, rho = s.rho;
+  const auto u0 = g.u0, v0 = g.v0, zfd = g.zf;
+  const auto ua = s.ua, va = s.va, ppi = s.ppi, ppx = s.ppx;
   Kokkos::parallel_for("init_wind", box3(b.ib, b.ie + 1, b.jb, b.je + 1, b.kb, b.ke), KOKKOS_LAMBDA(int i, int j, int k) {
     if (j <= ua.ub(1)) ua(i, j, k) = u0(k);
     if (i <= va.ub(0)) va(i, j, k) = v0(k);
@@ -502,12 +514,7 @@ void init_fields(const InitConfig& ic, const Config& c, const Constants& cst, co
   s.wa.fill(0.0_r);
   ppi.fill(0.0_r);
   ppx.fill(0.0_r);
-  const Real rd = cst.rd, rv = cst.rv, cpdrd = cst.cpdrd;
-  Kokkos::parallel_for("init_rho", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    using namespace phys;
-    prs(i, j, k) = p00*pow_pos(pi0(k)+ppi(i, j, k), cpdrd);
-    rho(i, j, k) = prs(i, j, k)/( (th0(k)+th(i, j, k))*(pi0(k)+ppi(i, j, k))*(rd+Kokkos::max(0.0_r, qv(i, j, k))*rv) );
-  });
+  diagnose_density(cst, g, s, c.nqv);
 
   if (c.use_tke()) {
     const auto tkea = s.tkea;
@@ -530,7 +537,7 @@ int saturated_levels(const Constants& k, const Grid& g) {
   return n;
 }
 
-void initialize_case(Model& m, const InitConfig& ic) {
+void build_case(Model& m, const InitConfig& ic) {
   Grid g = m.grid();   // the copies share the model's arrays
   Forcing f = m.forcing();
   State s = m.state();
@@ -539,6 +546,10 @@ void initialize_case(Model& m, const InitConfig& ic) {
   init_base_state(ic, m.config(), m.constants(), g);
   init_forcing(m.config(), m.constants(), g, f);
   init_fields(ic, m.config(), m.constants(), m.decomp(), g, s);
+}
+
+void initialize_case(Model& m, const InitConfig& ic) {
+  build_case(m, ic);
   m.start();
 }
 

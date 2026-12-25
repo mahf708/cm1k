@@ -94,7 +94,7 @@ const std::map<std::string, std::string>& known_names() {
     {"cm1k", "homog_vapour"}, {"cm1k", "fix_homog_means"},
     {"cm1k", "nodex"}, {"cm1k", "input_dir"}, {"cm1k", "lsnudge_zmin"}, {"cm1k", "sfc_z0h"},
     {"cm1k", "prcl_start"}, {"cm1k", "prcl_dxy"}, {"cm1k", "prcl_dz"}, {"cm1k", "prcl_z1"}, {"cm1k", "prcl_z2"},
-    {"cm1k", "output_maps"}, {"cm1k", "maps_frq"}, {"cm1k", "map_z1"}, {"cm1k", "map_z2"}, {"cm1k", "map_z3"},
+    {"cm1k", "output_maps"}, {"cm1k", "output_qc"}, {"cm1k", "maps_frq"}, {"cm1k", "map_z1"}, {"cm1k", "map_z2"}, {"cm1k", "map_z3"},
   };
   std::map<std::string, std::string> m;
   for (const auto& [g, n] : known) m[n] = g;

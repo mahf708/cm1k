@@ -187,10 +187,28 @@ Two options, both off by default: `rain_fall = 1` takes the speeds published wit
 
 ## Why RF01 entrains too fast
 
-> **Under review (24 Dec 2026).** The RF01 runs with scalar WENO off (4.9, 4.6 and 4.1 mm/s below) are in doubt: with the shipped time step, runs of this kind have single-point spikes at the inversion (pressure, cloud water) in most
-> minutes of hours 2 to 6. They are being repeated with a shorter step. The runs with WENO on have such spikes only in the first two hours. Whether RF02's WENO-off runs are affected has not been checked.
+Mostly through the sub-grid mixing of heat and water at the inversion; scalar WENO plays a small part. The radiation and the grid are not the cause. Without that mixing entrainment falls from 5.4 to 4.7 mm/s, and to 4.1 with WENO off as well
+(observed 3.9 ± 1). Means over hours 2 to 6, 3 seeds.
 
-The mixing of heat and water at the inversion, by the scalar advection (WENO) and the sub-grid scheme together, not the radiation or the grid. Runs of 6 h, 3 seeds each, hours 2 to 6 (job 6225954):
+**With a stable time step** (`cfl_sum = 1.25`; runs in `F/entrain`). The shipped step passes the stability limit in diagonal wind and gives single-point spikes at the inversion in the first two hours, in the Fortran too.
+
+| RF01, `cfl_sum = 1.25` | Water path (g/m2) | Entrainment (mm/s) | Cover |
+|---|---|---|---|
+| As shipped otherwise | 38 | 5.2 | 0.954 |
+| WENO off for scalars | 59 | 5.0 | 0.994 |
+| WENO off and half mixing | 65 | 4.7 | 0.995 |
+| WENO off and no mixing above 200 m | 74 | 4.2 | 0.997 |
+
+Without scalar WENO the advection makes false extremes at the inversion at any time step: cloud water above 1 g/kg just over it, and mean total water down to 0.94 g/kg in air that holds 1.5. So the runs with WENO off are not better
+ones, although their water path is nearer the observations. The runs that keep WENO and only reduce the sub-grid mixing (below) are clean in hours 2 to 6 and show the same direction.
+
+Two more checks with `cfl_sum = 1.25` (3 seeds, hours 2 to 6):
+
+- Grid that moves with the wind (7, -5.5 m/s): 5.15 mm/s and 31 g/m2, against 5.19 and 38 on the fixed grid. The cloud blowing through the grid does not explain the fast entrainment. Mild spikes (at most 1.8 g/kg of cloud water) remain in the
+  first two hours at any time step; their cause is unknown.
+- A quarter of the time step, run only with Morrison microphysics at 100 droplets/cm3: 4.87 mm/s and 43.6 g/m2, against 4.89 and 44.2. The results no longer depend on the step there.
+
+**With the shipped time step** (job 6225954):
 
 | RF01 | Water path (g/m2) | Entrainment (mm/s) | Largest variance of w (m2/s2) |
 |---|---|---|---|

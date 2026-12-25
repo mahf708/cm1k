@@ -101,6 +101,8 @@ TEST_CASE("Options that are not ported throw", "[morrison]") {
   o = {}; o.irain = 2; REQUIRE_THROWS(o.check());
   o = {}; o.ndcnst = 0; REQUIRE_THROWS(o.check());
   o = {}; o.eqtset = 3; REQUIRE_THROWS(o.check());
+  o = {}; o.fix_rounding = true; REQUIRE_NOTHROW(o.check());
+  o.eqtset = 1; REQUIRE_THROWS(o.check());
   // optional outputs come in groups
   testing::MorrisonCase c(golden("eqtset1"));
   c.out.vtr = FArray3();

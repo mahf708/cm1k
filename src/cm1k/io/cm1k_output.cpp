@@ -271,7 +271,7 @@ void Output::choose_variables() {
       const std::string q = c.qname[size_t(n - 1)];
       // the ice of the Morrison scheme has its own switch
       const bool ice_switch = c.ptype == 5 && ((n >= c.nqs1 && n <= c.nqs2) || q == "nci" || q == "ncs" || q == "ncg");
-      if (n == c.nqv ? on("output_qv") : on("output_q") && (!ice_switch || on("output_q_ice")))
+      if (n == c.nqv ? on("output_qv") : (on("output_q") && (!ice_switch || on("output_q_ice"))) || (n == c.nqc && on("output_qc")))
         scalar(q, species_long_name(q), species_units(q), species(st.qa, n));
       if (n == c.nqv && on("output_qvpert")) {
         const auto qv = species(st.qa, n);

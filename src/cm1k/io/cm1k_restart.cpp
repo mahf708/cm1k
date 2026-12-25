@@ -105,11 +105,7 @@ std::uint64_t local_checksum(const Decomp& d, const Item& x) {
   const std::uint64_t nx = std::uint64_t(d.nx) + 1, ny = std::uint64_t(d.ny) + 1;
   std::uint64_t h = 0;
   Kokkos::parallel_reduce("restart_checksum", box3(1, p.ni, 1, p.nj, 1, p.nk), KOKKOS_LAMBDA(int i, int j, int k, std::uint64_t& sum) {
-    std::uint64_t v = Kokkos::bit_cast<std::uint64_t>(double(a(i, j, k)));
-    v ^= ((i0 + std::uint64_t(i)) + nx*((j0 + std::uint64_t(j)) + ny*std::uint64_t(k)))*0x9E3779B97F4A7C15ull;
-    v = (v ^ (v >> 30))*0xBF58476D1CE4E5B9ull;   // splitmix64
-    v = (v ^ (v >> 27))*0x94D049BB133111EBull;
-    sum += v ^ (v >> 31);
+    sum += restart_point_hash(a(i, j, k), i0 + std::uint64_t(i), j0 + std::uint64_t(j), std::uint64_t(k), nx, ny);
   }, h);
   return h;
 }
