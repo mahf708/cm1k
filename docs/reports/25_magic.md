@@ -5,7 +5,7 @@ A column followed for 78 h from 21 July 2013, 05:30 UTC, between Los Angeles and
 There is no Fortran version of this case; report [14](14_ss11.md) compares the same grid and physics with the Fortran.
 
 **Verdict:** cm1k makes the transition at the time of the published LES: cloud cover falls below 0.5 at hour 60, in SAM at about 59.7. Over 78 h the cover differs from SAM's by 0.05 (root mean square of the 3 h means).
-Both miss the first break-up that the ship saw at about hour 39. Our latent heat flux is 24 W/m2 lower than SAM's. **The daytime cover of the first day is not converged at 35 m:** with 17.5 m cells it falls to 0.35.
+Both miss the first break-up that the ship saw at about hour 39. Our latent heat flux is 24 W/m2 lower than SAM's. **The daytime cover of the first day is not converged at 35 m:** with 17.5 m cells it falls to 0.35, against 0.73. The break-up at hour 60 is the same on both grids.
 
 ## Set-up
 
@@ -58,7 +58,7 @@ Rain at the ground is a third of SAM's or less in most windows. All values: `scr
 
 ## Variants
 
-One change each against A2, one run each. "Break-up": first hour of at least six in a row with cover below 0.5. Differences from SAM as above, over the 3 h windows that the run has, so rows with different hours do not compare directly.
+One change each against A2, one run each. "Break-up": first hour of at least six in a row with cover below 0.5. Differences from SAM as above, over the 3 h windows that the run has: 26 for 78 h; the rows of C2, V2 and W2 do not compare directly with the others.
 
 | Run | Change | Hours | Break-up (hour) | Lowest hourly cover, hours 12 to 24 | Cover | Water path (g/m2) | Inversion (km) | Latent heat flux (W/m2) | Node-hours |
 |---|---|---|---|---|---|---|---|---|---|
@@ -67,17 +67,17 @@ One change each against A2, one run each. "Break-up": first hour of at least six
 | B2 | 100 droplets per cm3 | 78 | 61 | 0.71 | -0.02 (0.05) | -12 (22) | -0.04 (0.08) | -24 (25) | 14.3 |
 | G2 | roughness for heat and moisture 2e-4 m (`sfc_z0h`) | 78 | 61 | 0.72 | -0.02 (0.07) | -16 (24) | -0.03 (0.07) | -13 (16) | 15.1 |
 | D2 | domain 17.9 km | 78 | 60 | 0.87 | -0.02 (0.04) | -14 (22) | -0.07 (0.10) | -25 (26) | 61.0 |
-| K2 | 17.5 m cells | @@K2@@ |
-| S2 | the mixed layer to 1085 m, the observed inversion; 306 g/m2 | @@S2@@ |
+| K2 | 17.5 m cells | 78 | 60 | 0.35 | -0.05 (0.12) | -29 (39) | -0.02 (0.07) | -19 (21) | 78.2 |
+| S2 | the mixed layer to 1085 m, the observed inversion; 306 g/m2 | 78 | 63 | 0.94 | +0.03 (0.12) | -7 (36) | +0.14 (0.15) | -28 (30) | 16.5 |
 | C2 | no nudging of temperature and vapour | 48 | | 0.70 | -0.02 (0.05) | -19 (27) | -0.08 (0.11) | -24 (26) | 8.3 |
 | V2 | that nudging above 2.5 to 3 km, 0.5 h | 48 | | 0.78 | -0.02 (0.04) | -19 (26) | -0.10 (0.12) | -25 (26) | 8.2 |
 | W2 | no upward motion of the forcing below 3 km for 12 h (a test, not a correction) | 30 | | 0.93 | -0.00 (0.01) | -40 (54) | -0.18 (0.23) | -24 (27) | 4.8 |
 
 - **The time of the final break-up is robust:** hours 60 to 63 in all seven runs that got there. They share the large-scale forcing and the vertical grid, so this does not show that the time is right for the right reason; all miss the observed break-up at hour 39.
 - **Cell size changes the first day.** With 17.5 m cells the cover falls to 0.35 in hour 18 (A2: 0.92 in that hour), and the water path is lower for most of the first two days. This is further from SAM and from the observations, so part of A2's agreement on day one may be compensating errors.
-  The inversion and the latent heat flux are closer to SAM's.
+  The inversion and the latent heat flux are closer to SAM's. From hour 60 on the two grids agree in cover.
 - **The dip in cover on the first day depends on many things.** It nearly vanishes both with a deeper layer (S2) and with a shallower one (W2), and is smaller in the larger domain. One should not rank set-ups by it.
-- **The deeper start** begins with the observed inversion and water path, but then the inversion runs 0.05 to 0.2 km above the observed one for most of the first 45 h.
+- **The deeper start** begins with the observed inversion and water path, but then the inversion stays above the observed one, by about 0.2 km in hours 9 to 39 and 0.05 to 0.15 km later.
 
 ## What the first set of runs taught
 
@@ -91,7 +91,7 @@ One change each against A2, one run each. "Break-up": first hour of at least six
 
 ## Open
 
-- The vertical grid at the inversion (5 m) was not varied, and the horizontal one shows no convergence.
+- The vertical grid at the inversion (5 m) was not varied, and two horizontal grids cannot show convergence.
 - The first break-up in the observations, hours 39 to 48. Neither LES has it.
 - Whether our inversion rises more slowly than SAM's on the first day because of entrainment or because SAM's vertical velocity was adjusted. It cannot be told from published material.
 - The air above 6 km is that of the start for the radiation. An offline estimate gives less than 2 W/m2 in the cooling of the cloud over the first 27 h; later hours were not checked.
@@ -99,4 +99,4 @@ One change each against A2, one run each. "Break-up": first hour of at least six
 
 ## Cost and places
 
-Frontier, single precision, one node of 8 GPUs: 234,151 steps at 0.206 s, 14.2 node-hours for 78 h. Runs in `F/magic/runs78` (variants), analysis in `F/magic/ana`.
+Frontier, single precision, one node of 8 GPUs: 234,151 steps at 0.206 s, 14.2 node-hours for 78 h; the ten runs of the table 235. Runs in `F/magic/runs78` (variants), analysis in `F/magic/ana`.
