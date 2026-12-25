@@ -126,6 +126,7 @@ the log, all output and the restart files.
 | `F/smag/{src,build*,runs,logs,ana,review}` | `sgsmodel = 2` against the Fortran, RICO for 6 h ([report 04](reports/04_turbulence_surface.md)), 126 GB |
 | `F/shells/{src,build-hip,jobs,logs,r100}` | Subsiding shells of Mulhern et al. (2026): clone, build, runs at 100 m (`scripts/shells/`) |
 | `F/gate_rce/{src,build-hip2,runs,jobs,review}` | GATE and RCE: clone, build, runs ([report 18](reports/18_gate_rce.md)) |
+| `F/magic/{runs78,runs78_solo,ana,papers,review}` | MAGIC Leg 15A: runs, analysis, published figures read off ([report 25](reports/25_magic.md)) |
 | `F/runs/{val,perf,prof,tri,ipc}_<job>/`, `F/logs/`, `F/tools/` | Results, logs, job scripts ([report 09](reports/09_frontier.md)) |
 
 ## Other places
