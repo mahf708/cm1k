@@ -68,7 +68,7 @@ struct Config {
   bool fix_clip_water = false;        // Morrison: negative condensate is refilled from the vapour of its point, energy kept (issue 41); on by default with ptype = 5 (cm1-ucla c07c3ce)
   bool fix_mp_rounding = false;       // the microphysics returns temperature, pressure and theta without the loss of single precision (docs/reports/02_morrison.md)
   bool fix_water_mass = false;        // the water that the dynamics makes is taken out of the vapour (report 18); CM1 lets it in
-  int fix_top_subsidence = 0;         // 1: large-scale subsidence brings the start profile in at the top; CM1 has no inflow there, and differences at the top grow. 2: the targets of lsnudge_tv.dat come in
+  int fix_top_subsidence = 0;         // 1: large-scale subsidence brings the start profile in at the top; CM1 has no inflow there, and differences at the top grow. 2: the targets of lsnudge_tv.dat come in. Default: 1, or 2 with do_lsnudge_tv, where there is subsidence (cm1-ucla 95bec57)
   bool fix_bomex_cooling = false;     // testcase = 3: the radiative cooling ends at 3000 m, as in Siebesma et al. (2003); CM1: 2100 m
   bool fix_calm_znt = true;           // set_ust = 1: roughness at most the height of the lowest level (cm1-ucla 1915afa)
   bool fix_cloud_start = false;       // isnd = 16 only, there on by default (cm1-ucla f18f4d5): the first state has the cloud of the sounding; 0: none

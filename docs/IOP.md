@@ -41,7 +41,7 @@ The case scripts of the library (`DPxx_SCREAM_SCRIPTS`) say which of these a cas
   (GATE thread, from Fig. 1a of Khairoutdinov et al. 2009): run it without a radiation scheme.
 - **Not settled:** whether `q` is specific humidity (EAMxx uses it unchanged) or mixing ratio (some file headers). It matters by 1% of the vapour.
 - **Against EAMxx:** it holds each record until the next one, cm1k interpolates in time. For MAGIC this adds up to at most 0.10 K and 0.11 g/kg in 78 h.
-- **Model top:** a run with subsidence needs `fix_top_subsidence = 1` (`&cm1k`), or CM1 has no inflow there.
+- **Model top:** subsidence brings in air there (`fix_top_subsidence`, on by default): with `--nudge-uv` or `--nudge-tq` that of `lsnudge_tv.dat`, so `--top` must be at least one level above the model top.
 - **Surface pressure:** the closed top keeps the air mass, so the pressure drifts when the column warms or cools. MAGIC was 9 hPa too low after 12 h, which
   makes the same theta colder and the cloud thicker. `--surface-pressure` holds it to the file. Compare the two in any run longer than a few hours.
 - **Not checked:** units that a file states wrongly. Compare the summary that the script prints with the paper of the case. The two GOAMAZON pulse files
