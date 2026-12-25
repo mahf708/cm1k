@@ -202,6 +202,12 @@ Mostly through the sub-grid mixing of heat and water at the inversion; scalar WE
 Without scalar WENO the advection makes false extremes at the inversion at any time step: cloud water above 1 g/kg just over it, and mean total water down to 0.94 g/kg in air that holds 1.5. So the runs with WENO off are not better
 ones, although their water path is nearer the observations. The runs that keep WENO and only reduce the sub-grid mixing (below) are clean in hours 2 to 6 and show the same direction.
 
+Two more checks with `cfl_sum = 1.25` (3 seeds, hours 2 to 6):
+
+- Grid that moves with the wind (7, -5.5 m/s): 5.15 mm/s and 31 g/m2, against 5.19 and 38 on the fixed grid. The cloud blowing through the grid does not explain the fast entrainment. Mild spikes (at most 1.8 g/kg of cloud water) remain in the
+  first two hours at any time step; their cause is unknown.
+- A quarter of the time step, run only with Morrison microphysics at 100 droplets/cm3: 4.87 mm/s and 43.6 g/m2, against 4.89 and 44.2. The results no longer depend on the step there.
+
 **With the shipped time step** (job 6225954):
 
 | RF01 | Water path (g/m2) | Entrainment (mm/s) | Largest variance of w (m2/s2) |
