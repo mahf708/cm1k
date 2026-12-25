@@ -6,7 +6,7 @@ CM1 has no such case: there is no Fortran run to compare with. The reference is 
 [open copy](https://repository.library.noaa.gov/view/noaa/64895/noaa_64895_DS1.pdf)).
 
 **State:** ten runs of 40 h on Frontier. With the pressure held, inversion, entrainment, cover and latent heat flux follow the six LES within or close to their spread. Two things do not fit: the first
-night has 20% too much liquid water, for a reason not found, and the sensible heat flux from hour 22 on is too low. The deck thins to 5 to 16 g/m2 but still covers 90 to 97% of the sky at hour 40.
+night has 20% too much liquid water, in part probably because it drizzles too little, and the sensible heat flux from hour 22 on is too low. The deck thins to 5 to 16 g/m2 but still covers 90 to 97% of the sky at hour 40.
 
 ## Results
 
@@ -44,15 +44,38 @@ Liquid water path (g/m2) of all runs. The first set lets the surface pressure dr
 | `sb2` | SB, other start noise | 255 | 150 | 95 | 30 |
 | `sbwide` | SB, 9 km | 254 | 151 | 109 | 41 |
 
-- **First night.** Rain scheme, domain, surface pressure, roughness for heat and start noise move the 254 g/m2 by 2% or less. Only 50 droplets per cm3 come to the paper's value, through three times the
-  surface rain (0.68 against 0.24 mm/day), but then the inversion (741 m) and the entrainment (0.84 cm/s) are too low. Too little drizzle, as in [RF02](19_dycoms.md), is a guess. Not tested: resolution,
-  advection scheme, radiation.
+- **First night.** 254 g/m2 against 210 ± 20: see the next section. Only 50 droplets per cm3 come to the paper's value, but then the inversion (741 m) and the entrainment (0.84 cm/s) are too low.
 - **Droplet number.** Its order turns round: more droplets hold more water in the first 16 h and less from hour 18. No single number fits both nights.
 - **Domain.** 9 km has 15 to 16% more liquid water than 4.5 km in hours 22 to 30, in both pairs (`wide` and `ref`, `sbwide` and `sb2`), and about a third more in hours 31 to 40; the lead is gone by hour 40.
   `ref` and `ref2` differ by about 3% or less. `sbwide` rains up to 1.9 mm/day at hours 32 to 34 and its partners hardly at all: one run, so perhaps chance.
 - **Surface pressure.** Left free, it is 3.6 hPa too high at hour 18, which takes about a fifth of the liquid water (`ref` 53, `ref_ps` 68 g/m2 at hour 18). It comes back by hour 30.
 - **Roughness.** With the scheme's own length the latent heat flux of hours 7 to 21 is 85 W/m2, outside the paper's 100 ± 10, and the inversion is 80 to 130 m too low from there on.
 - **Noise.** The inversion of `ref` and `ref2` differs by 42 m in the last period, so differences of that size between single runs mean little.
+
+## Why the first night holds too much water
+
+Rain scheme, domain, surface pressure, roughness for heat and start noise move the 254 g/m2 by 2% or less. Seven more runs of 6 h, each `ref_ps` with one change (hours 3 to 6; Frontier job 6228417, build of e2453fa):
+
+| Change | Liquid water (g/m2) | Entrainment (cm/s) | Inversion (m) | Surface rain (mm/day) |
+|---|---|---|---|---|
+| Paper | 210 ± 20 | 1.1 ± 0.2 | 770 ± 20 | |
+| none (`ref_ps`) | 254 | 0.97 | 757 | 0.24 |
+| other start noise | 255 | 0.96 | 757 | 0.23 |
+| 17.5 m columns | 248 | 1.10 | 776 | 0.21 |
+| levels halved, 2.5 m in the cloud | 257 | 0.81 | 739 | 0.25 |
+| no WENO for scalars (`advwenos = 0`) | 260 | 0.87 | 746 | 0.26 |
+| Beard's fall speeds of rain (`rain_fall = 2`) | 242 | 0.98 | 758 | 0.38 |
+| radiation every 10 s | 254 | 0.95 | 757 | 0.23 |
+| the file's ozone, and its air above the model top | 251 | 0.98 | 757 | 0.22 |
+
+- None closes the gap of 44 g/m2. The largest effect is 12, from Beard's fall speeds: slower than Morrison's for drizzle, but with more rain in the cloud and at the
+  surface. Changes of 3 g/m2 are within the spread of the start noise (`ref` and `ref2`). Finer columns and finer levels work against each other;
+  both together were not run.
+- **Drizzle explains part of it, probably.** In the paper the models differ mainly by their drizzle: more rain at cloud base, less water. Their peaks in the first night run from about 190 to 290 g/m2 (figure 5b,
+  read by eye); that of `ref_ps`, 288, is like the two that drizzle least. DALES, with the same rain formation and 100 droplets, has roughly 50 W/m2 of rain at cloud base (by eye); `ref_ps` has 8, 18 and
+  29 at hours 2, 4 and 6 (estimated from snapshots), `n50` 30, 53 and 60.
+- **Not all of it.** For the same rain at cloud base our runs still hold very roughly 30 to 50 g/m2 more. The cloud water of the first step equals that of the file (148 g/m2).
+- No run has single-point spikes in w or theta.
 
 ## The case
 
