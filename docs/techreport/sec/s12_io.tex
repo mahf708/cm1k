@@ -36,6 +36,14 @@ species (\nl{output_fallvel}), RRTMG's heating rates and the main fluxes (\nl{ou
 lowest 500\,m, and the profiles of the large-scale forcing and nudging that are on.
 The state is checked every \nl{statfrq}: a NaN or an infinite value stops the run with the names of the fields.
 
+\paragraph{Slices and planes (\nl{hifrqfrq}).} \fn{cm1out_hf_NNNNNN.nc} has the 2-D fields; horizontal slices at the scalar levels nearest to the increasing heights \nl{hf_slab_z_<field>}; and, for the fields with \nl{hf_vslab_<field>=1}, vertical planes through the rows
+nearest to \nl{hf_vslab_xz_y} and the columns nearest to \nl{hf_vslab_yz_x}, up to \nl{hf_vslab_ztop} (default \nl{zd} with damping, else the top). The fields are \fn{th}, \fn{prs}, \fn{u}, \fn{v}, \fn{w}, \fn{qv}, \fn{rh}, \fn{qc}, \fn{thv}, \fn{thl}, \fn{qt}, \fn{qr} and \fn{tke}, at scalar points; lengths are in metres. Unlike in CM1 the
+2-D fields also stay in the snapshots, and the files are not compressed. An interval longer than the run counts as none. Among the 2-D fields can be \fn{thv1} and \fn{thv_int_cp} (\nl{output_coldpool=1}: density potential temperature at the lowest level, and its integral up to 0.8 times the height of the domain's cloud base) and CIN, LCL, CAPE and LFC (\nl{output_parcel}).
+\nl{output_qc=1} (cm1k only) puts cloud water into the snapshots without the other condensate.
+
+\impl{io/cm1k_output_hf.cpp}{Output::choose_slabs, Output::cold_pool_height}
+\impl{io/cm1k_output.cpp}{Output::write_hifrq}
+
 \paragraph{Running extremes.} Each of \nl{output_sws} (wind speed relative to the ground at the lowest level), \nl{output_svs} (vertical vorticity there), \nl{output_sps} (pressure perturbation there, the
 minimum), \nl{output_srs} and \nl{output_sgs} (rain and graupel there), \nl{output_sus} ($w$ at the first $w$ level at or above 5\,km) and \nl{output_shs} (updraft helicity from 2 to 5\,km) keeps a
 2-D field of the extreme since the start. With a moving grid a second copy (\fn{sws2}, \dots) stays with the ground (\S\ref{sec:forcing}).

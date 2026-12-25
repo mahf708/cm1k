@@ -39,8 +39,13 @@ MI250X, where \fn{libm} gives glibc's bits in double precision too (reports 12 a
 precision has not yet been run on the 200\,km domain.
 
 Not compared with the Fortran, because it has no such option or was not run: surface fluxes from a file (\nl{do_sfcflux_tv}), whose tests compare it with the formulas of \S\ref{sec:most}; the options of cm1k's own in Table~\ref{tab:options}, which have
-unit tests and leave the reference bits unchanged when off; and the flowers, ASTEX, GATE, RCE and MAGIC cases, which CM1 does not have. The tests of those are the papers. GATE at 1600 to 400\,m rains 11.7 to 13.5\,mm/day over hours 12 to 24, where
-Khairoutdinov et al.\ (2009) have 12.2, with a latent heat flux of 55 to 57\,W/m$^2$ (56) and a CAPE 5 to 9\% lower (report 18, one run each); the budget nearly fixes the rain, so its mean is a weak test. ASTEX has not yet been run to its 40\,h, nor RCE to equilibrium. Compared, with the same bits, but recorded in the work log of 23 December 2026 and the commit \fn{9a691fe} instead of a report: \nl{psolver=2}, \nl{idiss=1},
+unit tests and leave the reference bits unchanged when off; and the flowers, ASTEX, GATE, RCE and MAGIC cases, which CM1 does not have. The tests of those are the papers. GATE at the paper's 100\,m rains 12.4\,mm/day over hours 12 to 24, where
+Khairoutdinov et al.\ (2009) have 12.2, with a latent heat flux of 58\,W/m$^2$ (56), a CAPE 10\% lower and the first burst of rain an hour early (report 18, one run); the budget nearly fixes the rain, so its mean is a weak test. RCE at 300\,K, days 60 to 100, is within 5\% of the RCEMIP run of
+CM1 in rain, latent heat, radiative cooling, outgoing longwave and vapour, and 9\% above it in sensible heat (report 18). ASTEX has the inversion, entrainment, cover and latent heat flux of its six models within or close to their spread, but 254\,g/m$^2$ of liquid water in hours 3 to 6 where they have $210\pm20$ (report 21). The flowers form, up to 27 and 39\,km wide in two runs;
+the first cloud event is at the low end of the four models of the archive and hardly rains, and moisture gathers in patches 5\,h later than in one of them, for reasons not found (report 23). MAGIC has no report yet.
+
+Compared, with the same bits: \nl{do_subcloud_homog}, in single precision over 900 steps of RF02 (report 02); \nl{cfl_sum}, with a copy of the Fortran to which it was added; and the slices of \nl{hifrqfrq}, in double precision (all variables but \fn{cref} after 240\,s with an adaptive step), while in single precision CAPE, CIN, LCL, LFC,
+\fn{cref} and \fn{tcwp} differ by rounding (report 06). Compared, with the same bits, but recorded in the work log of 23 December 2026 and the commit \fn{9a691fe} instead of a report: \nl{psolver=2}, \nl{idiss=1},
 nudging of the vapour, parcels, and centred advection.
 
 The BOMEX and RICO statistics of cm1k on an A100 equal those of the Fortran with the same random
@@ -48,7 +53,7 @@ numbers (for example BOMEX cloud cover 8.77\% in both over hours 3--6). RICO lie
 Fortran itself, with less cloud and a higher peak TKE than all 48 members; cm1k runs with other random numbers agree with that ensemble (reports 00 and 08).
 
 Equal bits say that cm1k is CM1, not that CM1 is right. Against observations and other models: SS11 on the shipped grid has the cloud cover of the six models of de Roode et al.\ (2016) over 72\,h
-(report 14). DYCOMS RF02 has the observed liquid water path (110\,g/m$^2$) and entrainment (6.8\,mm/s) but a surface rain of 0.03\,mm/day where $0.35\pm0.11$ was measured; RF01 entrains
+(report 14). DYCOMS RF02 has the observed liquid water path (110\,g/m$^2$) and entrainment (6.8\,mm/s) but a surface rain of 0.03\,mm/day where $0.35\pm0.11$ was measured, mostly because its cloud is 60\,m thinner than the observed one; RF01 entrains
 5.4\,mm/s where $3.9\pm1$ was observed (report 19, three seeds each, hours 2 to 6).
 
 \section{Performance}\label{app:performance}
@@ -86,7 +91,7 @@ reported there kept every bit of the result.
   the cloud of the sounding; 0 starts it without cloud water, as CM1 did before.
 \item \textbf{\nl{fix_clip_water=1}}, the default as in cm1-ucla since \fn{c07c3ce}: with Morrison, negative condensate is
   filled from the vapour of its point before the clipping; 0 keeps CM1's clipping, which makes water.
-\item \textbf{Changes that are off by default}: \nl{fix_wdiff}, \nl{fix_water_mass}, \nl{fix_top_subsidence}, \nl{fix_bomex_cooling}, \nl{tke_shear}, \nl{smag_cs}, \nl{smag_wall}, \nl{rain_fall}, \nl{cfl_sum}
+\item\sloppy \textbf{Changes that are off by default}: \nl{fix_wdiff}, \nl{fix_water_mass}, \nl{fix_mp_rounding}, \nl{fix_homog_means}, \nl{fix_top_subsidence}, \nl{fix_bomex_cooling}, \nl{tke_shear}, \nl{smag_cs}, \nl{smag_wall}, \nl{rain_fall}, \nl{cfl_sum}
   and \nl{rad_index_seeds} (Table~\ref{tab:options}).
   With them off, cm1k matches cm1-ucla bit for bit.
 \item \textbf{RRTMG stops} (\fn{kTropopause}) where the Fortran would pick a layer silently when
@@ -94,7 +99,7 @@ reported there kept every bit of the result.
 \item \textbf{Restart files} are cm1k's own: one CDF-5 file, or several with \fn{--restart-files}, independent of the decomposition,
   with per-array checksums. CM1's restart files (\nl{irst=1}) are not read.
 \item \textbf{Options that CM1 does not have}: surface fluxes from a file (\nl{do_sfcflux_tv}), a height below which \nl{do_lsnudge} does not act (\nl{lsnudge_zmin}), surface pressure, position of the sun and the air above the model top from files (\nl{do_ps_tv}, \nl{do_sun_tv}, \nl{do_rad_tv}),
-  albedo, emissivity, gases and ozone for RRTMG (\nl{sfc_albedo}, \nl{co2_ppm}, \nl{rad_rcemip_ozone}, \nl{rad_no_cfc} etc.), \nl{sfc_z0h}, \nl{sfc_min_wind}, \nl{sfc_qsat_factor}, files of maps (\nl{maps_frq}),
+  albedo, emissivity, gases and ozone for RRTMG (\nl{sfc_albedo}, \nl{co2_ppm}, \nl{rad_rcemip_ozone}, \nl{rad_no_cfc} etc.), \nl{sfc_z0h}, \nl{sfc_min_wind}, \nl{sfc_qsat_factor}, files of maps (\nl{maps_frq}), prescribed radiative heating (\nl{do_radheat_tv}), factors and laws for tests of droplets and drizzle (\nl{drop_fall}, \nl{drop_law}, \nl{auto_fac}, \nl{auto_nd}), \nl{ft_qt_fac}, \nl{homog_vapour}, a start from a coarser run (\fn{--refine}),
   parcels placed by the namelist (\nl{prcl_*}), budgets by process (\nl{budgets}), maps (\nl{output_maps}) and a directory for the input files (\nl{input_dir}).
 \item \textbf{Radiation after the surface}: cm1k runs the surface scheme first, so where the sea-surface temperature changes in time it keeps the temperature from before the update for the radiation, as CM1 has it.
 \item \textbf{DYCOMS inversion height}: when no level, or the uppermost, has more than 8\,g/kg of total water, the Fortran interpolates with the ghost level below the ground or above the top, whose total water it has not set; cm1k then puts $z_i$ at 0 or at the model top.

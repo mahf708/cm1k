@@ -173,6 +173,22 @@ product $n_xn_yn_z$ of stock CM1 r21.0 overflows from $2^{31}$ points on.
 
 \impl{dynamics/cm1k_dyncore.cpp}{Dyncore::conserve_mass}
 
+\paragraph{Water (\nl{fix_water_mass=1}, cm1k only, off by default).} The mixing ratios are advected with the base-state density (\S\ref{sec:adv}), which keeps the sum of $\rho_0q$, not that of $\rho q$. In deep convection the
+dynamics so makes water, 1 to 2\% of the rain in radiative--convective equilibrium; CM1 makes the same amount, bit for bit, in a storm of 4\,h (report 18). The option keeps an account of it. With
+$W(q)=\sum_{ijk}\rho\,(q_v+\sum_xq_x)\,\Delta z/(m_hn_xn_y)$ the domain mean of the water in kg/m$^2$ (vapour and all condensate masses), each step adds
+\begin{equation}
+\delta W = W^{*}(q^{*}) - W^{n}(q^n+\Delta t\,\dot q),
+\end{equation}
+where $\dot q$ are the tendencies of all processes without the held-over microphysics, and $*$ marks the state after stage 3, the hold-out of the microphysics and the mass correction. When the sum $D$ of the $\delta W$ exceeds $10^{-5}$ of the vapour $W_v$ (positive values only),
+the vapour of every point with $q_v>0$ is multiplied by $f=1-D/W_v$, at constant temperature and dry density:
+\begin{equation}
+e=\frac{R_v(f-1)q_v}{R_d+R_vq_v},\qquad x=(1+e)^{R_d/c_p}-1,\qquad \pi'\mathrel{+}=(\pi_0+\pi')\,x,\qquad \theta'\mathrel{-}=(\theta_0+\theta')\,\frac{x}{1+x},
+\end{equation}
+with $x$ from three terms of its series. What was removed is taken off $D$; the rest waits, also in restart files. A smaller factor would be lost in single precision. The sums are exact, so the result does not depend on the ranks. The run stops if $|D|$ passes 1\% of
+the vapour, and the option is refused with large-scale subsidence and with \nl{do_ps_tv}, which move water through the lid. \fn{cm1out_stats.nc} has the water removed since the start (\fn{water_removed}).
+
+\impl{dynamics/cm1k_dyncore.cpp}{Dyncore::water, Dyncore::conserve_water, Dyncore::scale_vapour}
+
 \subsection{End of the step}
 
 \fn{Dyncore::finish} completes the halo exchanges of $u,v,w,\pi',\theta',q,\rho$, saves

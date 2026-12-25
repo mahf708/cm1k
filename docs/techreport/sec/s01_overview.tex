@@ -30,10 +30,10 @@ Single-column forcing files of the E3SM case library (``IOP'' files) are turned 
 (\fn{scripts/magic/}). Four more cases have no number of their own and no counterpart in CM1; a script writes their input files and namelist:
 \begin{itemize}
 \item the EUREC4A ``flowers'' of 2 February 2020 (Raghunathan et al.\ 2025), 83\,h along the path of the air: \nl{testcase=0}, RRTMG, forcing, targets, SST, surface pressure,
-  position of the sun and the air above the model top in time (\fn{scripts/flowers/});
+  position of the sun and the air above the model top in time (\fn{scripts/flowers/}, report 23);
 \item ASTEX, the drizzling stratocumulus transition of van der Dussen et al.\ (2013), 40\,h: \nl{testcase=17}, RRTMG, one roughness length for wind, heat and moisture (\fn{scripts/astex/}, report 21);
 \item the GATE giga-LES of Khairoutdinov et al.\ (2009), 24\,h: \nl{testcase=0}, \nl{radopt=0}, because the forcing file already holds the radiative cooling (\fn{scripts/gate_rce/}, report 18);
-\item radiative--convective equilibrium after RCEMIP (Wing et al.\ 2018): \nl{testcase=0}, RRTMG with a sun that stands still, no forcing (\fn{scripts/gate_rce/}; written, not yet run to equilibrium).
+\item radiative--convective equilibrium after RCEMIP (Wing et al.\ 2018): \nl{testcase=0}, RRTMG with a sun that stands still, no forcing, 100 days at a sea temperature of 295, 300 or 305\,K (\fn{scripts/gate_rce/}, report 18).
 \end{itemize}
 The subsiding-shell runs of Mulhern et al.\ (2026) use \nl{testcase=0} with random
 perturbations, \nl{psolver=2}, dissipative heating and parcels (\fn{scripts/shells/}).
@@ -105,9 +105,9 @@ Process & Present with & Described in\\
 \fn{Radiation} & \nl{radopt=2} & \S\ref{sec:radiation}\\
 \fn{Sgs} & \nl{sgsmodel} 1, 2 & \S\ref{sec:sgs}\\
 \fn{SimpleRadiation} & \nl{testcase} 4, 5 & \S\ref{sec:simplerad}\\
-\fn{LargeScaleForcing} & \nl{testcase}$\,\ge1$ or \nl{do_lsforce_tv} & \S\ref{sec:lsforcing}\\
+\fn{LargeScaleForcing} & \nl{testcase}$\,\ge1$, \nl{do_lsforce_tv} or \nl{do_radheat_tv} & \S\ref{sec:lsforcing}\\
 \fn{Nudging} & \nl{do_lsnudge} & \S\ref{sec:nudge}\\
-\fn{TimeVaryingForcing} & \nl{do_lsforce_tv}, \nl{do_lsnudge_tv} or \nl{do_ps_tv} & \S\ref{sec:tv}\\
+\fn{TimeVaryingForcing} & \nl{do_lsforce_tv}, \nl{do_lsnudge_tv}, \nl{do_ps_tv} or \nl{do_radheat_tv} & \S\ref{sec:tv}\\
 \fn{Parcels}, \fn{Swaths} & \nl{iprcl=1}, \nl{output_sws} etc. & \S\ref{sec:io}\\
 \bottomrule
 \end{tabular}
