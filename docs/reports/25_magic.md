@@ -58,11 +58,26 @@ Rain at the ground is a third of SAM's or less in most windows. All values: `scr
 
 ## Variants
 
-One change each against A2, one run each. Hours completed on 25 December in brackets.
+One change each against A2, one run each. "Break-up": first hour of at least six in a row with cover below 0.5. Differences from SAM as above, over the 3 h windows that the run has, so rows with different hours do not compare directly.
 
-| Run | Change | Effect |
-|---|---|---|
-@@VARIANTS@@
+| Run | Change | Hours | Break-up (hour) | Lowest hourly cover, hours 12 to 24 | Cover | Water path (g/m2) | Inversion (km) | Latent heat flux (W/m2) | Node-hours |
+|---|---|---|---|---|---|---|---|---|---|
+| A2 | | 78 | 60 | 0.73 | -0.02 (0.05) | -15 (23) | -0.07 (0.09) | -24 (26) | 14.2 |
+| A3 | the file's sounding at the start | 78 | 60 | 0.75 | -0.06 (0.14) | -21 (35) | -0.09 (0.12) | -26 (27) | 14.0 |
+| B2 | 100 droplets per cm3 | 78 | 61 | 0.71 | -0.02 (0.05) | -12 (22) | -0.04 (0.08) | -24 (25) | 14.3 |
+| G2 | roughness for heat and moisture 2e-4 m (`sfc_z0h`) | 78 | 61 | 0.72 | -0.02 (0.07) | -16 (24) | -0.03 (0.07) | -13 (16) | 15.1 |
+| D2 | domain 17.9 km | 78 | 60 | 0.87 | -0.02 (0.04) | -14 (22) | -0.07 (0.10) | -25 (26) | 61.0 |
+| K2 | 17.5 m cells | @@K2@@ |
+| S2 | the mixed layer to 1085 m, the observed inversion; 306 g/m2 | @@S2@@ |
+| C2 | no nudging of temperature and vapour | 48 | | 0.70 | -0.02 (0.05) | -19 (27) | -0.08 (0.11) | -24 (26) | 8.3 |
+| V2 | that nudging above 2.5 to 3 km, 0.5 h | 48 | | 0.78 | -0.02 (0.04) | -19 (26) | -0.10 (0.12) | -25 (26) | 8.2 |
+| W2 | no upward motion of the forcing below 3 km for 12 h (a test, not a correction) | 30 | | 0.93 | -0.00 (0.01) | -40 (54) | -0.18 (0.23) | -24 (27) | 4.8 |
+
+- **The time of the final break-up is robust:** hours 60 to 63 in all seven runs that got there. They share the large-scale forcing and the vertical grid, so this does not show that the time is right for the right reason; all miss the observed break-up at hour 39.
+- **Cell size changes the first day.** With 17.5 m cells the cover falls to 0.35 in hour 18 (A2: 0.92 in that hour), and the water path is lower for most of the first two days. This is further from SAM and from the observations, so part of A2's agreement on day one may be compensating errors.
+  The inversion and the latent heat flux are closer to SAM's.
+- **The dip in cover on the first day depends on many things.** It nearly vanishes both with a deeper layer (S2) and with a shallower one (W2), and is smaller in the larger domain. One should not rank set-ups by it.
+- **The deeper start** begins with the observed inversion and water path, but then the inversion runs 0.05 to 0.2 km above the observed one for most of the first 45 h.
 
 ## What the first set of runs taught
 
@@ -71,7 +86,7 @@ One change each against A2, one run each. Hours completed on 25 December in brac
   With `do_ps_tv` the hourly pressure is within 0.15 hPa of the file's.
 - **Latent heat flux.** In the first set it was 81 W/m2 at hour 8, against 123 in SAM. A bulk calculation puts 24 W/m2 of the gap down to too little wind at 10 m (5.6 m/s, 7.7 in the file) and 11 to our air's humidity and temperature.
   Most of the missing wind is lost in the lowest 20 m: the wind shear at 10 m is three times what similarity theory gives. This looks like the known excess shear of LES near a wall. Finer cells (17.5 m) and coarser levels (10 m below 200 m) each
-  give 7 to 8% more flux and less excess shear, but do not remove it. SS11 has the same grid.
+  give 7 to 8% more flux and less excess shear, but do not remove it. SS11 has the same grid (not checked there).
 - **More flux does not fix the cloud.** A larger roughness for heat and moisture (run G2) gives SAM's latent heat flux in hours 21 to 24 (142 against 143 W/m2), but the same cover and water path.
 
 ## Open
