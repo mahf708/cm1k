@@ -78,11 +78,14 @@ def differences(data, paper, out):
         a.axhline(0, color="#999999", lw=.7)
         for i, (term, _) in enumerate(terms):
             for grid, mask, d, mark, col, name in (("100m", "authors", -.24, "o", "#1f3a5f", "100 m, two cells"), ("100m", "m200", -.08, "s", "#1f3a5f", "100 m, 200 m wide"),
-                                                   ("50m", "m200", .08, "s", "#c8553d", "50 m, 200 m wide (one run)")):
+                                                   ("50m", "m200", .08, "s", "#c8553d", "50 m, 200 m wide (one pair)")):
                 if grid == "50m" and not fine:
                     continue
                 v = at_peak(data, grid, mask, kind, term)
                 m, e = difference(v["dry"], v["wet"])
+                if grid == "50m" and len(v["dry"]) == 1:       # one pair: the 95% range of single pairs at 100 m
+                    c = at_peak(data, "100m", mask, kind, term)
+                    e = student.ppf(.975, len(c["dry"])-1)*np.sqrt(c["dry"].var(ddof=1)+c["wet"].var(ddof=1))
                 a.errorbar(i+d, m, None if np.isnan(e) else e, fmt=mark, color=col, ms=6, lw=1.4, capsize=3, mfc=col if mask == "authors" or grid == "50m" else "white", label=name if i == 0 else None)
             key = term[3:]
             if f"dry_{kind}_{key}" in paper["curves"]:
