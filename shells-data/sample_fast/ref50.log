@@ -1,0 +1,18 @@
+ 1700.5 s  buoyancy, masks and w
+ 2137.7 s  buoyant pressure; |mean VPG_B + mean B| <= 5.7e-07 m/s2
+ 2659.1 s  linear dynamic pressure
+ 2874.4 s  all accelerations at the parcels
+ 2875.3 s  written
+keys True []
+time   same bits True
+x      same bits True
+y      same bits True
+z      same bits True
+w      same bits True
+b      same bits True
+vb     same bits True
+vl     same bits True
+db     same bits True
+dbm    same bits True
+shell  same bits True
+vn     same bits True

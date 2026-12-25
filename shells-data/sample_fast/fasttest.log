@@ -1,0 +1,41 @@
+== r50/wet-hour/out/parcels_00036927.bin
+   38.3 s  base state and parcels: 400 levels of 4000 x 4000, 21760000 parcels
+  132.9 s  buoyancy
+  164.5 s  masks
+  165.6 s  w
+  195.2 s  buoyant pressure; |mean VPG_B + mean B| <= 5.7e-07 m/s2
+  227.4 s  linear dynamic pressure
+  242.1 s  all accelerations at the parcels
+  243.0 s  written
+rc 0, least memory left 293 GB
+/var/spool/slurmd/job6228747/slurm_script: line 9: 1134683 Terminated              ( while sleep 10; do
+    free -g | awk 'NR==2{print $7}';
+done > fast/avail.txt )
+== r100/wet-hour/out/parcels_00018991.bin
+   11.1 s  base state and parcels: 200 levels of 2000 x 2000, 21760000 parcels
+   36.3 s  buoyancy
+   39.2 s  masks
+   40.5 s  w
+   46.6 s  buoyant pressure; |mean VPG_B + mean B| <= 9.7e-07 m/s2
+   53.0 s  linear dynamic pressure
+   57.4 s  all accelerations at the parcels
+   58.3 s  written
+  146.5 s  buoyancy, masks and w
+  182.8 s  buoyant pressure; |mean VPG_B + mean B| <= 9.7e-07 m/s2
+  218.8 s  linear dynamic pressure
+  238.9 s  all accelerations at the parcels
+  239.7 s  written
+keys True []
+time   same bits True
+x      same bits True
+y      same bits True
+z      same bits True
+w      same bits True
+b      same bits True
+vb     same bits True
+vl     same bits True
+db     same bits True
+dbm    same bits True
+shell  same bits True
+vn     same bits True
+Thu Dec 24 08:24:42 PM EST 2026
