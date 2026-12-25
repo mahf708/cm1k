@@ -214,9 +214,11 @@ TEST_CASE("Saturation adjustment: condensation, evaporation, no cloud", "[microp
 
 // The same value on 1 and 4 ranks (ctest runs both), on CPU and GPU, and after a restart
 TEST_CASE("DYCOMS-II: twelve steps give the known bits", "[bits]") {
-  for (int testcase : {4, 5}) {
-    INFO(testcase);
-    const Namelist nl = testing::dycoms_case(testcase, 18, 16);
+  // fix_top_subsidence = 1 since 25 Dec 2026 (cm1-ucla 95bec57); with 0 the sums are those from before
+  for (int testcase : {4, 5}) for (bool stock_top : {false, true}) {
+    INFO(testcase); INFO(stock_top);
+    Namelist nl = testing::dycoms_case(testcase, 18, 16);
+    if (stock_top) nl.set("fix_top_subsidence", "0");
     const Decomp d = testing::decomp(18, 16);
     Run r(nl, d);
     r.m.add_default_processes();
@@ -229,9 +231,11 @@ TEST_CASE("DYCOMS-II: twelve steps give the known bits", "[bits]") {
     for (int n = 0; n < 6; ++n) r.m.step();
     REQUIRE(r.m.nonfinite().empty());
     const auto sum = r.m.checksum();
-    if (d.myid == 0) std::printf("bits, testcase %d: 0x%016llxull\n", testcase, (unsigned long long)sum);
+    if (d.myid == 0) std::printf("bits, testcase %d%s: 0x%016llxull\n", testcase, stock_top ? ", fix_top_subsidence = 0" : "", (unsigned long long)sum);
     const bool sp = sizeof(Real) == 4;
-    CHECK(sum == (testcase == 4 ? (sp ? 0x1166718f5a694d12ull : 0xc94e1bca0fa70046ull) : (sp ? 0x8d9498380d0ebbe6ull : 0x92a157033536ed01ull)));
+    const auto known = stock_top ? (testcase == 4 ? (sp ? 0x1166718f5a694d12ull : 0xc94e1bca0fa70046ull) : (sp ? 0x8d9498380d0ebbe6ull : 0x92a157033536ed01ull))
+                                 : (testcase == 4 ? (sp ? 0xa61b46c7e896ca0bull : 0xc695ec639e934320ull) : (sp ? 0x6c1cd8c351c0311cull : 0x9fb0bfbdfe1250d7ull));
+    CHECK(sum == known);
 #ifdef CM1K_HAVE_PNETCDF
     Model again(r.c, d);
     again.add_default_processes();
