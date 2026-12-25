@@ -9,7 +9,6 @@
 #include "turbulence/cm1k_sgs.hpp"
 
 #include <algorithm>
-#include <array>
 #include <filesystem>
 
 using namespace cm1k;
@@ -293,6 +292,9 @@ TEST_CASE("smag_cs and smag_wall", "[smagorinsky]") {
   }
 }
 
+// d[n][m]: the derivative of velocity n in direction m. Not std::array, whose operator[] is a host function for nvcc.
+struct Gradient { Real d[3][3]; };
+
 TEST_CASE("Smagorinsky: the viscosity of uniform velocity and temperature gradients", "[smagorinsky]") {
   const bool two_lengths = GENERATE(false, true), wdiff = GENERATE(false, true), wall = GENERATE(false, true);
   const double cs = GENERATE(0.0, 0.23);
@@ -318,27 +320,26 @@ TEST_CASE("Smagorinsky: the viscosity of uniform velocity and temperature gradie
   const double cs2 = cs > 0 ? cs*cs : 0.1/3.141592653589793, dz = c.dz, dh = std::sqrt(double(c.dx)*c.dy), pr = 3.0;
   const double len = two_lengths ? dz : std::cbrt(double(c.dx)*c.dy*dz);
 
-  // a[n][m]: the derivative of velocity n in direction m
-  using Gradient = std::array<std::array<Real, 3>, 3>;
   const Gradient shear = {{{0, 0.01_r, 0.02_r}, {0, 0, 0}, {0, 0, 0}}};
   const Gradient all = {{{0.011_r, 0.007_r, 0.02_r}, {-0.002_r, -0.006_r, 0.013_r}, {0.005_r, -0.003_r, 0.009_r}}};
-  for (const auto& a : {shear, all}) for (const double n2 : {0.0, 5.0e-5, -2.0e-4, 1.0e-2}) {      // neutral, stable, unstable, too stable for mixing
-    CAPTURE(a[1][1], n2);
+  for (const Gradient& g : {shear, all}) for (const double n2 : {0.0, 5.0e-5, -2.0e-4, 1.0e-2}) {   // neutral, stable, unstable, too stable for mixing
+    const Gradient a = g;
+    CAPTURE(a.d[1][1], n2);
     const Real dx = c.dx, dy = c.dy, dzr = c.dz, th = Real(300.0*n2/double(m.constants().g));
     const auto qa = s.qa;
     s.ppi.fill(0.0_r);
     Kokkos::deep_copy(qa.view(), 0.0_r);
     Kokkos::parallel_for("gradients", box3(b.ib, b.ie, b.jb, b.je, b.kb, b.ke), KOKKOS_LAMBDA(int i, int j, int k) {
       const Real x = dx*Real(i), y = dy*Real(j), z = dzr*Real(k), h = 0.5_r;
-      s.ua(i, j, k) = a[0][0]*(x-h*dx)+a[0][1]*y+a[0][2]*z;
-      s.va(i, j, k) = a[1][0]*x+a[1][1]*(y-h*dy)+a[1][2]*z;
-      s.wa(i, j, k) = a[2][0]*x+a[2][1]*y+a[2][2]*(z-h*dzr);
+      s.ua(i, j, k) = a.d[0][0]*(x-h*dx)+a.d[0][1]*y+a.d[0][2]*z;
+      s.va(i, j, k) = a.d[1][0]*x+a.d[1][1]*(y-h*dy)+a.d[1][2]*z;
+      s.wa(i, j, k) = a.d[2][0]*x+a.d[2][1]*y+a.d[2][2]*(z-h*dzr);
       s.tha(i, j, k) = th*z;
     });
     sgs->diagnose(m);
     auto sq = [](double x) { return x*x; };
-    const double s33 = 2*sq(a[2][2]), v = sq(a[0][2]+a[2][0])+sq(a[1][2]+a[2][1])+(wdiff ? s33 : 0.0);
-    const double h = 2*(sq(a[0][0])+sq(a[1][1]))+sq(a[0][1]+a[1][0])+(wdiff ? 0.0 : s33);
+    const double s33 = 2*sq(a.d[2][2]), v = sq(a.d[0][2]+a.d[2][0])+sq(a.d[1][2]+a.d[2][1])+(wdiff ? s33 : 0.0);
+    const double h = 2*(sq(a.d[0][0])+sq(a.d[1][1]))+sq(a.d[0][1]+a.d[1][0])+(wdiff ? 0.0 : s33);
     const auto kmv = sgs->fields().kmv.to_host(), kmh = sgs->fields().kmh.to_host(), khv = sgs->fields().khv.to_host(), khh = sgs->fields().khh.to_host();
     const auto eps = sgs->fields().dissten.to_host(), pro = sgs->fields().epst.to_host();
     for (int k : {3, 4, b.nk/2}) for (int j : {3, b.nj - 2}) for (int i : {3, b.ni - 2}) {
