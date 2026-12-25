@@ -34,13 +34,18 @@ struct Options {
   int irain = 0;                // warm rain: 0 Khairoutdinov-Kogan (2000), 1 Seifert-Beheng (2001)
   Real ndcnst = 250.0_r;        // droplet number, cm-3
   int rain_fall = 0;            // fall of rain: 0 Morrison (842*D**0.8), 1 the formula that belongs to irain, 2 Beard (1976) (cm1k option)
+  // Tests of how a cloud depends on its droplets (cm1k options)
+  Real drop_fall = 1;           // factor on the fall speed of cloud droplets
+  Real auto_fac = 1;            // factor on the autoconversion of Khairoutdinov-Kogan
+  Real auto_nd = 0;             // the droplet number (cm-3) that autoconversion sees; 0: the actual one. irain = 0 only
   int eqtset = 2;               // 2: conserves mass and energy
   int radopt = 0;               // units of the effective radii: 1 micron, 2 metre
   // The scheme has its own gas constant and heat capacity; mp_driver.F takes pressure and theta from its temperature
   // with those of constants.F, which differ for testcase 4 and 5. Defaults: the same as the scheme's
   Real rd = 287.04_r, cp = 1005.7_r;
-  bool lognormal_droplets = false;   // testcase = 5: droplets fall as a lognormal spectrum with sigma_g = 1.5 (Ackerman et al. 2009)
+  bool lognormal_droplets = false;   // testcase = 5 or drop_law = 1: droplets fall as a lognormal spectrum with sigma_g = 1.5 (Ackerman et al. 2009)
   bool fix_clip_water = false;  // negative condensate refilled from vapour before pdefq (cm1k option, issue 41)
+  bool fix_rounding = false;    // cm1k option fix_mp_rounding, driver() with eqtset = 2 only
   // round-off thresholds of cm1.F
 #ifdef CM1K_DOUBLE_PRECISION
   Real tsmall = 0.000000000001_r, qsmall = 1.0e-24_r;
@@ -54,6 +59,7 @@ struct Options {
 struct Params {
   int ihail = 0, irain = 0, rain_fall = 0;
   Real ndcnst = 0;
+  Real drop_fall = 1, auto_fac = 1, auto_nd = 0;
   Real ai, ac, as, ar, ag, bi, bc, bs, br, bg;
   Real r, rv, cp, ep_2, cv, cvv, cpv, cpl, cpi, xlv0, xls0, lv1, lv2, ls1, ls2;
   Real tmelt, rhosu, rhow, rhoi, rhosn, rhog, aimm, bimm, ecr, dcs, mi0, mg0;

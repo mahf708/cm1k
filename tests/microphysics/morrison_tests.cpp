@@ -101,6 +101,8 @@ TEST_CASE("Options that are not ported throw", "[morrison]") {
   o = {}; o.irain = 2; REQUIRE_THROWS(o.check());
   o = {}; o.ndcnst = 0; REQUIRE_THROWS(o.check());
   o = {}; o.eqtset = 3; REQUIRE_THROWS(o.check());
+  o = {}; o.fix_rounding = true; REQUIRE_NOTHROW(o.check());
+  o.eqtset = 1; REQUIRE_THROWS(o.check());
   // optional outputs come in groups
   testing::MorrisonCase c(golden("eqtset1"));
   c.out.vtr = FArray3();
@@ -336,6 +338,47 @@ TEST_CASE("Negative cloud water in a clear column is filled from the vapour", "[
   }
 }
 
+TEST_CASE("fix_mp_rounding keeps the heat of small changes", "[morrison]") {
+  // a little rain evaporates in almost saturated air, by less per step than the last digit of a temperature in single precision.
+  // With the option 200 calls change temperature and vapour as the latent heat asks for, and theta does not drift
+  for (const bool fix : {true, false}) {
+    Namelist nl = moist_case();
+    nl.set("fix_mp_rounding", fix ? "1" : "0");
+    const Config cfg = Config::from_namelist(nl);
+    Model m(cfg, testing::decomp(cfg.nx, cfg.ny));
+    const auto& b = m.grid().b;
+    const auto pi0 = m.grid().pi0, th0 = m.grid().th0, rmh = m.grid().rmh;
+    const auto th3d = m.state().th3d, pp3d = m.state().pp3d, rho = m.state().rho, prs = m.state().prs;
+    const auto q3d = m.state().q3d;
+    const Real pi = Real(std::pow(0.95, 287.04 / 1005.7));
+    Kokkos::parallel_for(Kokkos::RangePolicy<ExeSpace>(b.kb, b.ke + 1), KOKKOS_LAMBDA(int k) { rmh(k) = 1.0_r; th0(k) = 290.0_r; pi0(k) = pi; });
+    Kokkos::parallel_for(box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+      for (int n = 1; n <= numq; ++n) q3d(i, j, k, n) = 0.0_r;
+      q3d(i, j, k, nqv) = 9.3e-3_r;
+      q3d(i, j, k, nqr) = 2.0e-6_r;
+      q3d(i, j, k, nncr) = 1.5e2_r;
+      th3d(i, j, k) = pp3d(i, j, k) = 0.0_r;
+      prs(i, j, k) = 0.95e5_r;
+      rho(i, j, k) = 0.95e5_r / ((287.04_r + 461.5_r * 9.3e-3_r) * 290.0_r * pi);
+    });
+    MorrisonProcess p;
+    p.initialize(m);
+    for (int n = 0; n < 200; ++n) p.adjust(m);
+    const auto q = m.state().q3d.to_host();
+    const auto th = m.state().th3d.to_host(), pp = m.state().pp3d.to_host();
+    double dt = 0, dq = 0;
+    for (int k = 1; k <= b.nk; ++k) {
+      dt += (290.0 + double(th(1, 1, k))) * (double(pi) + double(pp(1, 1, k))) - 290.0 * double(pi);
+      dq += double(q(1, 1, k, nqv)) - double(9.3e-3_r);
+    }
+    INFO("fix_mp_rounding = " << fix << ", mean change of temperature " << dt / b.nk << " K, of vapour " << dq / b.nk);
+    REQUIRE(dq > 0);
+    const double heat = dt / dq;    // -(latent heat - Rv T)/cv, about -3200 K; without the option about -10 K in single precision
+    if (fix || sizeof(Real) == 8) REQUIRE(heat == Approx(-3200).epsilon(0.05));
+    else REQUIRE(heat > -2000);
+  }
+}
+
 TEST_CASE("Rain falls with the speed that rain_fall selects", "[morrison]") {
   // rain in the lowest level only, in supersaturated air, where none evaporates: what it loses in a short step has fallen out
   struct Case { const char* irain; const char* fall; double dv, speed, number; };   // speeds of mass and number
@@ -380,4 +423,59 @@ TEST_CASE("Rain falls with the speed that rain_fall selects", "[morrison]") {
       REQUIRE(number == Approx(x.number).epsilon(0.03).margin(0.01));
     }
   }
+}
+
+TEST_CASE("Droplets fall and turn into drizzle as drop_fall, drop_law, auto_nd and auto_fac say", "[morrison]") {
+  // cloud water in the lowest level only: what reaches the ground in one step, and the drizzle that forms
+  struct Result { double ground, drizzle, drops; };
+  const auto run = [](const char* nd, std::initializer_list<std::pair<const char*, const char*>> options) {
+    Namelist nl = moist_case();
+    nl.set("irain", "0");
+    nl.set("ndcnst", nd);
+    for (const auto& [n, v] : options) nl.set(n, v);
+    const Config cfg = Config::from_namelist(nl);
+    Model m(cfg, testing::decomp(cfg.nx, cfg.ny));
+    const auto& b = m.grid().b;
+    const auto pi0 = m.grid().pi0, th0 = m.grid().th0, rmh = m.grid().rmh;
+    const auto th3d = m.state().th3d, pp3d = m.state().pp3d, rho = m.state().rho, prs = m.state().prs;
+    const auto q3d = m.state().q3d;
+    const Real t = 285.0_r, p = 1.15_r * 287.04_r * 285.0_r;
+    const Real es = 611.2_r * std::exp(17.67_r * (t - 273.15_r) / (t - 29.65_r)), qv = 0.62197_r * es / (p - es);
+    Kokkos::parallel_for(Kokkos::RangePolicy<ExeSpace>(b.kb, b.ke + 1), KOKKOS_LAMBDA(int k) { rmh(k) = 1.0_r; th0(k) = t; pi0(k) = 1.0_r; });
+    Kokkos::parallel_for(box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+      for (int n = 1; n <= numq; ++n) q3d(i, j, k, n) = 0.0_r;
+      q3d(i, j, k, nqv) = qv;
+      if (k == 1) q3d(i, j, k, nqc) = 5.0e-4_r;
+      prs(i, j, k) = p;
+      rho(i, j, k) = 1.15_r;
+      th3d(i, j, k) = pp3d(i, j, k) = 0.0_r;
+    });
+    MorrisonProcess proc;
+    proc.initialize(m);
+    proc.adjust(m);
+    return Result{double(m.fields().f2.at("rain").to_host()(1, 1)), double(m.state().q3d.to_host()(1, 1, 1, nqr)), double(m.state().q3d.to_host()(1, 1, 1, nncr))};
+  };
+  const Result stock = run("100", {});
+  REQUIRE(stock.ground > 0);
+  REQUIRE(stock.drizzle > 0);
+  const Result same = run("100", {{"drop_fall", "1.0"}, {"auto_fac", "1.0"}, {"auto_nd", "0.0"}, {"drop_law", "0"}});
+  REQUIRE(same.ground == stock.ground);
+  REQUIRE(same.drizzle == stock.drizzle);
+  // only droplets fall
+  const Result fall = run("100", {{"auto_fac", "0.0"}});
+  REQUIRE(fall.drizzle == 0);
+  REQUIRE(run("100", {{"auto_fac", "0.0"}, {"drop_fall", "2.0"}}).ground == Approx(2 * fall.ground).epsilon(0.01));
+  REQUIRE(run("100", {{"auto_fac", "0.0"}, {"drop_fall", "0.0"}}).ground == 0);
+  // the lognormal spectrum: speed proportional to N**(-2/3)
+  const Result few = run("25", {{"auto_fac", "0.0"}, {"drop_law", "1"}});
+  REQUIRE(run("200", {{"auto_fac", "0.0"}, {"drop_law", "1"}, {"drop_fall", "4.0"}}).ground == Approx(few.ground).epsilon(0.002));
+  // autoconversion
+  REQUIRE(run("100", {{"auto_fac", "2.0"}}).drizzle == Approx(2 * stock.drizzle).epsilon(0.05));
+  // same bits at any droplet number; at 5 per cm3 droplets are heavier than a new drizzle drop, and limit the number of these without auto_nd
+  const Result fixed = run("500", {{"auto_nd", "63.0"}, {"drop_fall", "0.0"}}), heavy = run("5", {{"auto_nd", "63.0"}, {"drop_fall", "0.0"}});
+  REQUIRE(fixed.drizzle > 0);
+  REQUIRE(fixed.drops > 0);
+  REQUIRE(heavy.drizzle == fixed.drizzle);
+  REQUIRE(heavy.drops == fixed.drops);
+  REQUIRE(heavy.ground == fixed.ground);
 }

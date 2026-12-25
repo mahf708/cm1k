@@ -36,7 +36,7 @@ enum WorkVar {
   W_NC, W_NZERO,                                                                            // zero at the start
   W_ECND = W_NZERO, W_EDEP, W_EFRZ,
   W_AIN, W_ARN, W_ASN, W_ACN, W_AGN,
-  W_LAMI, W_P, W_T, W_TOLD, W_QVOLD,
+  W_LAMI, W_P, W_T, W_TOLD, W_QVOLD, W_TREST,
   W_DUMI, W_DUMQS, W_DUMR, W_DUMFNI, W_DUMFNS, W_DUMFNR, W_DUMC, W_DUMFNC, W_DUMG, W_DUMFNG,
   NWORK
 };
@@ -52,7 +52,7 @@ KOKKOS_INLINE_FUNCTION Real pw(Real x, Real y) { return libm::pow(x, y); }
 struct Column {
   Params p;
   int nk, eqtset, radopt;
-  bool getvt, dorad, dorad6, fix_clip, lognormal;
+  bool getvt, dorad, dorad6, fix_clip, lognormal, fix_round;
   Real rd, cp;   // of constants.F
   Real dt, rdt, tsmall, qsmall;
   FArray1 pi0, th0, dzq;
@@ -68,6 +68,7 @@ struct Column {
   KOKKOS_INLINE_FUNCTION void mp_graupel(int i, int j, int ic, int& err) const;
   KOKKOS_INLINE_FUNCTION bool clear(int i, int j) const;
   KOKKOS_INLINE_FUNCTION void finish(int i, int j, int k, Real tnew, Real told, Real qvold) const;
+  KOKKOS_INLINE_FUNCTION void finish_double(int i, int j, int k, double tnew) const;
 
 private:
   KOKKOS_INLINE_FUNCTION void column(int i, int j, int ic, int& err) const;
@@ -84,7 +85,10 @@ private:
   KOKKOS_INLINE_FUNCTION void autoconversion(Real qc, Real qr, Real nc, Real rho_k, Real nu, Real& prc, Real& nprc,
                                              Real& nprc1) const {
     if (p.irain == 0) {
+      // auto_nd also in the limits below: with 20 per cm3 and 1 g/kg droplets are as heavy as the new drizzle drops, and nc then limits their number
+      if (p.auto_nd > Real(0.0)) nc = p.auto_nd * Real(1.0e6) / rho_k;
       prc = Real(1350.0) * pw(qc, Real(2.47)) * pw(nc / Real(1.0e6) * rho_k, -Real(1.79));
+      if (p.auto_fac != Real(1.0)) prc = prc * p.auto_fac;
       nprc1 = prc / p.cons[29];
       nprc = prc / (qc / nc);
       nprc = fmin2(nprc, nc / dt);
@@ -1235,6 +1239,7 @@ KOKKOS_INLINE_FUNCTION int Column::micro(int i, int j, int ic, Real& precrt) con
       UNC = Real(0.0);
     }
     if (lognormal && DUMC(k) >= P.qsmall) UMC = P.fall_c1 * pw(rho_k * DUMC(k), Real(2.0) / Real(3.0)) * P.fall_c2;
+    if (P.drop_fall != Real(1.0)) { UMC = UMC * P.drop_fall; UNC = UNC * P.drop_fall; }
     if (DUMI(k) >= P.qsmall) {
       UNI = AIN(k) * CONS[27] / pw(DLAMI, P.bi);
       UMI = AIN(k) * CONS[28] / (pw(DLAMI, P.bi));
@@ -1397,7 +1402,13 @@ KOKKOS_INLINE_FUNCTION int Column::micro(int i, int j, int ic, Real& precrt) con
     QG3D(k) = QG3D(k) + QG3DTEN(k) * DT;
     NG3D(k) = NG3D(k) + NG3DTEN(k) * DT;
 
-    T3D(k) = T3D(k) + T3DTEN(k) * DT;
+    if (fix_round) {      // near 290 K single precision drops changes below 1.5e-5 K per step: keep what is rounded off
+      const double t = double(T3D(k)) + double(T3DTEN(k)) * double(DT);
+      T3D(k) = Real(t);
+      wk(ic, W_TREST, k) += Real(t - double(T3D(k)));
+    } else {
+      T3D(k) = T3D(k) + T3DTEN(k) * DT;
+    }
     QV3D(k) = QV3D(k) + QV3DTEN(k) * DT;
     if (eqtset == 2) PRES(k) = rho_k * T3D(k) * (P.r + P.rv * QV3D(k));
 
@@ -1662,6 +1673,15 @@ KOKKOS_INLINE_FUNCTION void Column::refill(int i, int j, int ic) const {
   }
 }
 
+// cm1k option fix_mp_rounding: finish() for eqtset = 2 in double precision. In single precision 1/p00 is 2.5e-8 too
+// small, so that finish() makes the Exner function too small and theta 2.1e-6 K too large on average each time, always with that sign.
+KOKKOS_INLINE_FUNCTION void Column::finish_double(int i, int j, int k, double tnew) const {
+  const double pnew = double(RHO(k)) * (double(rd) + double(p.rv) * double(QV3D(k))) * tnew;
+  prs(i, j, k) = Real(pnew);
+  pp3d(i, j, k) = Real(Kokkos::pow(pnew / 1.0e5, double(rd) / double(cp)) - double(pi0(k)));
+  th3d(i, j, k) = Real(tnew / (double(pi0(k)) + double(pp3d(i, j, k))) - double(th0(k)));
+}
+
 // mp_driver.F: pressure and theta (or density) from the new temperature, with the constants of constants.F, not those of the scheme
 KOKKOS_INLINE_FUNCTION void Column::finish(int i, int j, int k, Real tnew, Real told, Real qvold) const {
   constexpr Real rp00 = Real(1.0) / Real(1.0e5);
@@ -1682,6 +1702,7 @@ KOKKOS_INLINE_FUNCTION void Column::driver(int i, int j, int ic, int& err) const
   for (int k = 1; k <= nk; ++k) {
     T3D(k) = (th0(k) + th3d(i, j, k)) * (pi0(k) + pp3d(i, j, k));
     wk(ic, W_TOLD, k) = T3D(k);
+    if (fix_round) wk(ic, W_TREST, k) = Real((double(th0(k)) + double(th3d(i, j, k))) * (double(pi0(k)) + double(pp3d(i, j, k))) - double(T3D(k)));
     wk(ic, W_QVOLD, k) = QV3D(k);
   }
   for (int k = 1; k <= khom; ++k) hom(i, j, k, H_PRE) = hom(i, j, k, H_TPRE) = Real(0.0);
@@ -1696,7 +1717,11 @@ KOKKOS_INLINE_FUNCTION void Column::driver(int i, int j, int ic, int& err) const
     hom(i, j, k, H_TOLD) = wk(ic, W_TOLD, k);
     hom(i, j, k, H_QVOLD) = wk(ic, W_QVOLD, k);
   }
-  for (int k = khom + 1; k <= nk; ++k) finish(i, j, k, T3D(k), wk(ic, W_TOLD, k), wk(ic, W_QVOLD, k));
+  for (int k = khom + 1; k <= nk; ++k) {
+    const Real told = wk(ic, W_TOLD, k), qvold = wk(ic, W_QVOLD, k);
+    if (!fix_round) finish(i, j, k, T3D(k), told, qvold);
+    else if (Kokkos::fabs(T3D(k) - told) >= tsmall || Kokkos::fabs(QV3D(k) - qvold) >= qsmall) finish_double(i, j, k, double(T3D(k)) + double(wk(ic, W_TREST, k)));
+  }
 }
 
 // Columns that the scheme leaves as they are: no negative vapour, all
@@ -1770,6 +1795,7 @@ Column make_column(const Options& o, const Params& p, int nk, Real dt, const Kok
   c.eqtset = o.eqtset;
   c.radopt = o.radopt;
   c.fix_clip = o.fix_clip_water;
+  c.fix_round = o.fix_rounding;   // check(): eqtset = 2 only
   c.rd = o.rd;
   c.cp = o.cp;
   c.lognormal = o.lognormal_droplets;

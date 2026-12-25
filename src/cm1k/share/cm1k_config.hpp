@@ -49,6 +49,12 @@ struct Config {
   int tke_shear = 0;
   // Morrison: fall of rain. 0: 842*D**0.8 (CM1); 1: the formula that belongs to irain; 2: Beard (1976)
   int rain_fall = 0;
+  // Morrison, tests of how a cloud depends on its droplets: factor on their fall speed; 1: they fall as a lognormal spectrum
+  // (always so with testcase = 5); factor on autoconversion; the droplet number it sees (cm-3, 0: the actual one)
+  Real drop_fall = 1;
+  int drop_law = 0;
+  Real auto_fac = 1, auto_nd = 0;
+  Real ft_qt_fac = 1;                 // isnd = 15: factor on the total water above the inversion at the start
   // S, with adapt_dt = 1: the step keeps max(sqrt(Cx^2+Cy^2+Cz^2), (|Cx|+|Cy|+|Cz|)/S) at 1. 0: CM1's rule, the first term alone.
   // Linear theory for the Runge-Kutta scheme with 5th-order upwind fluxes: the sum must stay below 1.43; CM1's rule allows 1.73 (cm1-ucla issue 10)
   Real cfl_sum = 0;
@@ -56,6 +62,7 @@ struct Config {
   bool fix_wdiff = false;             // vertical diffusion of w with the vertical viscosity (tconfig = 2)
   bool fix_free_slip = true;          // no stress at a free-slip boundary (cm1-ucla 1915afa); 0: that of the level next to it
   bool fix_clip_water = false;        // Morrison: negative condensate is refilled from the vapour of its point, energy kept (issue 41); on by default with ptype = 5 (cm1-ucla c07c3ce)
+  bool fix_mp_rounding = false;       // the microphysics returns temperature, pressure and theta without the loss of single precision (docs/reports/02_morrison.md)
   int fix_top_subsidence = 0;         // 1: large-scale subsidence brings the start profile in at the top; CM1 has no inflow there, and differences at the top grow. 2: the targets of lsnudge_tv.dat come in
   bool fix_bomex_cooling = false;     // testcase = 3: the radiative cooling ends at 3000 m, as in Siebesma et al. (2003); CM1: 2100 m
   bool fix_calm_znt = true;           // set_ust = 1: roughness at most the height of the lowest level (cm1-ucla 1915afa)

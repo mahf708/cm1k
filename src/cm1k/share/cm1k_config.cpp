@@ -410,11 +410,25 @@ Config Config::from_namelist(const Namelist& nl) {
   c.rain_fall = nl.geti("rain_fall", 0);
   if (c.rain_fall < 0 || c.rain_fall > 2) unported("rain_fall = " + std::to_string(c.rain_fall));
   if (c.rain_fall != 0 && c.ptype != 5) unported("rain_fall without ptype = 5");
+  c.drop_fall = nl.getr("drop_fall", 1.0_r);
+  c.drop_law = nl.geti("drop_law", 0);
+  require_01("drop_law", c.drop_law);
+  c.auto_fac = nl.getr("auto_fac", 1.0_r);
+  c.auto_nd = nl.getr("auto_nd", 0.0_r);
+  if (!(c.drop_fall >= 0 && c.auto_fac >= 0 && c.auto_nd >= 0)) throw std::runtime_error("cm1k: drop_fall, auto_fac and auto_nd must not be negative");
+  if (c.ptype != 5 && (c.drop_fall != 1 || c.drop_law != 0 || c.auto_fac != 1 || c.auto_nd != 0)) unported("drop_fall, drop_law, auto_fac or auto_nd without ptype = 5");
+  if (c.irain != 0 && (c.auto_fac != 1 || c.auto_nd != 0)) unported("auto_fac or auto_nd without irain = 0");
+  c.ft_qt_fac = nl.getr("ft_qt_fac", 1.0_r);
+  if (!(c.ft_qt_fac >= 0)) throw std::runtime_error("cm1k: ft_qt_fac must not be negative");
+  if (c.ft_qt_fac != 1 && isnd != 15) unported("ft_qt_fac without isnd = 15");
   c.fix_wdiff = nl.geti("fix_wdiff", 0) != 0;
   c.fix_free_slip = nl.geti("fix_free_slip", 1) != 0;   // on since cm1-ucla 1915afa (22 Dec 2026)
   c.fix_calm_znt = nl.geti("fix_calm_znt", 1) != 0;
   c.fix_cloud_start = !c.sounding.empty() && c.sounding.thetal_qt && nl.geti("fix_cloud_start", 1) != 0;   // theta_l soundings have a cloud; on since cm1-ucla f18f4d5 (22 Dec 2026)
   c.fix_clip_water = c.ptype == 5 && nl.geti("fix_clip_water", 1) != 0;   // Morrison only; on since cm1-ucla c07c3ce (23 Dec 2026)
+  c.fix_mp_rounding = nl.geti("fix_mp_rounding", 0) != 0;
+  if (c.fix_mp_rounding && c.ptype != 5 && c.ptype != 6) unported("fix_mp_rounding without ptype = 5 or 6");
+  if (c.fix_mp_rounding && c.subcloud_homog) unported("fix_mp_rounding with do_subcloud_homog");
   c.fix_top_subsidence = nl.geti("fix_top_subsidence", 0);
   if (c.fix_top_subsidence < 0 || c.fix_top_subsidence > 2) throw std::runtime_error("cm1k: fix_top_subsidence must be 0, 1 or 2");
   if (c.fix_top_subsidence == 2 && !c.lsnudge_tv) throw std::runtime_error("cm1k: fix_top_subsidence = 2 takes the air above the top from lsnudge_tv.dat: it needs do_lsnudge_tv (the rates may be 0)");

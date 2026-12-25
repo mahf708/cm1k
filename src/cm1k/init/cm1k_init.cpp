@@ -228,14 +228,14 @@ void sounding_to_grid(const InputSounding& s, const Constants& cst, const Column
 }
 
 // isnd = 15: DYCOMS-II RF01 (testcase 4; Stevens et al. 2005) and RF02 (testcase 5; Ackerman et al. 2009). A well-mixed
-// layer under an inversion at z_inv. RF01's vapour above it is a specific humidity, the other values are mixing ratios (base.F).
-void dycoms_to_grid(int testcase, const Constants& cst, const Column& zh, int nk, const BaseColumns& b) {
+// layer under an inversion at z_inv; above: factor on the total water over it (ft_qt_fac). RF01's vapour above it is a specific humidity, the other values are mixing ratios (base.F).
+void dycoms_to_grid(int testcase, Real above, const Constants& cst, const Column& zh, int nk, const BaseColumns& b) {
   const bool rf01 = testcase == 4;
   const Real thl_sfc = rf01 ? 289.0_r : 288.3_r, qt_sfc = rf01 ? 0.009_r : 0.00945_r, z_inv = rf01 ? 840.0_r : 795.0_r;
   balance_with_cloud([&](Real z) -> std::pair<Real, Real> {
     if (z <= z_inv) return {thl_sfc, qt_sfc};
-    if (rf01) return {297.5_r+std::pow(z-z_inv, 1.0_r/3.0_r), 0.0015_r/(1.0_r-0.0015_r)};
-    return {295.0_r+std::pow(z-z_inv, 1.0_r/3.0_r), 0.001_r*( 5.0_r-3.0_r*(1.0_r-std::exp((z_inv-z)/500.0_r)) )};
+    if (rf01) return {297.5_r+std::pow(z-z_inv, 1.0_r/3.0_r), above*(0.0015_r/(1.0_r-0.0015_r))};
+    return {295.0_r+std::pow(z-z_inv, 1.0_r/3.0_r), above*0.001_r*( 5.0_r-3.0_r*(1.0_r-std::exp((z_inv-z)/500.0_r)) )};
   }, 101780.0_r, thl_sfc, qt_sfc, cst, zh, nk, b);
 }
 
@@ -279,7 +279,7 @@ void init_base_state(const InitConfig& ic, const Config& c, const Constants& cst
   for (int k = kb; k <= ke; ++k) { qc0(k) = 0.0_r; qi0(k) = 0.0_r; }
   const bool from_file = !c.sounding.empty();
   if (from_file && c.sounding.thetal_qt) sounding_to_grid(c.sounding, cst, zh, nk, {pi0, th0, qv0, qc0, u0, v0});
-  else if (ic.isnd == 15) dycoms_to_grid(c.testcase, cst, zh, nk, {pi0, th0, qv0, qc0, u0, v0});
+  else if (ic.isnd == 15) dycoms_to_grid(c.testcase, c.ft_qt_fac, cst, zh, nk, {pi0, th0, qv0, qc0, u0, v0});
   else {
   Real pi_sfc, thv_sfc;
   if (from_file) {

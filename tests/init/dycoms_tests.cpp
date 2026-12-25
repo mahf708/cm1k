@@ -77,6 +77,27 @@ TEST_CASE("DYCOMS-II: base state, wind, subsidence and the cloud at the start", 
   }
 }
 
+TEST_CASE("DYCOMS-II: ft_qt_fac changes the total water above the inversion only", "[init]") {
+  for (int testcase : {4, 5}) {
+    INFO(testcase);
+    Namelist nl = testing::dycoms_case(testcase, 16, 16);
+    Run r(nl, testing::decomp(16, 16));
+    nl.set("ft_qt_fac", "1.0");
+    Run same(nl, testing::decomp(16, 16));
+    nl.set("ft_qt_fac", "0.5");
+    Run dry(nl, testing::decomp(16, 16));
+    const auto zh = r.m.grid().zh.to_host(), qv = r.m.grid().qv0.to_host(), qc = r.m.grid().qc0.to_host();
+    const auto qv1 = same.m.grid().qv0.to_host(), qc1 = same.m.grid().qc0.to_host(), qvd = dry.m.grid().qv0.to_host(), qcd = dry.m.grid().qc0.to_host();
+    for (int k = 1; k <= r.c.nz; ++k) {
+      INFO(k);
+      REQUIRE(qv1(k) == qv(k));
+      REQUIRE(qc1(k) == qc(k));
+      const bool above = double(zh(k)) > (testcase == 4 ? 840 : 795);
+      REQUIRE(double(qvd(k))+double(qcd(k)) == Approx((above ? 0.5 : 1.0)*(double(qv(k))+double(qc(k)))).epsilon(1e-5));
+    }
+  }
+}
+
 TEST_CASE("DYCOMS-II: options that do not go with the cases", "[init]") {
   auto refused = [](int testcase, const char* key, const char* value) {
     INFO(key);
@@ -89,6 +110,8 @@ TEST_CASE("DYCOMS-II: options that do not go with the cases", "[init]") {
   refused(4, "ptype", "0");
   refused(4, "isnd", "20");
   refused(5, "iwnd", "6");
+  refused(5, "ft_qt_fac", "-1.0");
+  refused(4, "drop_fall", "0.5");     // ptype = 6 has no droplet number
   Namelist file = testing::ss11_case(16, 16);     // the wind of a sounding file: iwnd does not matter
   file.set("iwnd", "6");
   REQUIRE_NOTHROW([&] { const Config c = Config::from_namelist(file); InitConfig::from_namelist(file, c); }());
