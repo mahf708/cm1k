@@ -252,7 +252,7 @@ void Model::add_default_processes(bool keep_sgs_terms) {
   if (m_c.bbc == 3) add(std::make_unique<Surface>());
   if (m_c.idiss == 1) add(std::make_unique<DissipativeHeating>());
   if (m_c.radopt == 2) add(std::make_unique<Radiation>());
-  if (m_c.use_tke()) add(std::make_unique<Sgs>(keep_sgs_terms));
+  if (m_c.use_sgs()) add(std::make_unique<Sgs>(keep_sgs_terms));
   if (m_c.testcase == 4 || m_c.testcase == 5) add(std::make_unique<SimpleRadiation>());
   if (m_c.testcase >= 1 || m_c.lsforce_tv || m_c.radheat_tv) add(std::make_unique<LargeScaleForcing>());
   if (m_c.nudging.on) add(std::make_unique<Nudging>());
@@ -273,7 +273,7 @@ void Model::require_complete() const {
   };
   if (m_c.lsforce_tv || m_c.lsnudge_tv || m_c.ps_tv || m_c.radheat_tv) need("time_varying_forcing", "do_lsforce_tv, do_lsnudge_tv, do_ps_tv or do_radheat_tv");
   if (m_c.lsforce_tv || m_c.radheat_tv) need("large_scale_forcing", "do_lsforce_tv or do_radheat_tv");
-  if (m_c.use_tke()) need("sgs", "sgsmodel = " + std::to_string(m_c.sgsmodel));
+  if (m_c.use_sgs()) need("sgs", "sgsmodel = " + std::to_string(m_c.sgsmodel));
   if (m_c.bbc == 3) need("surface", "bbc = 3");
   if (m_c.radopt >= 1) need("radiation", "radopt = " + std::to_string(m_c.radopt));
   if (m_c.testcase == 4 || m_c.testcase == 5) need("radiation", "testcase = " + std::to_string(m_c.testcase));

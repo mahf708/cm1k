@@ -123,6 +123,7 @@ the log, all output and the restart files.
 | `F/tera/{jobs,logs,runs,bin,review,cm1k}`, `F/tera/build_{sp,dp}2` | Work for 1e12 points ([report 13](reports/13_tera.md)) |
 | `F/subcloud/{runs,ana,jobs}` | BOMEX on 25.6 km for the subcloud pattern ([report 15](reports/15_subcloud_cells.md)), about 150 GB, of which 109 GB are restart files |
 | `F/tkeshear/{ana,jobs,logs,runs}` | `tke_shear` against the Fortran and its ensembles ([report 04](reports/04_turbulence_surface.md)), 95 GB |
+| `F/smag/{src,build*,runs,logs,ana,review}` | `sgsmodel = 2` against the Fortran, RICO for 6 h ([report 04](reports/04_turbulence_surface.md)), 126 GB |
 | `F/shells/{src,build-hip,jobs,logs,r100}` | Subsiding shells of Mulhern et al. (2026): clone, build, runs at 100 m (`scripts/shells/`) |
 | `F/gate_rce/{src,build-hip2,runs,jobs,review}` | GATE and RCE: clone, build, runs ([report 18](reports/18_gate_rce.md)) |
 | `F/runs/{val,perf,prof,tri,ipc}_<job>/`, `F/logs/`, `F/tools/` | Results, logs, job scripts ([report 09](reports/09_frontier.md)) |

@@ -100,14 +100,14 @@ are never exchanged: compute tendencies there on both, from the same inputs.
 
 ## Surface layer and sub-grid turbulence
 
-`Surface` (bbc = 3) and `Sgs` (sgsmodel = 1) run in step 7, in this order, and
+`Surface` (bbc = 3) and `Sgs` (`sgsmodel`: 1 TKE, 2 Smagorinsky) run in step 7, in this order, and
 `Sgs` adds its tendencies in the next step 2. Registered fields, Fortran names:
 
 | Field | Meaning | Valid halo |
 |---|---|---|
 | `kmh kmv khh khv` | eddy viscosity and diffusivity at w levels, m2/s | `km`: one layer with corners; `kh`: faces |
 | `t11 t12 t13 t22 t23 t33` | sub-grid stresses, kg/m/s2 | as the velocity tendencies need |
-| `tkesrc` | buoyancy, dissipation and shear terms of the TKE equation | none |
+| `tkesrc` | buoyancy, dissipation and shear terms of the TKE equation (only if `sgsmodel = 1`) | none |
 | `ust znt u1 v1 s1` (2-d) | friction velocity, roughness, lowest wind | one layer with corners |
 | `tsk thflux qvflux hpbl psfc qsfc ...` (2-d) | surface state and fluxes | none |
 | `rain`, `rain2` (2-d, from `MorrisonProcess`) | accumulated surface rain, cm. `rain2` exists if `imove = 1` and `output_rain >= 1`: it stays with the ground while the grid moves | none |
@@ -156,6 +156,7 @@ and prints a line if it differs from the file's: set the old value to continue a
 | `rad_index_seeds` | random cloud samples from the column's number, not from its pressure (report 07) |
 | `fix_swddni` | retired 22 Dec 2026: no effect but a warning, since `swddni` is bounded ([cm1-ucla 6](https://github.com/mchinita/cm1-ucla/issues/6)) |
 | `tke_shear` | 1: shear production of sub-grid TKE as in CM1 r21.1 and r22.0 (viscosity at the w level times averaged squared strain); 0: as in r21.0 and cm1-ucla (stress times strain). `epst` in the output is the latter in both (report 04) |
+| `smag_cs`, `smag_wall` | `sgsmodel = 2`: the Smagorinsky coefficient (0: CM1's 0.178); 1: length scale reduced near the ground, 1/(Cs l)² = 1/(Cs Δ)² + 1/(κz)². With 0.23 and 1 close to UCLA-LES as Matheou et al. (2011) ran RICO with it ("SMV"); `smag_cs` from 0.01 to 1; what still differs is listed in report 04 |
 | `rain_fall` | Morrison, 1: the fall speed of rain is the one that belongs to `irain` (Khairoutdinov-Kogan or Seifert-Beheng), slower than Beard's for the smallest drops; evaporation, accretion and ice processes unchanged; 2: Beard's (1976) speeds at 283 K and 960 hPa averaged over the spectrum, for either `irain`, without a dependence on air density (shallow warm cloud); 1 and 2 keep Morrison's cap of 9.1 m/s times his density factor, and his speeds in rain evaporation and in collection by ice; 0: Morrison's 842 D^0.8 |
 | `drop_fall`, `drop_law` | Morrison: factor on the fall speed of cloud droplets (1); 1: droplets fall as the lognormal spectrum of testcase 5 (Ackerman et al. 2009) in any case (0) |
 | `auto_fac`, `auto_nd` | Morrison, `irain = 0`: factor on autoconversion (1); the droplet number (cm-3) that autoconversion sees, 0: the actual one (0) |

@@ -329,8 +329,9 @@ void check_turb(Model& m, Physics& ph, const std::string& root, int step) {
     ph.have_turb = true;
   }
   const char* names[][2] = {{"ua", "u3d"}, {"va", "v3d"}, {"wa", "w3d"}, {"ppi", "pp3d"}, {"tha", "th3d"},
-                            {"rho", "rho"}, {"prs", "prs"}, {"tkea", "tkea"}};
+                            {"rho", "rho"}, {"prs", "prs"}};
   for (const auto& n : names) m.read_field(s3, n[1], f.at(n[0]).a, f.at(n[0]).stag);
+  if (m.config().use_tke()) m.read_field(s3, "tkea", f.at("tkea").a, Stagger::W);
   for (const auto& q : m.config().qname) m.read_field(s3, "q3d_" + q, f.at("qa_" + q).a, Stagger::C);
   m.start(step, s3.mtime(), m.dyn().mass1());
   if (sfc) {
@@ -352,7 +353,7 @@ void check_turb(Model& m, Physics& ph, const std::string& root, int step) {
   cmp("t12", {1, ni + 1, 1, nj + 1, 1, nk}, "t12");
   cmp("t13", {1, ni + 1, 1, nj, 1, nk + 1}, "t13");
   cmp("t23", {1, ni, 1, nj + 1, 1, nk + 1}, "t23");
-  for (const char* n : {"tkea", "tke3d"}) cmp(n, {1, ni, 1, nj, 1, nk + 1}, n);
+  if (m.config().use_tke()) for (const char* n : {"tkea", "tke3d"}) cmp(n, {1, ni, 1, nj, 1, nk + 1}, n);
 }
 
 // The surface fields that the scheme carries over, moved with the grid. The
@@ -413,7 +414,7 @@ void check_stages(Model& m, Physics& ph, const std::string& root, int step) {
   for (const auto& q : cfg.qname) ten.push_back("qten_" + q);
 
   bool solve1 = true;
-  if (!cfg.use_tke()) {
+  if (!cfg.use_sgs()) {
     set_state(m, s1);
   } else {
     FILE* t = std::fopen((m.dump_dir(root, step - 1) + "/index.txt").c_str(), "r");
@@ -438,7 +439,7 @@ void check_stages(Model& m, Physics& ph, const std::string& root, int step) {
       read_heating(m, ph, root, step);
       ph.radiation.add_tendencies(m);
     }
-    if (cfg.use_tke()) ph.sgs.add_tendencies(m);
+    if (cfg.use_sgs()) ph.sgs.add_tendencies(m);
     if (cfg.testcase == 4 || cfg.testcase == 5) { ph.simple_radiation.initialize(m); ph.simple_radiation.add_tendencies(m); }
     LargeScaleForcing lsf;
     if (cfg.testcase >= 1 || cfg.lsforce_tv) lsf.add_tendencies(m);
@@ -496,7 +497,7 @@ void check_stages(Model& m, Physics& ph, const std::string& root, int step) {
     for (const char* n : {"ppx", "rr", "rf"}) compare(m, n, n1, n, "solve3");
     if (cfg.ptype >= 1) for (const char* n : {"qpten", "qtten", "qvten", "qcten"}) compare(m, n, n1, n, "solve3");
   }
-  if (cfg.use_tke()) check_turb(m, ph, root, step);
+  if (cfg.use_sgs()) check_turb(m, ph, root, step);
   if (cfg.bbc == 3 && cfg.imove == 1 && cfg.surface.sfcmodel == 3) check_move(m, ph, root, step);
 }
 

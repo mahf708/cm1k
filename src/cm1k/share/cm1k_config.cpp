@@ -306,7 +306,7 @@ Config Config::from_namelist(const Namelist& nl) {
   if (c.psolver == 2 && nl.geti("stretch_z") != 0) unported("psolver = 2 with stretch_z /= 0");
   c.idiss = nl.geti("idiss");
   require_01("idiss", c.idiss);
-  if (c.idiss == 1 && !c.use_tke()) unported("idiss = 1 without sgsmodel = 1");
+  if (c.idiss == 1 && !c.use_sgs()) unported("idiss = 1 without a sub-grid scheme (sgsmodel = 1 or 2)");
   if (nl.getb("terrain_flag")) unported("terrain_flag = .true.");
   if (nl.geti("betaplane", 0) != 0) unported("betaplane = 1");
   for (const char* k : {"do_ib", "do_recycle_w", "do_recycle_s", "do_recycle_e", "do_recycle_n", "do_adapt_move"})
@@ -317,7 +317,7 @@ Config Config::from_namelist(const Namelist& nl) {
   if (nl.getb("do_lsnudge", false)) c.nudging = read_nudging(nl);
   if (nl.geti("iprcl", 0) != 0) c.parcels = read_parcels(c, nl);
   if (c.cm1setup != 0 && c.cm1setup != 1) unported("cm1setup = " + std::to_string(c.cm1setup));
-  if (c.cm1setup == 1 && c.sgsmodel != 0 && c.sgsmodel != 1) unported("sgsmodel = " + std::to_string(c.sgsmodel));
+  if (c.cm1setup == 1 && (c.sgsmodel < 0 || c.sgsmodel > 2)) unported("sgsmodel = " + std::to_string(c.sgsmodel));
   if (c.icor < 0 || c.icor > 1) unported("icor = " + std::to_string(c.icor));
   if (c.irdamp < 0 || c.irdamp > 2) unported("irdamp = " + std::to_string(c.irdamp));
   if (c.lspgrad < 0 || c.lspgrad > 2) unported("lspgrad = " + std::to_string(c.lspgrad));
@@ -351,10 +351,10 @@ Config Config::from_namelist(const Namelist& nl) {
   if (c.radopt != 2 && nl.getb("rad_fixed_sza", false)) throw std::runtime_error("cm1k: rad_fixed_sza needs radopt = 2");
 
   // the drag and the surface fluxes enter through the sub-grid scheme
-  if (c.bbc != 1 && !c.use_tke()) unported("bbc = " + std::to_string(c.bbc) + " without sgsmodel = 1");
-  if (c.tbc != 1 && !c.use_tke()) unported("tbc = " + std::to_string(c.tbc) + " without sgsmodel = 1");
+  if (c.bbc != 1 && !c.use_sgs()) unported("bbc = " + std::to_string(c.bbc) + " without sgsmodel = 1 or 2");
+  if (c.tbc != 1 && !c.use_sgs()) unported("tbc = " + std::to_string(c.tbc) + " without sgsmodel = 1 or 2");
   if (c.testcase == 13) unported("testcase = 13 (roughness that varies in x)");
-  if (c.use_tke()) c.sgs = read_sgs(c, nl);
+  if (c.use_sgs()) c.sgs = read_sgs(c, nl);
   if (c.testcase == 20 && c.bbc != 3) throw std::runtime_error("cm1k: testcase = 20 (LBA) needs a surface model (sfcmodel = 5)");
   if (c.bbc == 3) c.surface = read_surface(c, nl);
 
@@ -407,6 +407,12 @@ Config Config::from_namelist(const Namelist& nl) {
   c.budgets = nl.geti("budgets", 0) != 0;
   c.tke_shear = nl.geti("tke_shear", 0);
   require_01("tke_shear", c.tke_shear);
+  if (c.tke_shear == 1 && c.use_smagorinsky()) unported("tke_shear = 1 with sgsmodel = 2, which has no TKE");
+  c.smag_cs = nl.getr("smag_cs", 0.0_r);
+  c.smag_wall = nl.geti("smag_wall", 0);
+  require_01("smag_wall", c.smag_wall);
+  if (c.smag_cs != 0.0_r && !(c.smag_cs >= 0.01_r && c.smag_cs <= 1.0_r)) throw std::runtime_error("cm1k: smag_cs must be 0 (CM1's value) or from 0.01 to 1");
+  if ((c.smag_cs != 0.0_r || c.smag_wall == 1) && !c.use_smagorinsky()) throw std::runtime_error("cm1k: smag_cs and smag_wall need sgsmodel = 2");
   c.rain_fall = nl.geti("rain_fall", 0);
   if (c.rain_fall < 0 || c.rain_fall > 2) unported("rain_fall = " + std::to_string(c.rain_fall));
   if (c.rain_fall != 0 && c.ptype != 5) unported("rain_fall without ptype = 5");

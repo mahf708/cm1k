@@ -52,7 +52,7 @@ Directory & Contents & Fortran origin\\
 \midrule
 \fn{driver/} & \fn{Model} (the step), \fn{Process} interface, \fn{TimeControl} (adaptive $\Delta t$, output times), large-scale forcing, nudging, forcing from files, budgets, parcels, running extremes & \fn{cm1.F}, \fn{solve1.F}, \fn{misclibs.F}, \fn{parcel.F}\\
 \fn{dynamics/} & \fn{Dyncore} (RK3 stages, thermodynamic coefficients, mass correction), \fn{Advection}, \fn{Sound} (acoustic steps), face fluxes, domain means & \fn{solve2.F}, \fn{solve3.F}, \fn{sound.F}, \fn{adv.F}, \fn{adv_routines.F}, \fn{pdef.F}\\
-\fn{turbulence/} & \fn{Sgs}: TKE closure, stresses, implicit diffusion & \fn{turb.F}, \fn{turbtend.F}\\
+\fn{turbulence/} & \fn{Sgs}: TKE closure or Smagorinsky, stresses, implicit diffusion & \fn{turb.F}, \fn{turbtend.F}\\
 \fn{surface/} & \fn{Surface}: bulk, SFCLAYREV and Monin--Obukhov surface layers, moving surface & \fn{sfcphys.F}, \fn{sfclayrev.F}, \fn{turb.F}\\
 \fn{microphysics/} & Morrison two-moment scheme and its process, saturation adjustment, reflectivity & \fn{morrison.F}, \fn{mp_driver.F}, \fn{kessler.F}\\
 \fn{radiation/} & RRTMG LW and SW, the radiation process, the longwave scheme of DYCOMS & \fn{radiation_driver.F}, \fn{module_ra_rrtmg_lw.F}, \fn{_sw.F}\\
@@ -103,7 +103,7 @@ Process & Present with & Described in\\
 \fn{Surface} & \nl{bbc=3} & \S\ref{sec:surface}\\
 \fn{DissipativeHeating} & \nl{idiss=1} & \S\ref{sec:idiss}\\
 \fn{Radiation} & \nl{radopt=2} & \S\ref{sec:radiation}\\
-\fn{Sgs} & \nl{sgsmodel=1} & \S\ref{sec:sgs}\\
+\fn{Sgs} & \nl{sgsmodel} 1, 2 & \S\ref{sec:sgs}\\
 \fn{SimpleRadiation} & \nl{testcase} 4, 5 & \S\ref{sec:simplerad}\\
 \fn{LargeScaleForcing} & \nl{testcase}$\,\ge1$, \nl{do_lsforce_tv} or \nl{do_radheat_tv} & \S\ref{sec:lsforcing}\\
 \fn{Nudging} & \nl{do_lsnudge} & \S\ref{sec:nudge}\\

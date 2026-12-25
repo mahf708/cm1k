@@ -34,10 +34,13 @@ struct SgsFields {
 // (turbt, turbu, turbv, turbw, turbs): explicit horizontal and implicit
 // vertical diffusion. Reads ust, znt, u1, v1, s1, thflux and qvflux from the
 // field registry if bbc = 3, so a surface process must run before it.
+//
+// sgsmodel = 2, constant-coefficient Smagorinsky (turbsmag): the same stresses
+// and diffusion with K = (Cs l)^2 sqrt(S^2 - N^2/Pr), Pr = 1/3, and no TKE.
 class Sgs : public Process {
 public:
   explicit Sgs(bool keep_terms = false) : m_keep(keep_terms) {}
-  std::string name() const override { return "tke_turbulence"; }
+  std::string name() const override { return m_smag ? "smagorinsky" : "tke_turbulence"; }
   std::string role() const override { return "sgs"; }
   void initialize(Model& m) override;
   void add_tendencies(Model& m) override;
@@ -49,6 +52,8 @@ public:
   // public for nvcc (device lambdas)
   void viscosity(Model& m);
   void lower_boundary(Model& m);
+  void viscosity_smagorinsky(Model& m);
+  void lower_boundary_smagorinsky(Model& m);
   void stresses(Model& m);
   void surface_stress(Model& m);
   void shear_production(Model& m);
@@ -60,6 +65,7 @@ public:
   void diffuse_scalars(Model& m);
 
 private:
+  bool m_smag = false;                  // sgsmodel = 2, known after initialize()
   bool m_keep, m_heat = false;          // m_heat: keep dissten for DissipativeHeating (idiss = 1)
   SgsFields m_f;
   FArray1 m_grdscl, m_rgrdscl;          // grid length scale on w levels and its inverse

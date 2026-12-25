@@ -114,12 +114,76 @@ struct BruntVaisala {
   }
 };
 
+// Squared deformation 2 S_ij S_ij at w level k (calcdef): the squares of rho S_ij
+// where the strain rates are, averaged to the w level. defv has S13 and S23,
+// defh the others; s33_to_v moves S33 to defv.
+struct Deformation {
+  Real rdx, rdy, rdz;
+  FArray3 ua, va, wa, rho, rf;
+  FArray1 mh, mf, c1, c2;
+  bool s33_to_v;
+
+  KOKKOS_INLINE_FUNCTION void operator()(int i, int j, int k, Real& defv, Real& defh) const {
+    auto sq = [](Real x) { return x*x; };
+    // order of operations as in calcdef
+    auto s11 = [&](int kk) { return sq(rho(i, j, kk)*(ua(i + 1, j, kk)-ua(i, j, kk))*rdx); };
+    auto s22 = [&](int kk) { return sq(rho(i, j, kk)*(va(i, j + 1, kk)-va(i, j, kk))*rdy); };
+    auto s33 = [&](int kk) { return sq(rho(i, j, kk)*(wa(i, j, kk + 1)-wa(i, j, kk))*(rdz*mh(kk))); };
+    auto s12 = [&](int ii, int jj, int kk) {
+      return sq(0.5_r*( (ua(ii, jj, kk)-ua(ii, jj - 1, kk))*rdy+(va(ii, jj, kk)-va(ii - 1, jj, kk))*rdx )
+                *0.25_r*( (rho(ii - 1, jj - 1, kk)+rho(ii, jj, kk))+(rho(ii - 1, jj, kk)+rho(ii, jj - 1, kk)) ));
+    };
+    auto corners = [&](int kk) {
+      return (s12(i, j, kk)+s12(i + 1, j + 1, kk))+(s12(i, j + 1, kk)+s12(i + 1, j, kk));
+    };
+    auto s13 = [&](int ii) {
+      return sq(0.5_r*( (wa(ii, j, k)-wa(ii - 1, j, k))*rdx+(ua(ii, j, k)-ua(ii, j, k - 1))*rdz*mf(k) )
+                *0.5_r*( rf(ii - 1, j, k)+rf(ii, j, k) ));
+    };
+    auto s23 = [&](int jj) {
+      return sq(0.5_r*( (wa(i, jj, k)-wa(i, jj - 1, k))*rdy+(va(i, jj, k)-va(i, jj, k - 1))*rdz*mf(k) )
+                *0.5_r*( rf(i, jj - 1, k)+rf(i, jj, k) ));
+    };
+    const Real tmp11 = c1(k)*s11(k - 1)+c2(k)*s11(k);
+    const Real tmp22 = c1(k)*s22(k - 1)+c2(k)*s22(k);
+    const Real tmp33 = c1(k)*s33(k - 1)+c2(k)*s33(k);
+    const Real tmp12 = 0.25_r*( c1(k)*corners(k - 1)+c2(k)*corners(k) );
+    const Real tmp13 = 0.5_r*( s13(i)+s13(i + 1) );
+    const Real tmp23 = 0.5_r*( s23(j)+s23(j + 1) );
+    const Real rrf = 1.0_r/sq(rf(i, j, k));
+    defv = 4.0_r*( tmp13+tmp23 )*rrf;
+    if (s33_to_v) defv = defv+2.0_r*tmp33*rrf;
+    defh = ( 2.0_r*( s33_to_v ? tmp11+tmp22 : (tmp11+tmp22)+tmp33 )+4.0_r*tmp12 )*rrf;
+  }
+};
+Deformation deformation(Model& m, bool s33_to_v) {
+  const auto& g = m.grid();
+  const auto& s = m.state();
+  return {g.rdx, g.rdy, g.rdz, s.ua, s.va, s.wa, s.rho, s.rf, g.mh, g.mf, g.c1, g.c2, s33_to_v};
+}
+
+BruntVaisala brunt_vaisala(Model& m) {
+  const auto& cfg = m.config();
+  const auto& g = m.grid();
+  const auto& s = m.state();
+  BruntVaisala bv;
+  bv.c = m.constants(); bv.rdz = g.rdz;
+  bv.nqv = cfg.nqv; bv.nqc = cfg.nqc; bv.nqi = cfg.nqs1; bv.nql1 = cfg.nql1; bv.nql2 = cfg.nql2;
+  bv.nqs1 = cfg.nqs1; bv.nqs2 = cfg.nqs2; bv.ice = cfg.nqs1 > 0;
+  bv.c1 = g.c1; bv.c2 = g.c2; bv.mf = g.mf; bv.th0 = g.th0; bv.pi0 = g.pi0;
+  bv.tha = s.tha; bv.ppi = s.ppi; bv.prs = s.prs; bv.qa = s.qa;
+  return bv;
+}
+
+constexpr Real kSmagPrinv = 1.0_r/(1.0_r/3.00_r);   // turbsmag: inverse of the sub-grid Prandtl number 1/3
+
 } // namespace
 
 void Sgs::initialize(Model& m) {
   const auto& c = m.config();
   const auto& g = m.grid();
   const auto& b = g.b;
+  m_smag = c.use_smagorinsky();
   if (!m_f.kmh.is_allocated()) {
     auto a = [&](const char* n, int ek) { return FArray3(n, {b.ib, b.jb, b.kb}, {b.ie, b.je, b.ke + ek}); };
     auto& f = m_f;
@@ -128,13 +192,13 @@ void Sgs::initialize(Model& m) {
     else { f.kmv = a("kmv", 1); f.khv = a("khv", 1); }
     f.t11 = a("t11", 0); f.t12 = a("t12", 0); f.t13 = a("t13", 0);
     f.t22 = a("t22", 0); f.t23 = a("t23", 0); f.t33 = a("t33", 0);
-    f.tkesrc = a("tkesrc", 1);
+    if (!m_smag) f.tkesrc = a("tkesrc", 1);
     auto& r = m.fields();
     r.add("kmh", f.kmh, Stagger::W); r.add("kmv", f.kmv, Stagger::W);
     r.add("khh", f.khh, Stagger::W); r.add("khv", f.khv, Stagger::W);
     r.add("t11", f.t11); r.add("t12", f.t12); r.add("t13", f.t13);
     r.add("t22", f.t22); r.add("t23", f.t23); r.add("t33", f.t33);
-    r.add("tkesrc", f.tkesrc, Stagger::W);
+    if (!m_smag) r.add("tkesrc", f.tkesrc, Stagger::W);
     m_heat = c.idiss == 1;
     if (m_heat || m_keep) { f.dissten = a("dissten", 1); r.add("dissten", f.dissten, Stagger::W); }
     if (m_keep) {
@@ -174,15 +238,16 @@ void Sgs::initialize(Model& m) {
 // All of it follows from the state and the surface fields: initialize() ends
 // with diagnose(), so nothing is stored (11 three-dimensional fields).
 void Sgs::restart_fields(RestartFields& r) {
-  for (const char* n : {"kmh", "kmv", "khh", "khv", "t11", "t12", "t13", "t22", "t23", "t33", "tkesrc"}) r.derived(n);
+  for (const char* n : {"kmh", "kmv", "khh", "khv", "t11", "t12", "t13", "t22", "t23", "t33"}) r.derived(n);
+  if (!m_smag) r.derived("tkesrc");
   if (m_heat || m_keep) r.derived("dissten");
   if (m_keep) for (const char* n : {"nm", "lenscl", "epst"}) r.derived(n);
 }
 
 void Sgs::diagnose(Model& m) {
-  viscosity(m);
+  if (m_smag) viscosity_smagorinsky(m); else viscosity(m);
   m_halo.exchange();
-  lower_boundary(m);
+  if (m_smag) lower_boundary_smagorinsky(m); else lower_boundary(m);
   stresses(m);
   surface_stress(m);
   shear_production(m);
@@ -194,15 +259,9 @@ void Sgs::diagnose(Model& m) {
 
 void Sgs::viscosity(Model& m) {
   const auto& cfg = m.config();
-  const auto& g = m.grid();
   const auto& s = m.state();
-  const auto& b = g.b;
-  BruntVaisala bv;
-  bv.c = m.constants(); bv.rdz = g.rdz;
-  bv.nqv = cfg.nqv; bv.nqc = cfg.nqc; bv.nqi = cfg.nqs1; bv.nql1 = cfg.nql1; bv.nql2 = cfg.nql2;
-  bv.nqs1 = cfg.nqs1; bv.nqs2 = cfg.nqs2; bv.ice = cfg.nqs1 > 0;
-  bv.c1 = g.c1; bv.c2 = g.c2; bv.mf = g.mf; bv.th0 = g.th0; bv.pi0 = g.pi0;
-  bv.tha = s.tha; bv.ppi = s.ppi; bv.prs = s.prs; bv.qa = s.qa;
+  const auto& b = m.grid().b;
+  const BruntVaisala bv = brunt_vaisala(m);
   const TkeConstants tc = tke_constants(cfg, Real(m.mtime()));
   const auto f = m_f;
   const auto tkea = s.tkea;
@@ -244,6 +303,66 @@ void Sgs::viscosity(Model& m) {
       f.lenscl(i, j, k) = len;
     }
     if (keep_diss) f.dissten(i, j, k) = diss;
+  });
+}
+
+// turbsmag: K = (Cs l)^2 sqrt(S^2 - N^2/Pr) at the w levels, Cs from the constants
+// of the TKE scheme (0.178). K is zero at the top and, except as set below, at
+// the surface (bcw).
+void Sgs::viscosity_smagorinsky(Model& m) {
+  const auto& cfg = m.config();
+  const auto& b = m.grid().b;
+  const BruntVaisala bv = brunt_vaisala(m);
+  // fix_wdiff gives S33 the vertical viscosity, as in stresses()
+  const Deformation def = deformation(m, cfg.sgs.tconfig == 2 && cfg.fix_wdiff);
+  const TkeConstants tc = tke_constants(cfg, Real(m.mtime()));
+  Real cs = std::pow(tc.cme*tc.cme*tc.cme/(tc.ce1+tc.ce2), 0.25_r);
+  if (cfg.smag_cs > 0.0_r) cs = cfg.smag_cs*(cs/m.constants().c_s);      // the ratio is 1 unless ramp_sgs = 1
+  const auto f = m_f;
+  const auto grdscl = m_grdscl;
+  const auto zf = m.grid().zf;
+  const bool keep = m_keep, keep_diss = m_keep || m_heat, aniso = cfg.sgs.tconfig == 2, wall = cfg.smag_wall == 1;
+  const Real lh = cs*m_lenh;
+  Kokkos::parallel_for("sgs_smagorinsky", box3(1, b.ni, 1, b.nj, 2, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+    constexpr Real dmin = 1.0e-10_r;
+    auto sq = [](Real x) { return x*x; };
+    // dissipation K^3/(Cs l)^4
+    auto diss = [&](Real km, Real l) { return (km*km*km)/sq(sq(l)); };
+    const Real nm = bv(i, j, k, bv.level(i, j, k), bv.level(i, j, k - 1));
+    Real defv, defh;
+    def(i, j, k, defv, defh);
+    Real lv = cs*grdscl(k);
+    if (wall) lv = lv/Kokkos::sqrt( 1.0_r+sq(lv/(phys::karman*zf(k))) );
+    const Real s2 = aniso ? defv : defv+defh;
+    const Real kmv = sq(lv)*Kokkos::sqrt( Kokkos::fmax(s2-nm*kSmagPrinv, dmin) );
+    f.kmv(i, j, k) = kmv;
+    f.khv(i, j, k) = kmv*kSmagPrinv;
+    Real eps = diss(kmv, lv);
+    if (aniso) {
+      const Real kmh = sq(lh)*Kokkos::sqrt( Kokkos::fmax(defh, dmin) );
+      f.kmh(i, j, k) = kmh;
+      f.khh(i, j, k) = kmh*kSmagPrinv;
+      eps = eps+diss(kmh, lh);
+    }
+    if (keep) {
+      f.nm(i, j, k) = nm;
+      f.lenscl(i, j, k) = wall ? lv/cs : grdscl(k);
+    }
+    if (keep_diss) f.dissten(i, j, k) = eps;
+  });
+}
+
+// The surface value of turbsmag, also in the halo. With tconfig = 2 the
+// Fortran leaves the horizontal viscosity there at zero.
+void Sgs::lower_boundary_smagorinsky(Model& m) {
+  if (m.config().bbc != 3) return;
+  const auto& b = m.grid().b;
+  const auto f = m_f;
+  const FArray2 ust = m.fields().f2.at("ust"), znt = m.fields().f2.at("znt");
+  Kokkos::parallel_for("sgs_smag_bc", box2(0, b.ni + 1, 0, b.nj + 1), KOKKOS_LAMBDA(int i, int j) {
+    const Real km = phys::karman*znt(i, j)*ust(i, j);
+    f.kmv(i, j, 1) = km;
+    f.khv(i, j, 1) = km*kSmagPrinv;
   });
 }
 
@@ -373,8 +492,8 @@ void Sgs::surface_stress(Model& m) {
   });
 }
 
-// getepst: tau_ij du_i/dx_j at w levels; completes the TKE source unless
-// tke_shear = 1, when it is only a diagnostic
+// getepst: tau_ij du_i/dx_j at w levels; completes the TKE source. Only a
+// diagnostic with tke_shear = 1 and with the Smagorinsky scheme
 void Sgs::shear_production(Model& m) {
   const auto& b = m.grid().b;
   const auto c1 = m.grid().c1, c2 = m.grid().c2;
@@ -382,8 +501,8 @@ void Sgs::shear_production(Model& m) {
   const auto& w = m.dyn().scratch();
   const auto exy = w.w3, exz = w.w4, eyz = w.w5, ediv = w.w1, ezz = w.w2;
   const auto f = m_f;
-  const bool keep = m_keep, strain = m.config().tke_shear == 1;
-  if (strain && !keep) return;
+  const bool keep = m_keep, source = !m_smag && m.config().tke_shear == 0;
+  if (!source && !keep) return;
   Kokkos::parallel_for("sgs_epst", box3(1, b.ni, 1, b.nj, 2, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
     auto corners = [&](int kk) {
       return (exy(i, j, kk)+exy(i + 1, j + 1, kk))+(exy(i, j + 1, kk)+exy(i + 1, j, kk));
@@ -394,54 +513,22 @@ void Sgs::shear_production(Model& m) {
     e = e+(c1(k)*ezz(i, j, k - 1)+c2(k)*ezz(i, j, k));
     const Real rrf = 1.0_r/rf(i, j, k);
     e = e*rrf;
-    if (!strain) f.tkesrc(i, j, k) = f.tkesrc(i, j, k)+e;
+    if (source) f.tkesrc(i, j, k) = f.tkesrc(i, j, k)+e;
     if (keep) f.epst(i, j, k) = e;
   });
 }
 
-// calcdef and the shear term of r21.1's solve1.F (tke_shear = 1): viscosity at
-// the w level times the averaged squared strain rates. defv has S13 and S23,
-// defh the others; fix_wdiff takes S33 to defv's viscosity, as in stresses().
+// The shear term of r21.1's solve1.F (tke_shear = 1): viscosity at the w level
+// times the averaged squared strain rates. fix_wdiff takes S33 to the vertical
+// viscosity, as in stresses().
 void Sgs::shear_production_strain(Model& m) {
-  const auto& g = m.grid();
-  const auto& b = g.b;
-  const Real rdx = g.rdx, rdy = g.rdy, rdz = g.rdz;
-  const auto ua = m.state().ua, va = m.state().va, wa = m.state().wa, rho = m.state().rho, rf = m.state().rf;
-  const auto mh = g.mh, mf = g.mf, c1 = g.c1, c2 = g.c2;
+  const auto& b = m.grid().b;
   const auto kmh = m_f.kmh, kmv = m_f.kmv, src = m_f.tkesrc;
-  const bool aniso = m.config().sgs.tconfig == 2, wdiff = m.config().fix_wdiff;
+  const bool aniso = m.config().sgs.tconfig == 2;
+  const Deformation def = deformation(m, aniso && m.config().fix_wdiff);
   Kokkos::parallel_for("sgs_shear_strain", box3(1, b.ni, 1, b.nj, 2, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    auto sq = [](Real x) { return x*x; };
-    // squares of rho S_ij, order of operations as in calcdef
-    auto s11 = [&](int kk) { return sq(rho(i, j, kk)*(ua(i + 1, j, kk)-ua(i, j, kk))*rdx); };
-    auto s22 = [&](int kk) { return sq(rho(i, j, kk)*(va(i, j + 1, kk)-va(i, j, kk))*rdy); };
-    auto s33 = [&](int kk) { return sq(rho(i, j, kk)*(wa(i, j, kk + 1)-wa(i, j, kk))*(rdz*mh(kk))); };
-    auto s12 = [&](int ii, int jj, int kk) {
-      return sq(0.5_r*( (ua(ii, jj, kk)-ua(ii, jj - 1, kk))*rdy+(va(ii, jj, kk)-va(ii - 1, jj, kk))*rdx )
-                *0.25_r*( (rho(ii - 1, jj - 1, kk)+rho(ii, jj, kk))+(rho(ii - 1, jj, kk)+rho(ii, jj - 1, kk)) ));
-    };
-    auto corners = [&](int kk) {
-      return (s12(i, j, kk)+s12(i + 1, j + 1, kk))+(s12(i, j + 1, kk)+s12(i + 1, j, kk));
-    };
-    auto s13 = [&](int ii) {
-      return sq(0.5_r*( (wa(ii, j, k)-wa(ii - 1, j, k))*rdx+(ua(ii, j, k)-ua(ii, j, k - 1))*rdz*mf(k) )
-                *0.5_r*( rf(ii - 1, j, k)+rf(ii, j, k) ));
-    };
-    auto s23 = [&](int jj) {
-      return sq(0.5_r*( (wa(i, jj, k)-wa(i, jj - 1, k))*rdy+(va(i, jj, k)-va(i, jj, k - 1))*rdz*mf(k) )
-                *0.5_r*( rf(i, jj - 1, k)+rf(i, jj, k) ));
-    };
-    const Real tmp11 = c1(k)*s11(k - 1)+c2(k)*s11(k);
-    const Real tmp22 = c1(k)*s22(k - 1)+c2(k)*s22(k);
-    const Real tmp33 = c1(k)*s33(k - 1)+c2(k)*s33(k);
-    const Real tmp12 = 0.25_r*( c1(k)*corners(k - 1)+c2(k)*corners(k) );
-    const Real tmp13 = 0.5_r*( s13(i)+s13(i + 1) );
-    const Real tmp23 = 0.5_r*( s23(j)+s23(j + 1) );
-    const Real rrf = 1.0_r/sq(rf(i, j, k));
-    const bool s33_to_v = aniso && wdiff;
-    Real defv = 4.0_r*( tmp13+tmp23 )*rrf;
-    if (s33_to_v) defv = defv+2.0_r*tmp33*rrf;
-    const Real defh = ( 2.0_r*( s33_to_v ? tmp11+tmp22 : (tmp11+tmp22)+tmp33 )+4.0_r*tmp12 )*rrf;
+    Real defv, defh;
+    def(i, j, k, defv, defh);
     // the squares are never negative: the Fortran's max(0, def) does nothing
     if (aniso) src(i, j, k) = src(i, j, k)+kmv(i, j, k)*defv+kmh(i, j, k)*defh;
     else       src(i, j, k) = src(i, j, k)+kmv(i, j, k)*( defv+defh );
@@ -452,7 +539,7 @@ void Sgs::shear_production_strain(Model& m) {
 // Tendencies (solve1.F, turbtend.F)
 
 void Sgs::add_tendencies(Model& m) {
-  diffuse_tke(m);
+  if (!m_smag) diffuse_tke(m);
   diffuse_u(m);
   diffuse_v(m);
   diffuse_w(m);

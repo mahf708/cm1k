@@ -41,7 +41,7 @@ Option & Accepted & Notes\\
 \nl{irdamp} & 0, 1, 2 & \S\ref{sec:forcing}; 1 to the base state, 2 to the horizontal mean; layer at most half the domain. \nl{do_lsnudge_tv}, and \nl{do_lsnudge} of $u$, $v$ or $\theta$, turn 1 into 2\\
 \nl{icor} & 0, 1 & 0 sets \nl{fcor} to 0\\
 \nl{lspgrad} & 0, 1, 2 & 1: the base-state wind is geostrophic; 2: the wind of the case or file\\
-\nl{idiss} & 0, 1 & dissipative heating, \S\ref{sec:idiss}; 1 needs \nl{sgsmodel=1}\\
+\nl{idiss} & 0, 1 & dissipative heating, \S\ref{sec:idiss}; 1 needs \nl{sgsmodel} 1 or 2\\
 \nl{imove} & 0, 1 & \nl{umove}, \nl{vmove} read only with 1\\
 \nl{kdiv}, \nl{alph}, \nl{fcor}, \nl{rdalpha}, \nl{zd} & any & \\
 \midrule
@@ -66,12 +66,12 @@ Option & Accepted & Notes\\
 \nl{lsnudge_tau}, \nl{lsnudge_start}, \nl{lsnudge_end}, \nl{lsnudge_ramp_time} & any & s; $\tau>0$, ramp no longer than the nudging\\
 \midrule
 \multicolumn{3}{l}{\emph{Sub-grid turbulence}}\\
-\nl{sgsmodel} & 0, 1 & 1: TKE\\
+\nl{sgsmodel} & 0, 1, 2 & 1: TKE; 2: Smagorinsky, \S\ref{sec:smag}\\
 \nl{tconfig} & 1, 2 & \\
 \nl{ramp_sgs} & 0, 1 & 1 needs \nl{ramp_time}$\,>0$\\
 \nl{doimpl}, \nl{bcturbs} & 1 & \\
 \nl{horizturb} & 0 & \\
-\nl{bbc} & 1, 3 & 3 needs \nl{sgsmodel=1}\\
+\nl{bbc} & 1, 3 & 3 needs \nl{sgsmodel} 1 or 2\\
 \nl{tbc} & 1 & \\
 \midrule
 \multicolumn{3}{l}{\emph{Surface} (\nl{bbc=3})}\\
@@ -107,7 +107,8 @@ Option & Accepted & Notes\\
 \nl{cfl_sum} & 0 to 1.43 (4th order 1.26, 6th 1.09) & (default 0; \fn{&param2}) \nl{adapt_dt=1}: limit for the sum of the three Courant numbers; \S\ref{sec:adapt}\\
 \nl{rad_index_seeds} & 0, 1 & McICA seeds from the column number and the time step\\
 \nl{fix_swddni} & 0, 1 & retired: no effect (\fn{swddni} is bounded)\\
-\nl{tke_shear} & 0, 1 & shear production of TKE as in CM1 r21.1; \S\ref{sec:sgs}\\
+\nl{smag_cs}, \nl{smag_wall} & 0, 0.01 to 1; 0, 1 & coefficient and near-ground length of the Smagorinsky scheme, \S\ref{sec:smag}\\
+\nl{tke_shear} & 0, 1 & shear production of TKE as in CM1 r21.1, needs \nl{sgsmodel=1}; \S\ref{sec:sgs}\\
 \nl{rain_fall} & 0, 1, 2 & Morrison: rain falls with the speeds that belong to \nl{irain} (1) or with Beard's (2); \S\ref{sec:micro}\\
 \nl{drop_fall}, \nl{drop_law} & $\ge0$; 0, 1 & \nl{ptype=5}: factor on the fall speed of cloud droplets (default 1); 1: they fall as a log-normal spectrum in any case; \S\ref{sec:micro}\\
 \nl{auto_fac}, \nl{auto_nd} & $\ge0$ & \nl{irain=0}: factor on autoconversion (default 1); droplet number (cm$^{-3}$) that it sees, 0: \nl{ndcnst}; \S\ref{sec:micro}\\

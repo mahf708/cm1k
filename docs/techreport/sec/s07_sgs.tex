@@ -1,6 +1,6 @@
 \section{Sub-grid turbulence}\label{sec:sgs}
 
-cm1k has CM1's 1.5-order TKE closure (Deardorff 1980; \nl{sgsmodel=1}) with the UCLA correction of
+cm1k has CM1's Smagorinsky scheme (\nl{sgsmodel=2}, \S\ref{sec:smag}) and its 1.5-order TKE closure (Deardorff 1980; \nl{sgsmodel=1}), the subject of the rest of this section, with the UCLA correction of
 its vertical diffusion: TKE diffuses with $2K_m$ in every direction, as in stock CM1, but the implicit vertical part takes $K_{mv}$ where r21.0 takes $K_{mh}$. The process \fn{Sgs} has two halves: at the end of a
 step (\fn{Sgs::diagnose}) it computes the eddy viscosities, the stresses and the TKE source from
 the new state; at the start of the next step (\fn{Sgs::add_tendencies}) it turns them into
@@ -95,7 +95,7 @@ P_s = K_{mv}\,\frac{4\,\overline{(\rho S_{13})^2+(\rho S_{23})^2}}{\rho_f^2}
 with the density interpolated to each strain rate's position and the squares averaged to the $w$ level. With \nl{fix_wdiff=1} and \nl{tconfig=2} the $S_{33}$ term goes with $K_{mv}$.
 Off by default; the effect in BOMEX and RICO is in report 04.
 
-\impl{turbulence/cm1k_sgs.cpp}{Sgs::shear_production_strain (kernel "sgs_shear_strain")}
+\impl{turbulence/cm1k_sgs.cpp}{Sgs::shear_production_strain (kernel "sgs_shear_strain"), Deformation}
 
 \paragraph{Surface and top stress.} With \nl{bbc=3},
 \begin{equation}
@@ -110,6 +110,36 @@ next level is copied instead, $\tau_{13}(1)=\tau_{13}(2)$ and $\tau_{13}(n_k{+}1
 CM1 and in cm1-ucla before.
 
 \impl{turbulence/cm1k_sgs.cpp}{Sgs::surface_stress}
+
+\subsection{The Smagorinsky scheme}\label{sec:smag}
+
+With \nl{sgsmodel=2} there is no TKE equation. The eddy viscosity follows from the deformation and the stability at each
+$w$ level (\fn{turbsmag} of CM1):
+\begin{gather}
+K_m = (C_s\Delta)^2\sqrt{\max(S^2 - N^2/\mathrm{Pr},\,10^{-10})},\qquad K_h = K_m/\mathrm{Pr},\qquad \mathrm{Pr}=\tfrac13,\\
+C_s = \Big(\frac{c_m^3}{c_{e1}+c_{e2}}\Big)^{1/4} = 0.178,\qquad \varepsilon = \frac{K_m^3}{(C_s\Delta)^4}.
+\end{gather}
+$S^2=2S_{ij}S_{ij}$ is formed as in the second form of the shear production above: squares of the strain rates where they
+live, averaged to the $w$ level. $N^2$ is that of \S\ref{sec:nm}. With \nl{tconfig=2},
+$K_{mv}=(C_s\Delta z/m_f)^2\sqrt{\max(4(\overline{S_{13}^2+S_{23}^2})-N^2/\mathrm{Pr},10^{-10})}$, and $K_{mh}$ has the length
+$\sqrt{\Delta x\Delta y}$, the other strain rates and no $N^2$; $\varepsilon$ is the sum of the two. At the surface with
+\nl{bbc=3}, $K_{mv}=\kappa z_0u_*$, and the horizontal $K_{mh}$ is the same with \nl{tconfig=1} and zero with \nl{tconfig=2}; at the top all
+are zero. \nl{ramp_sgs} acts through $c_m$. The stresses and the implicit diffusion are those of the TKE scheme.
+
+This is not the Smagorinsky model of UCLA-LES that Matheou et al.\ (2011) ran for RICO: there $C_s=0.23$, so that $K_m$ is
+1.66 times as large for the same flow, the length is reduced near the ground, and the strain rate has no trace. Their
+version SMV has the viscosity at the $w$ points, with the squares averaged as here; SMC has it at the cell centres.
+\nl{smag_cs=0.23} sets that coefficient, and \nl{smag_wall=1} replaces $C_s\Delta$ in $K_m$ (with \nl{tconfig=2} in $K_{mv}$) and $\varepsilon$ by $\lambda$ with
+\begin{equation}
+\lambda^{-2} = (C_s\Delta)^{-2} + (\kappa z)^{-2},
+\end{equation}
+the form of the UCLA-LES manual, with cm1k's $\kappa=0.4$ and $z$ the height of the $w$ level. Both are options of cm1k, off by default (group \fn{&cm1k}).
+With both, these differences remain from the public UCLA-LES source, which may not be the version of 2011: its strain rate has no trace and no density
+weight; its stability factor is $\sqrt{\max(0,1-\mathrm{Ri}/\mathrm{Pr})}$ with $\mathrm{Ri}\ge-1$, so that $K_m$ is at most $2\lambda^2S$ in unstable air and exactly
+zero in very stable air, where cm1k keeps $10^{-5}\,\mathrm{s}^{-1}\lambda^2$; $K_m$ at the surface and the top is that of the next level; and $N^2$ is computed differently.
+With \nl{tconfig=2} and \nl{fix_wdiff=1}, $S_{33}$ counts in $K_{mv}$ instead of $K_{mh}$, as its stress uses $K_{mv}$.
+
+\impl{turbulence/cm1k_sgs.cpp}{Sgs::viscosity_smagorinsky (kernel "sgs_smagorinsky"), Sgs::lower_boundary_smagorinsky, Deformation}
 
 \subsection{Tendencies, implicit in the vertical}
 
