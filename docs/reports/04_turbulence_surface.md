@@ -181,14 +181,14 @@ component lives and then averaged. There is no sub-grid TKE. Off by default. `tk
 
 *Checks on CPU* (gfortran in a cloud container, cm1-ucla `f18f4d5`, one rank, 32 x 32 columns, constant time step, tolerance 0). Single precision:
 
-| Case | Every stage, steps 1, 2, 10, 100 | Stages, steps 1201 and 1300 (cloudy) | Free run from 0 to 100 | Free run, 1200 to 1300 |
+| Case | Every stage, steps 1, 2, 10, 100 | Stages, steps 1201 and 1300 (cloudy) | Free run from 0: steps 1, 2, 10, 100 | Free run from 0: steps 1201, 1300 |
 |---|---|---|---|---|
 | BOMEX, `tconfig = 1` | 443 of 443 | 210 of 210 | 72 of 72 | 36 of 36 |
 | BOMEX, `tconfig = 2`, `idiss = 1` | 443 of 443 | 210 of 210 | 72 of 72 | 36 of 36 |
 | RICO, `tconfig = 1` | 443 of 443 | 210 of 210 | 72 of 72 | 36 of 36 |
-| BOMEX, free slip (`bbc = 1`), `tconfig = 2`, `ramp_sgs = 1` | 323 of 323 | not run | 72 of 72 | 18 of 18 (0 to 400) |
+| BOMEX, free slip (`bbc = 1`), `tconfig = 2`, `ramp_sgs = 1` | 323 of 323 | not run | 72 of 72 | 18 of 18 (step 400) |
 
-The numbers are fields with identical bits. Double precision (BOMEX, `tconfig = 1`): the sub-grid stages are identical; `pp3d`, `rho` and `prs` after the
+The numbers are fields with identical bits; free runs from step 1200 match too. Double precision (BOMEX, `tconfig = 1`): the sub-grid stages are identical; `pp3d`, `rho` and `prs` after the
 dry-mass correction are not, and a free run from step 1200 to 1300 drifts by about 1e-12. This Fortran has the stock, order-dependent mass sum
 (see "Why double precision drifts").
 
