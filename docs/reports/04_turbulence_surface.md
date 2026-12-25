@@ -192,7 +192,32 @@ The numbers are fields with identical bits; free runs from step 1200 match too. 
 dry-mass correction are not, and a free run from step 1200 to 1300 drifts by about 1e-12. This Fortran has the stock, order-dependent mass sum
 (see "Why double precision drifts").
 
-FRONTIER_RESULTS
+*Checks on Frontier* (`f246ef9`, job 6231249; tolerance 0; the double-precision Fortran has the exact mass sum):
+
+| Case | Stages | Free run from 0 | Free run from a later step |
+|---|---|---|---|
+| BOMEX, `tconfig = 2`, `idiss = 1`, single, 1 GPU | 436 of 436 | 72 of 72 | 36 of 36 (1200) |
+| Supercell with ice, single, 1 GPU | 332 of 332 | 72 of 72 | not run |
+| RICO, single, 1 and 4 GPUs | 533 of 533 | 90 of 90 | 54 of 54 (2880) |
+| RICO, double, 1 and 4 GPUs (stages: job 6231503) | 533 of 533 | 90 of 90 | 54 of 54 (2880) |
+
+- The default gives the checksums and output files of main (`64b223f`) in single precision: BOMEX and RICO for 1500 steps, BOMEX with `tke_shear = 1` for 500. Only the headers of the restart files differ.
+- Unit tests: 59 of 59 in both precisions on the GPU.
+- RICO for 1 h with a restart halfway ends with the checksum of the unbroken run, also between 1 and 4 GPUs, and with `smag_cs = 0.23`, `smag_wall = 1`.
+
+*RICO, 20 km, 40 m, 6 h, means over hours 3 to 6* (job 6231380, one run each, 6 km top with an extended sounding that is not in the repository):
+
+| Quantity | TKE | TKE, second seed | `sgsmodel = 2` | with 0.23 and `smag_wall` |
+|---|---|---|---|---|
+| Cloud cover (%) | 15.0 | 14.9 | 15.3 | 14.8 |
+| LWP with rain (g/m2) | 11.2 | 11.0 | 11.1 | 11.1 |
+| Surface rain (mm/day) | 0.019 | 0.013 | 0.014 | 0.025 |
+| Largest w variance (m2/s2) | 0.180 | 0.178 | 0.180 | 0.176 |
+| K at 200, 600, 1500 m (m2/s) | 0.50, 0.15, 0.082 | 0.50, 0.15, 0.081 | 0.45, 0.15, 0.080 | 0.70, 0.24, 0.125 |
+| Steps in 6 h (`adapt_dt = 1`) | 5402 | 5402 | 5411 | 5928 |
+
+The two seeds differ by about 40% in rain, so these runs show no effect on rain. The larger K of the last column reaches the diffusion limit of the time step. Waves shorter than 3 dx hold
+0.2 to 1.1% of the w variance in all runs: no grid noise with the WENO advection. Not run: centred advection with this scheme, finer grids, longer than 6 h. Files in `F/smag`.
 
 **Against the published RICO runs.** Matheou et al. (2011) use Cs = 0.23, so their viscosity is 1.66 times CM1's at the same strain; they shorten
 the length near the ground and use the strain without its trace. Their "SMV" has CM1's layout; their "SMC" has everything at the cell centres, which cm1k does not have.
