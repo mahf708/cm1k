@@ -100,14 +100,14 @@ are never exchanged: compute tendencies there on both, from the same inputs.
 
 ## Surface layer and sub-grid turbulence
 
-`Surface` (bbc = 3) and `Sgs` (sgsmodel = 1) run in step 7, in this order, and
+`Surface` (bbc = 3) and `Sgs` (`sgsmodel`: 1 TKE, 2 Smagorinsky) run in step 7, in this order, and
 `Sgs` adds its tendencies in the next step 2. Registered fields, Fortran names:
 
 | Field | Meaning | Valid halo |
 |---|---|---|
 | `kmh kmv khh khv` | eddy viscosity and diffusivity at w levels, m2/s | `km`: one layer with corners; `kh`: faces |
 | `t11 t12 t13 t22 t23 t33` | sub-grid stresses, kg/m/s2 | as the velocity tendencies need |
-| `tkesrc` | buoyancy, dissipation and shear terms of the TKE equation | none |
+| `tkesrc` | buoyancy, dissipation and shear terms of the TKE equation (only if `sgsmodel = 1`) | none |
 | `ust znt u1 v1 s1` (2-d) | friction velocity, roughness, lowest wind | one layer with corners |
 | `tsk thflux qvflux hpbl psfc qsfc ...` (2-d) | surface state and fluxes | none |
 | `rain`, `rain2` (2-d, from `MorrisonProcess`) | accumulated surface rain, cm. `rain2` exists if `imove = 1` and `output_rain >= 1`: it stays with the ground while the grid moves | none |

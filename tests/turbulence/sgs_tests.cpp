@@ -59,12 +59,13 @@ void run_options(Namelist& nl, int option) {
   nl.set("sfcmodel", option & 1 ? "3" : "1");
   nl.set("tconfig", option & 2 ? "2" : "1");
   if (option & 4) { nl.set("imove", "1"); nl.set("umove", "-9.9"); nl.set("vmove", "3.2"); }
+  if (option & 8) nl.set("sgsmodel", "2");
 }
 
 } // namespace
 
 TEST_CASE("Diffusion moves heat and vapour without creating any; the surface adds its flux", "[sgs]") {
-  const int option = GENERATE(0, 1, 2, 3);
+  const int option = GENERATE(0, 1, 2, 3, 8, 11);
   CAPTURE(option);
   Namelist nl = les_case(16, 18, 16);
   run_options(nl, option);
@@ -78,7 +79,7 @@ TEST_CASE("Diffusion moves heat and vapour without creating any; the surface add
   m.add(std::make_unique<PositiveVapor>());
   for (int n = 0; n < 5; ++n) m.step();
 
-  m.state().tkea.fill(0.5_r);          // strong mixing everywhere
+  if (c.use_tke()) m.state().tkea.fill(0.5_r);          // strong mixing everywhere
   sgs->diagnose(m);
   m.ten().thten1.fill(0.0_r);
   Kokkos::deep_copy(m.ten().qten.view(), 0.0_r);
@@ -92,7 +93,7 @@ TEST_CASE("Diffusion moves heat and vapour without creating any; the surface add
 }
 
 TEST_CASE("A run with surface layer and sub-grid turbulence does not depend on ranks", "[sgs]") {
-  const int option = GENERATE(0, 3, 5);
+  const int option = GENERATE(0, 3, 5, 8, 15);
   CAPTURE(option);
   Namelist nl = les_case(16, 18, 16);
   run_options(nl, option);
@@ -103,10 +104,12 @@ TEST_CASE("A run with surface layer and sub-grid turbulence does not depend on r
     isentropic(*x, 5.0, 2.0, 1.0);
     for (int n = 0; n < 10; ++n) x->step();
   }
-  REQUIRE(testing::maxabs(m, m.state().tkea, 0.0) > 1.0e-4);
+  REQUIRE(m.fields().f3.count("tkea") == size_t(c.use_tke()));
+  if (c.use_tke()) REQUIRE(testing::maxabs(m, m.state().tkea, 0.0) > 1.0e-4);
   const int io = d.myi1 - 1, jo = d.myj1 - 1;
   const auto& b = m.grid().b;
   for (const char* name : {"ua", "va", "wa", "tha", "qa_qv", "tkea", "kmh", "khv"}) {
+    if (!m.fields().f3.count(name)) continue;       // no TKE with sgsmodel = 2
     const auto x = m.fields().f3.at(name).a, y = one.fields().f3.at(name).a;
     long bad = 0;
     Kokkos::parallel_reduce(box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k, long& n) {
@@ -119,7 +122,7 @@ TEST_CASE("A run with surface layer and sub-grid turbulence does not depend on r
 
 TEST_CASE("A restart continues with the same bits", "[sgs]") {
   // both surface schemes start from their previous roughness length
-  const int option = GENERATE(0, 3, 5);
+  const int option = GENERATE(0, 3, 5, 8, 15);
   CAPTURE(option);
   Namelist nl = les_case(16, 18, 16);
   run_options(nl, option);
@@ -253,7 +256,7 @@ TEST_CASE("sfc_z0h: the roughness length for heat and moisture", "[sfc_z0h]") {
 
 TEST_CASE("Options that are not ported are refused", "[sgs]") {
   const char* bad[][2] = {{"tconfig", "3"}, {"doimpl", "0"}, {"sfcmodel", "2"}, {"xland0", "1.0"}, {"oceanmodel", "2"},
-                          {"cecd", "4"}, {"testcase", "13"}, {"sgsmodel", "0"}, {"sgsmodel", "2"}, {"horizturb", "1"},
+                          {"cecd", "4"}, {"testcase", "13"}, {"sgsmodel", "0"}, {"sgsmodel", "3"}, {"horizturb", "1"},
                           {"do_adapt_move", ".true."}};
   REQUIRE_NOTHROW(Config::from_namelist(les_case(16, 16, 12)));
   for (const auto& x : bad) {
@@ -261,5 +264,49 @@ TEST_CASE("Options that are not ported are refused", "[sgs]") {
     nl.set(x[0], x[1]);
     INFO(x[0] << " = " << x[1]);
     REQUIRE_THROWS(Config::from_namelist(nl));
+  }
+  Namelist nl = les_case(16, 16, 12);
+  nl.set("sgsmodel", "2");
+  REQUIRE_NOTHROW(Config::from_namelist(nl));
+  nl.set("tke_shear", "1");                         // there is no TKE to produce
+  REQUIRE_THROWS(Config::from_namelist(nl));
+}
+
+TEST_CASE("Smagorinsky: the viscosity of a uniform shear in neutral air", "[smagorinsky]") {
+  // u = S z and w = G x: 2 S_ij S_ij = (S + G)^2; u = D y: D^2, in the horizontal part
+  const bool two_lengths = GENERATE(false, true);
+  CAPTURE(two_lengths);
+  Namelist nl = les_case(16, 18, 16);
+  nl.set("sgsmodel", "2");
+  nl.set("tconfig", two_lengths ? "2" : "1");
+  const Config c = Config::from_namelist(nl);
+  Model m(c, testing::decomp(c.nx, c.ny));
+  isentropic(m, 0.0, 0.0, 0.0, false);
+  m.add(std::make_unique<Surface>());
+  auto owned = std::make_unique<Sgs>(true);
+  Sgs* sgs = owned.get();
+  m.add(std::move(owned));
+  m.add(std::make_unique<PositiveVapor>());
+  m.step();
+  const auto& s = m.state();
+  const auto& b = m.grid().b;
+  const auto zh = m.grid().zh;
+  const Real shear = 0.02_r, side = 0.01_r, dy = c.dy;
+  for (const auto& x : {s.va, s.wa, s.tha}) x.fill(0.0_r);
+  Kokkos::parallel_for("shear", box3(b.ib, b.ie + 1, b.jb, b.je, b.kb, b.ke), KOKKOS_LAMBDA(int i, int j, int k) { s.ua(i, j, k) = shear*zh(k)+side*dy*Real(j); });
+  sgs->diagnose(m);
+  // sqrt(0.1/pi) = 0.1784
+  const double cs2 = 0.1/3.141592653589793, dz = c.dz, dh = std::sqrt(double(c.dx)*c.dy), pr = 3.0;
+  const double lv = two_lengths ? dz : std::cbrt(double(c.dx)*c.dy*dz), sv = two_lengths ? 0.02 : std::hypot(0.02, 0.01);
+  const auto kmv = sgs->fields().kmv.to_host(), kmh = sgs->fields().kmh.to_host(), khv = sgs->fields().khv.to_host(), khh = sgs->fields().khh.to_host();
+  const auto eps = sgs->fields().dissten.to_host(), pro = sgs->fields().epst.to_host();
+  const int k = b.nk/2;
+  for (int j : {2, b.nj - 1}) for (int i : {2, b.ni - 1}) {
+    const double kv = cs2*lv*lv*sv, kh = two_lengths ? cs2*dh*dh*0.01 : kv;
+    REQUIRE(double(kmv(i, j, k)) == Approx(kv).epsilon(2.0e-3));     // the density is interpolated
+    REQUIRE(double(kmh(i, j, k)) == Approx(kh).epsilon(2.0e-3));
+    REQUIRE(double(khv(i, j, k)) == Approx(pr*kv).epsilon(2.0e-3));
+    REQUIRE(double(khh(i, j, k)) == Approx(pr*kh).epsilon(2.0e-3));
+    REQUIRE(double(eps(i, j, k)) == Approx(double(pro(i, j, k))).epsilon(5.0e-3));   // neutral: production = dissipation
   }
 }

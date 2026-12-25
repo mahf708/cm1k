@@ -277,7 +277,7 @@ void check_options(const Config& c, const Coarse& f) {
   const std::string start = "the clock of a refined run starts at 0, which does not fit ";
   if (c.testcase == 16 || c.testcase == 20) refuse(start + "testcase = " + std::to_string(c.testcase));
   if (c.lsforce_tv || c.lsnudge_tv || c.radheat_tv || c.ps_tv || c.sst_tv || c.shflx_tv || c.lhflx_tv || c.nudging.on) refuse(start + "forcing files or nudging");
-  if (c.use_tke() && c.sgs.ramp_sgs == 1) refuse("ramp_sgs = 1 would start again with almost no sub-grid mixing; set it to 0");
+  if (c.use_sgs() && c.sgs.ramp_sgs == 1) refuse("ramp_sgs = 1 would start again with almost no sub-grid mixing; set it to 0");
   if (c.radopt == 2 && !c.radiation.fixed_sza) refuse(start + "a moving sun (radopt = 2 without rad_fixed_sza)");
   for (const auto& [name, v] : std::vector<std::pair<std::string, double>>{{"testcase", c.testcase}, {"ptype", c.ptype}, {"cm1setup", c.cm1setup}, {"sgsmodel", c.sgsmodel}, {"imove", c.imove}, {"umove", c.umove}, {"vmove", c.vmove}})
     if (f.number(name) != v) refuse("the coarse run had another " + name);

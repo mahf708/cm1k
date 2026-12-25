@@ -68,7 +68,7 @@ public:
   void add(std::unique_ptr<Process> p);
   // The microphysics (the moisture fix of ptype = 0, Morrison, ptype = 5, or saturation adjustment, ptype = 6),
   // surface layer (bbc = 3), RRTMG (radopt = 2) or the simple radiation of testcase 4 and 5, sub-grid turbulence
-  // (sgsmodel = 1), large-scale forcing (testcase >= 1) and forcing and nudging from files (&param23).
+  // (sgsmodel = 1 or 2), large-scale forcing (testcase >= 1) and forcing and nudging from files (&param23).
   void add_default_processes(bool keep_sgs_terms = false);   // keep: four more 3-d arrays, for output
   const std::vector<std::unique_ptr<Process>>& processes() const { return m_proc; }
   // Throws if the options ask for physics that no process provides; the first

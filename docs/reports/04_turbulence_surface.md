@@ -178,7 +178,7 @@ Not run: double precision, finer or flatter grids, SS11 and MAGPIE, `tke_shear =
 
 - Stop the run with an error: land, slab and ocean mixed layer, `sfcmodel` 2, 4
   to 7, `isftcflx > 0`, domain-mean surface winds (`testcase` 1, 2, 9, 11, 14),
-  `testcase` 13, explicit vertical diffusion, sub-grid models other than 1, and
+  `testcase` 13, explicit vertical diffusion, sub-grid models other than 1 and 2, and
   `bbc = 3` without the sub-grid scheme.
 - Ported but not tested: the extra gustiness for grid spacings above 5 km, and
   `testcase = 6`.

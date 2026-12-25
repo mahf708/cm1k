@@ -29,7 +29,7 @@ struct Config {
   Real timax = 0, run_time = -999;   // end of the run (s): timax, or run_time after the start of this leg if > 0
   double end_time(double start) const { return run_time > 0 ? start+double(run_time) : double(timax); }
   Real viscosity = 0, pr_num = 1;
-  int cm1setup = 1, testcase = 0, sgsmodel = 1, ptype = 0, radopt = 0;
+  int cm1setup = 1, testcase = 0, sgsmodel = 1 /* 0 none, 1 TKE, 2 Smagorinsky */, ptype = 0, radopt = 0;
   int imove = 0;            // 1: the grid moves with (umove, vmove)
   int output_rain = 0;      // 1 with imove = 1: a second rain total that stays with the ground
   // irdamp: Rayleigh damping toward 1 the base state, 2 the domain means (always with do_lsnudge_tv, as param.F)
@@ -78,6 +78,8 @@ struct Config {
   Real ndcnst = 0;
 
   bool use_tke() const { return cm1setup == 1 && sgsmodel == 1; }
+  bool use_smagorinsky() const { return cm1setup == 1 && sgsmodel == 2; }
+  bool use_sgs() const { return use_tke() || use_smagorinsky(); }   // a sub-grid scheme
   bool dolsw = false;       // large-scale subsidence (param.F, by testcase)
   InputSounding sounding;   // isnd = 7 and 16 only; also the atmosphere above the model top for the radiation
   // Files with time-dependent profiles (driver/cm1k_time_varying.hpp) and SST (surface/cm1k_surface.hpp); null: off
@@ -92,7 +94,7 @@ struct Config {
   std::vector<std::string> qname;   // qname[n-1]
   std::vector<Real> qmag;           // likely largest value, scales the WENO epsilon
 
-  // Sub-grid turbulence (turbulence/cm1k_sgs.hpp); read if use_tke()
+  // Sub-grid turbulence (turbulence/cm1k_sgs.hpp); read if use_sgs()
   struct Sgs {
     int tconfig = 1;          // 1: one length scale; 2: horizontal and vertical ones
     int ramp_sgs = 0;         // 1: model constants grow from ~0 over the first ramp_time seconds
