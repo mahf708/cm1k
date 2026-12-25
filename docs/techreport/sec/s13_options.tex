@@ -107,7 +107,7 @@ Option & Accepted & Notes\\
 \nl{cfl_sum} & 0 to 1.43 (4th order 1.26, 6th 1.09) & (default 0; \fn{&param2}) \nl{adapt_dt=1}: limit for the sum of the three Courant numbers; \S\ref{sec:adapt}\\
 \nl{rad_index_seeds} & 0, 1 & McICA seeds from the column number and the time step\\
 \nl{fix_swddni} & 0, 1 & retired: no effect (\fn{swddni} is bounded)\\
-\nl{smag_cs}, \nl{smag_wall} & 0 to 1; 0, 1 & coefficient and near-ground length of the Smagorinsky scheme, \S\ref{sec:smag}\\
+\nl{smag_cs}, \nl{smag_wall} & 0, 0.01 to 1; 0, 1 & coefficient and near-ground length of the Smagorinsky scheme, \S\ref{sec:smag}\\
 \nl{tke_shear} & 0, 1 & shear production of TKE as in CM1 r21.1, needs \nl{sgsmodel=1}; \S\ref{sec:sgs}\\
 \nl{rain_fall} & 0, 1, 2 & Morrison: rain falls with the speeds that belong to \nl{irain} (1) or with Beard's (2); \S\ref{sec:micro}\\
 \nl{fix_wdiff} & 0, 1 & $w$ diffuses with $K_{mv}$ (\nl{tconfig=2}); \S\ref{sec:sgs}\\

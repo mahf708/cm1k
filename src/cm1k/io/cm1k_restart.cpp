@@ -667,7 +667,7 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
   const std::map<std::string, double> before_option = {{"cfl_sum", 0}, {"hifrqfrq", 0}, {"fix_free_slip", 0}, {"fix_calm_znt", 0}, {"fix_clip_water", 0}, {"fix_mp_rounding", 0}, {"fix_top_subsidence", 0}, {"fix_water_mass", 0}, {"sfc_z0h", 0},
                                                        {"advords", 5}, {"advordv", 5}, {"ps_tv", 0}, {"radheat_tv", 0}, {"rad_tv", 0}, {"sun_lat_tv", 0}, {"sun_lon_tv", 0},
                                                        {"sfc_albedo", double(8.0_r/100.0_r)}, {"sfc_emiss", double(0.98_r)}, {"co2_ppm", -1}, {"ch4_ppm", -1}, {"n2o_ppm", -1}, {"sfc_qsat_factor", 1}, {"rain_fall", 0}, {"drop_fall", 1}, {"drop_law", 0}, {"auto_fac", 1}, {"auto_nd", 0}, {"ft_qt_fac", 1},
-                                                       {"do_subcloud_homog", 0}, {"homog_vapour", 1}, {"fix_homog_means", 0}};
+                                                       {"do_subcloud_homog", 0}, {"smag_cs", 0}, {"smag_wall", 0}, {"homog_vapour", 1}, {"fix_homog_means", 0}};
   for (std::size_t n = 0; n < now.size(); ++n) {
     const auto& [name, v] = now[n];
     auto old = r->numbers.find(name);

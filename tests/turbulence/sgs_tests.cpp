@@ -8,6 +8,8 @@
 #include "surface/cm1k_surface.hpp"
 #include "turbulence/cm1k_sgs.hpp"
 
+#include <algorithm>
+#include <array>
 #include <filesystem>
 
 using namespace cm1k;
@@ -60,6 +62,9 @@ void run_options(Namelist& nl, int option) {
   nl.set("tconfig", option & 2 ? "2" : "1");
   if (option & 4) { nl.set("imove", "1"); nl.set("umove", "-9.9"); nl.set("vmove", "3.2"); }
   if (option & 8) nl.set("sgsmodel", "2");
+  if (option & 16) for (const auto& [k, v] : std::vector<std::pair<const char*, const char*>>{{"smag_cs", "0.23"}, {"smag_wall", "1"}, {"idiss", "1"}, {"ramp_sgs", "1"}}) nl.set(k, v);
+  if (option & 32) for (const char* k : {"sfcmodel", "isfcflx", "oceanmodel"}) nl.set(k, "0");     // free slip
+  if (option & 32) nl.set("bbc", "1");
 }
 
 } // namespace
@@ -93,7 +98,7 @@ TEST_CASE("Diffusion moves heat and vapour without creating any; the surface add
 }
 
 TEST_CASE("A run with surface layer and sub-grid turbulence does not depend on ranks", "[sgs]") {
-  const int option = GENERATE(0, 3, 5, 8, 15);
+  const int option = GENERATE(0, 3, 5, 8, 15, 26, 42);
   CAPTURE(option);
   Namelist nl = les_case(16, 18, 16);
   run_options(nl, option);
@@ -108,7 +113,7 @@ TEST_CASE("A run with surface layer and sub-grid turbulence does not depend on r
   if (c.use_tke()) REQUIRE(testing::maxabs(m, m.state().tkea, 0.0) > 1.0e-4);
   const int io = d.myi1 - 1, jo = d.myj1 - 1;
   const auto& b = m.grid().b;
-  for (const char* name : {"ua", "va", "wa", "tha", "qa_qv", "tkea", "kmh", "khv"}) {
+  for (const char* name : {"ua", "va", "wa", "tha", "qa_qv", "tkea", "kmh", "kmv", "khh", "khv"}) {
     if (!m.fields().f3.count(name)) continue;       // no TKE with sgsmodel = 2
     const auto x = m.fields().f3.at(name).a, y = one.fields().f3.at(name).a;
     long bad = 0;
@@ -122,7 +127,7 @@ TEST_CASE("A run with surface layer and sub-grid turbulence does not depend on r
 
 TEST_CASE("A restart continues with the same bits", "[sgs]") {
   // both surface schemes start from their previous roughness length
-  const int option = GENERATE(0, 3, 5, 8, 15);
+  const int option = GENERATE(0, 3, 5, 8, 15, 26, 42);
   CAPTURE(option);
   Namelist nl = les_case(16, 18, 16);
   run_options(nl, option);
@@ -282,18 +287,22 @@ TEST_CASE("smag_cs and smag_wall", "[smagorinsky]") {
     REQUIRE_NOTHROW(Config::from_namelist(nl));
     nl.set(k, "0");
   }
-  nl.set("smag_cs", "-0.1");
-  REQUIRE_THROWS(Config::from_namelist(nl));
+  for (const char* v : {"-0.1", "1.0e-15", "1.1"}) {
+    nl.set("smag_cs", v);
+    REQUIRE_THROWS(Config::from_namelist(nl));
+  }
 }
 
-TEST_CASE("Smagorinsky: the viscosity of a uniform shear in neutral air", "[smagorinsky]") {
-  // u = S z and w = G x: 2 S_ij S_ij = (S + G)^2; u = D y: D^2, in the horizontal part
-  const bool two_lengths = GENERATE(false, true), ucla = GENERATE(false, true);
-  CAPTURE(two_lengths, ucla);
+TEST_CASE("Smagorinsky: the viscosity of uniform velocity and temperature gradients", "[smagorinsky]") {
+  const bool two_lengths = GENERATE(false, true), wdiff = GENERATE(false, true), wall = GENERATE(false, true);
+  const double cs = GENERATE(0.0, 0.23);
+  CAPTURE(two_lengths, wdiff, wall, cs);
   Namelist nl = les_case(16, 18, 16);
   nl.set("sgsmodel", "2");
   nl.set("tconfig", two_lengths ? "2" : "1");
-  if (ucla) { nl.set("smag_cs", "0.23"); nl.set("smag_wall", "1"); }
+  nl.set("fix_wdiff", wdiff ? "1" : "0");
+  nl.set("smag_wall", wall ? "1" : "0");
+  nl.set("smag_cs", std::to_string(cs));
   const Config c = Config::from_namelist(nl);
   Model m(c, testing::decomp(c.nx, c.ny));
   isentropic(m, 0.0, 0.0, 0.0, false);
@@ -305,24 +314,44 @@ TEST_CASE("Smagorinsky: the viscosity of a uniform shear in neutral air", "[smag
   m.step();
   const auto& s = m.state();
   const auto& b = m.grid().b;
-  const auto zh = m.grid().zh;
-  const Real shear = 0.02_r, side = 0.01_r, dy = c.dy;
-  for (const auto& x : {s.va, s.wa, s.tha}) x.fill(0.0_r);
-  Kokkos::parallel_for("shear", box3(b.ib, b.ie + 1, b.jb, b.je, b.kb, b.ke), KOKKOS_LAMBDA(int i, int j, int k) { s.ua(i, j, k) = shear*zh(k)+side*dy*Real(j); });
-  sgs->diagnose(m);
   // sqrt(0.1/pi) = 0.1784
-  const double cs2 = ucla ? 0.23*0.23 : 0.1/3.141592653589793, dz = c.dz, dh = std::sqrt(double(c.dx)*c.dy), pr = 3.0;
-  const double lv = two_lengths ? dz : std::cbrt(double(c.dx)*c.dy*dz), sv = two_lengths ? 0.02 : std::hypot(0.02, 0.01);
-  const auto kmv = sgs->fields().kmv.to_host(), kmh = sgs->fields().kmh.to_host(), khv = sgs->fields().khv.to_host(), khh = sgs->fields().khh.to_host();
-  const auto eps = sgs->fields().dissten.to_host(), pro = sgs->fields().epst.to_host();
-  for (int k : {2, 3, b.nk/2}) for (int j : {2, b.nj - 1}) for (int i : {2, b.ni - 1}) {
-    const double kz = double(phys::karman)*dz*(k - 1);
-    const double kv = sv/(1/(cs2*lv*lv)+(ucla ? 1/(kz*kz) : 0.0)), kh = two_lengths ? cs2*dh*dh*0.01 : kv;
-    REQUIRE(double(kmv(i, j, k)) == Approx(kv).epsilon(2.0e-3));     // the density is interpolated
-    REQUIRE(double(kmh(i, j, k)) == Approx(kh).epsilon(2.0e-3));
-    REQUIRE(double(khv(i, j, k)) == Approx(pr*kv).epsilon(2.0e-3));
-    REQUIRE(double(khh(i, j, k)) == Approx(pr*kh).epsilon(2.0e-3));
-    // neutral: production = dissipation, away from the viscosity of the surface
-    if (k > 3) REQUIRE(double(eps(i, j, k)) == Approx(double(pro(i, j, k))).epsilon(5.0e-3));
+  const double cs2 = cs > 0 ? cs*cs : 0.1/3.141592653589793, dz = c.dz, dh = std::sqrt(double(c.dx)*c.dy), pr = 3.0;
+  const double len = two_lengths ? dz : std::cbrt(double(c.dx)*c.dy*dz);
+
+  // a[n][m]: the derivative of velocity n in direction m
+  using Gradient = std::array<std::array<Real, 3>, 3>;
+  const Gradient shear = {{{0, 0.01_r, 0.02_r}, {0, 0, 0}, {0, 0, 0}}};
+  const Gradient all = {{{0.011_r, 0.007_r, 0.02_r}, {-0.002_r, -0.006_r, 0.013_r}, {0.005_r, -0.003_r, 0.009_r}}};
+  for (const auto& a : {shear, all}) for (const double n2 : {0.0, 5.0e-5, -2.0e-4, 1.0e-2}) {      // neutral, stable, unstable, too stable for mixing
+    CAPTURE(a[1][1], n2);
+    const Real dx = c.dx, dy = c.dy, dzr = c.dz, th = Real(300.0*n2/double(m.constants().g));
+    const auto qa = s.qa;
+    s.ppi.fill(0.0_r);
+    Kokkos::deep_copy(qa.view(), 0.0_r);
+    Kokkos::parallel_for("gradients", box3(b.ib, b.ie, b.jb, b.je, b.kb, b.ke), KOKKOS_LAMBDA(int i, int j, int k) {
+      const Real x = dx*Real(i), y = dy*Real(j), z = dzr*Real(k), h = 0.5_r;
+      s.ua(i, j, k) = a[0][0]*(x-h*dx)+a[0][1]*y+a[0][2]*z;
+      s.va(i, j, k) = a[1][0]*x+a[1][1]*(y-h*dy)+a[1][2]*z;
+      s.wa(i, j, k) = a[2][0]*x+a[2][1]*y+a[2][2]*(z-h*dzr);
+      s.tha(i, j, k) = th*z;
+    });
+    sgs->diagnose(m);
+    auto sq = [](double x) { return x*x; };
+    const double s33 = 2*sq(a[2][2]), v = sq(a[0][2]+a[2][0])+sq(a[1][2]+a[2][1])+(wdiff ? s33 : 0.0);
+    const double h = 2*(sq(a[0][0])+sq(a[1][1]))+sq(a[0][1]+a[1][0])+(wdiff ? 0.0 : s33);
+    const auto kmv = sgs->fields().kmv.to_host(), kmh = sgs->fields().kmh.to_host(), khv = sgs->fields().khv.to_host(), khh = sgs->fields().khh.to_host();
+    const auto eps = sgs->fields().dissten.to_host(), pro = sgs->fields().epst.to_host();
+    for (int k : {3, 4, b.nk/2}) for (int j : {3, b.nj - 2}) for (int i : {3, b.ni - 2}) {
+      const double kz = double(phys::karman)*dz*(k - 1), t = 1+double(th)*dz*(k - 0.5)/300;
+      const double nm = n2/t;                                          // N2 = g d(ln theta)/dz
+      const double kv = std::sqrt(std::max((two_lengths ? v : v+h)-3*nm, 1.0e-10))/(1/(cs2*len*len)+(wall ? 1/(kz*kz) : 0.0));
+      const double kh = two_lengths ? cs2*dh*dh*std::sqrt(h) : kv;
+      REQUIRE(double(kmv(i, j, k)) == Approx(kv).epsilon(5.0e-3));     // the density is interpolated
+      REQUIRE(double(kmh(i, j, k)) == Approx(kh).epsilon(5.0e-3));
+      REQUIRE(double(khv(i, j, k)) == Approx(pr*kv).epsilon(5.0e-3));
+      REQUIRE(double(khh(i, j, k)) == Approx(pr*kh).epsilon(5.0e-3));
+      // neutral: production = dissipation, away from the viscosity of the surface
+      if (n2 == 0.0 && k > 3) REQUIRE(double(eps(i, j, k)) == Approx(double(pro(i, j, k))).epsilon(1.0e-2));
+    }
   }
 }

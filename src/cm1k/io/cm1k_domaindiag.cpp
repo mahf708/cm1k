@@ -788,17 +788,17 @@ SeriesList domain_diagnostics(Model& m, const Namelist& nl) {
     column("zetamax", "maximum vertical vorticity", "1/s", S, zmax);
     column("zetamin", "minimum vertical vorticity", "1/s", S, zmin);
   }
-  if (tke) {
+  if (c.use_sgs()) {
     const auto rf0 = g.rf0.to_host(), rmf = g.rmf.to_host();
     double is = 0, ir = 0;
     for (int k = 2; k <= nk; ++k) {
       const double mass = double(rf0(k)) * c.dz * rmf(k);
-      is += mass * stke[size_t(k - 1)];
+      if (tke) is += mass * stke[size_t(k - 1)];
       ir += mass * rw[size_t(k - 1)];
     }
-    scalar("int_tke_sgs", "vertically integrated subgrid tke", "kg/s^2", is);
+    if (tke) scalar("int_tke_sgs", "vertically integrated subgrid tke", "kg/s^2", is);
     scalar("int_tke_res", "vertically integrated resolved tke", "kg/s^2", ir);
-    scalar("int_tke_tot", "vertically integrated total tke", "kg/s^2", is + ir);
+    if (tke) scalar("int_tke_tot", "vertically integrated total tke", "kg/s^2", is + ir);
   }
   for (const auto& p : m.processes())
     if (const auto* t = dynamic_cast<const TimeVaryingForcing*>(p.get()); t && c.lsnudge_tv) {

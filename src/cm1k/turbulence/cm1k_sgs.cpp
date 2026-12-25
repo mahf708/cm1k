@@ -313,7 +313,8 @@ void Sgs::viscosity_smagorinsky(Model& m) {
   const auto& cfg = m.config();
   const auto& b = m.grid().b;
   const BruntVaisala bv = brunt_vaisala(m);
-  const Deformation def = deformation(m, false);
+  // fix_wdiff gives S33 the vertical viscosity, as in stresses()
+  const Deformation def = deformation(m, cfg.sgs.tconfig == 2 && cfg.fix_wdiff);
   const TkeConstants tc = tke_constants(cfg, Real(m.mtime()));
   Real cs = std::pow(tc.cme*tc.cme*tc.cme/(tc.ce1+tc.ce2), 0.25_r);
   if (cfg.smag_cs > 0.0_r) cs = cfg.smag_cs*(cs/m.constants().c_s);      // the ratio is 1 unless ramp_sgs = 1

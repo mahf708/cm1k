@@ -134,6 +134,10 @@ version SMV has the viscosity at the $w$ points, with the squares averaged as he
 \lambda^{-2} = (C_s\Delta)^{-2} + (\kappa z)^{-2},
 \end{equation}
 the form of the UCLA-LES manual, with cm1k's $\kappa=0.4$ and $z$ the height of the $w$ level. Both are options of cm1k, off by default (group \fn{&cm1k}).
+With both, these differences remain from the public UCLA-LES source, which may not be the version of 2011: its strain rate has no trace and no density
+weight; its stability factor is $\sqrt{\max(0,1-\mathrm{Ri}/\mathrm{Pr})}$ with $\mathrm{Ri}\ge-1$, so that $K_m$ is at most $2\lambda^2S$ in unstable air and exactly
+zero in very stable air, where cm1k keeps $10^{-5}\,\mathrm{s}^{-1}\lambda^2$; $K_m$ at the surface and the top is that of the next level; and $N^2$ is computed differently.
+With \nl{tconfig=2} and \nl{fix_wdiff=1}, $S_{33}$ counts in $K_{mv}$ instead of $K_{mh}$, as its stress uses $K_{mv}$.
 
 \impl{turbulence/cm1k_sgs.cpp}{Sgs::viscosity_smagorinsky (kernel "sgs_smagorinsky"), Sgs::lower_boundary_smagorinsky, Deformation}
 

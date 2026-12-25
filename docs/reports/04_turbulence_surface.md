@@ -174,6 +174,39 @@ Of 49 scalars, the 9 of sub-grid TKE have t above 2 and none of the other 40 doe
 the ground, and within 3% above. The ensembles would miss changes below about 2 to 3% in cover, 3 to 4% in LWP and 30% in RICO's surface rain.
 Not run: double precision, finer or flatter grids, SS11 and MAGPIE, `tke_shear = 1` with `fix_wdiff = 1`. Jobs 6217861, 6217980 to 6217983 and 6218046, 3.4 node-hours; files in `F/tkeshear`.
 
+## Smagorinsky (`sgsmodel = 2`, 25 Dec)
+
+CM1's `turbsmag`: K_m = (Cs Δ)² sqrt(S² - N²/Pr) with Cs = 0.178 and Pr = 1/3, at the w levels; the squared strain is taken where each
+component lives and then averaged. There is no sub-grid TKE. Off by default. `tke_shear = 1` stops with an error.
+
+*Checks on CPU* (gfortran in a cloud container, cm1-ucla `f18f4d5`, one rank, 32 x 32 columns, constant time step, tolerance 0). Single precision:
+
+| Case | Every stage, steps 1, 2, 10, 100 | Stages, steps 1201 and 1300 (cloudy) | Free run from 0 to 100 | Free run, 1200 to 1300 |
+|---|---|---|---|---|
+| BOMEX, `tconfig = 1` | 443 of 443 | 210 of 210 | 72 of 72 | 36 of 36 |
+| BOMEX, `tconfig = 2`, `idiss = 1` | 443 of 443 | 210 of 210 | 72 of 72 | 36 of 36 |
+| RICO, `tconfig = 1` | 443 of 443 | 210 of 210 | 72 of 72 | 36 of 36 |
+| BOMEX, free slip (`bbc = 1`), `tconfig = 2`, `ramp_sgs = 1` | 323 of 323 | not run | 72 of 72 | 18 of 18 (0 to 400) |
+
+The numbers are fields with identical bits. Double precision (BOMEX, `tconfig = 1`): the sub-grid stages are identical; `pp3d`, `rho` and `prs` after the
+dry-mass correction are not, and a free run from step 1200 to 1300 drifts by about 1e-12. This Fortran has the stock, order-dependent mass sum
+(see "Why double precision drifts").
+
+FRONTIER_RESULTS
+
+**Against the published RICO runs.** Matheou et al. (2011) use Cs = 0.23, so their viscosity is 1.66 times CM1's at the same strain; they shorten
+the length near the ground and use the strain without its trace. Their "SMV" has CM1's layout; their "SMC" has everything at the cell centres, which cm1k does not have.
+Two options, both off by default and only with `sgsmodel = 2`, close most of the gap: `smag_cs = 0.23` sets the coefficient, `smag_wall = 1` the
+length, 1/(Cs l)² = 1/(Cs Δ)² + 1/(κz)². The Fortran has neither, so unit tests check them against the formula for uniform gradients of all three velocities and of temperature.
+What still differs from the public UCLA-LES source (`sgsm.f90`; it may not be the version of 2011), from reading it, with no run compared:
+
+- Strain without trace and without density weight.
+- K = l² S sqrt(max(0, 1 - Ri/Pr)) with Ri at least -1. In unstable air K is at most 2 l² S; cm1k has no such limit. In very stable air K is zero; cm1k keeps 1e-5 l².
+- K at the surface and the top is that of the next level. cm1k has κ z0 u* at the surface and zero at the top.
+- N² is computed in another way.
+
+Lamaakel and Matheou (2022) use a stretched-vortex model, which cm1k does not have.
+
 ## Not ported, and not tested
 
 - Stop the run with an error: land, slab and ocean mixed layer, `sfcmodel` 2, 4

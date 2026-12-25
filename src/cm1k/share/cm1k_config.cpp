@@ -411,7 +411,7 @@ Config Config::from_namelist(const Namelist& nl) {
   c.smag_cs = nl.getr("smag_cs", 0.0_r);
   c.smag_wall = nl.geti("smag_wall", 0);
   require_01("smag_wall", c.smag_wall);
-  if (!(c.smag_cs >= 0.0_r && c.smag_cs <= 1.0_r)) throw std::runtime_error("cm1k: smag_cs must be 0 (CM1's value) or up to 1");
+  if (c.smag_cs != 0.0_r && !(c.smag_cs >= 0.01_r && c.smag_cs <= 1.0_r)) throw std::runtime_error("cm1k: smag_cs must be 0 (CM1's value) or from 0.01 to 1");
   if ((c.smag_cs != 0.0_r || c.smag_wall == 1) && !c.use_smagorinsky()) throw std::runtime_error("cm1k: smag_cs and smag_wall need sgsmodel = 2");
   c.rain_fall = nl.geti("rain_fall", 0);
   if (c.rain_fall < 0 || c.rain_fall > 2) unported("rain_fall = " + std::to_string(c.rain_fall));
