@@ -6,7 +6,7 @@ CM1 has no such case: there is no Fortran run to compare with. The reference is 
 [open copy](https://repository.library.noaa.gov/view/noaa/64895/noaa_64895_DS1.pdf)).
 
 **State:** ten runs of 40 h on Frontier. With the pressure held, inversion, entrainment, cover and latent heat flux follow the six LES within or close to their spread. Two things do not fit: the first
-night has 20% too much liquid water, in part probably because it drizzles too little, and the sensible heat flux from hour 22 on is too low. The deck thins to 5 to 16 g/m2 but still covers 90 to 97% of the sky at hour 40.
+night has 20% too much liquid water, which goes away with slower drizzle (see below), and the sensible heat flux from hour 22 on is too low. The deck thins to 5 to 16 g/m2 but still covers 90 to 97% of the sky at hour 40.
 
 ## Results
 
@@ -68,13 +68,31 @@ Rain scheme, domain, surface pressure, roughness for heat and start noise move t
 | radiation every 10 s | 254 | 0.95 | 757 | 0.23 |
 | the file's ozone, and its air above the model top | 251 | 0.98 | 757 | 0.22 |
 
-- None closes the gap of 44 g/m2. The largest effect is 12, from Beard's fall speeds: slower than Morrison's for drizzle, but with more rain in the cloud and at the
+- None of these closes the gap of 44 g/m2. The largest effect is 12, from Beard's fall speeds: slower than Morrison's for drizzle, but with more rain in the cloud and at the
   surface. Changes of 3 g/m2 are within the spread of the start noise (`ref` and `ref2`). Finer columns and finer levels work against each other;
   both together were not run.
-- **Drizzle explains part of it, probably.** In the paper the models differ mainly by their drizzle: more rain at cloud base, less water. Their peaks in the first night run from about 190 to 290 g/m2 (figure 5b,
-  read by eye); that of `ref_ps`, 288, is like the two that drizzle least. DALES, with the same rain formation and 100 droplets, has roughly 50 W/m2 of rain at cloud base (by eye); `ref_ps` has 8, 18 and
-  29 at hours 2, 4 and 6 (estimated from snapshots), `n50` 30, 53 and 60.
-- **Not all of it.** For the same rain at cloud base our runs still hold very roughly 30 to 50 g/m2 more. The cloud water of the first step equals that of the file (148 g/m2).
+- **The fall speed of drizzle can account for the gap.** With the speeds published with the rain scheme (`rain_fall = 1`) hours 3 to 6 hold 204 g/m2. Slow drops stay longer in the cloud and collect more
+  water. That is agreement, not proof: for drizzle these speeds are slower than Beard's accurate ones ([report 19](19_dycoms.md)), so the published LES may owe part of their lower water to them. That DALES uses them is
+  assumed; the paper does not say so in the parts read.
+
+The paper's figures 14 and 15 set liquid water and entrainment against rain at cloud base over the first 12 h. Two more runs of 12 h (jobs 6228714 and 6228932) beside them:
+
+| Run | Liquid water (g/m2) | Rain at cloud base (W/m2) | Entrainment (cm/s) | Paper's water at that rain (g/m2) |
+|---|---|---|---|---|
+| `ref_ps` | 241 | 22 | 0.99 | 207 |
+| `n50` | 194 | 44 | 0.91 | 154 |
+| `rain_fall = 1` | 186 | 37 | 0.93 | 170 |
+| 17.5 m columns, `rain_fall = 2` | 217 | 20 | 1.12 | 213 |
+| DALES, same rain formation, 100 droplets | 172 | 35 | 1.07 | |
+| SAM | 185 | 30 | 1.18 | |
+| DHARMA | 227 | 17 | 1.27 | |
+| UCLA LES | 229 | 10 | 1.29 | |
+
+- The models' values are measured in the figures. The last column is a straight line through ten of the paper's runs (they scatter by 7 g/m2 about it; EULAG, far off it, is left out). Our rain at cloud base comes
+  from one snapshot every 2 h and is good to about 25%, which is 15 g/m2 in the last column for `ref_ps`. One run of each kind.
+- At 35 m our runs hold 16 to 40 g/m2 more water than the paper's at the same rain. With 17.5 m columns and Beard's speeds that shrinks to 4.
+- That set-up is the best founded here: in hours 3 to 6 its entrainment (1.12 cm/s), inversion (776 m) and heat fluxes (7.3 and 58 W/m2) are within the paper's spread, its liquid water (237 g/m2) 7 above it.
+  With `rain_fall = 1` the entrainment (0.92) and the latent heat flux (51 W/m2) are low but within it, the sensible heat flux (8.9 W/m2) is not.
 - No run has single-point spikes in w or theta.
 
 ## The case
