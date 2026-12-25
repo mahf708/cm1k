@@ -54,14 +54,14 @@ The mean wind stays within 0.02 m/s of its target above the lowest 100 m.
 
 RCE: the sun at the top is 409.58 W/m2 (RCEMIP: 409.6), and the sea reflects 7.0% of what reaches it.
 
-## GATE at 1600 to 200 m
+## GATE at 1600 to 100 m
 
 ![Rain, CAPE and cloud cover](img/18_gate.png)
 
-*Left, middle: runs on the full 204.8 km domain beside Fig. 3 of the paper (rain: means of the hour before; the paper's curves were read off the figure). The burst of rain appears at 400 and 200 m.
+*Left, middle: runs on the full 204.8 km domain beside Fig. 3 of the paper (rain: means of the hour before; the paper's curves were read off the figure). The burst of rain appears at 400 m and finer; 1600 m is not drawn.
 Right: the same 400 m clouds have a cover between 18 and 100%, depending on what counts as cloudy.*
 
-Frontier, single precision, 24 h, code `00e9c51`. Means of hours 12 to 24; cover: columns with a point of cloud water plus ice above 1e-5 kg/kg.
+Frontier, single precision, 24 h, code `00e9c51` (100 m: `34fb02b`). Means of hours 12 to 24; cover: columns with a point of cloud water plus ice above 1e-5 kg/kg.
 
 | Run | Rain, mm/day | Latent heat, W/m2 | Sensible heat | CAPE, J/kg | Cover, % | Cloud water, g/m2 | Ice, snow, graupel |
 |---|---|---|---|---|---|---|---|
@@ -73,23 +73,32 @@ Frontier, single precision, 24 h, code `00e9c51`. Means of hours 12 to 24; cover
 | 800 m, other amplitude of the first noise | 12.9 | 56 | 10.3 | 1368 | 48 | 59 | 203 |
 | 400 m | 11.7 | 57 | 10.0 | 1362 | 48 | 54 | 179 |
 | 200 m | 13.1 | 59 | 10.1 | 1327 | 46 | 55 | 217 |
+| **100 m** | **12.4** | **58** | **9.8** | **1352** | | **54** | **196** |
 
-- Rain and latent heat agree with the paper. The budget nearly forces the rain, so its mean is a weak test. Its spread between single hours is several mm/day in all runs.
-- CAPE is 5 to 12% lower, most at 200 m, and the sensible heat 12 to 17% higher than in SAM. Not explained; schemes for microphysics, mixing and surface all differ.
-- The first deep convection comes 1 to 2 h earlier than in SAM and CAPE peaks near 1,600 J/kg against 1,960. At 400 and 200 m the rain peaks at 22.5 mm/day (mean of an hour) near hour 5.6, in the paper at 26 near hour 7.2;
-  the coarser runs rise without a peak.
-- The three 800 m runs show how much the start matters: 0.4 mm/day of rain, 30 J/kg of CAPE. The rain does not change steadily with the grid (13.2, 11.7, 13.1 mm/day at 800, 400, 200 m).
-  CAPE falls at each step, by 26 to 36 J/kg, about as much as the 800 m runs differ among themselves: with one run each, a trend is likely but not shown.
+- At the paper's own grid of 100 m the rain (12.4 against 12.2 mm/day) and the latent heat (58 against 56 W/m2) agree with it. The budget nearly forces the rain, so its mean is a weak test: single hours differ by several mm/day.
+- CAPE is 5 to 12% lower than in SAM, 10% at 100 m, and the sensible heat 10 to 17% higher. Not explained; schemes for microphysics, mixing and surface all differ.
+- No quantity changes steadily with the grid from 800 to 100 m: rain 13.2, 11.7, 13.1, 12.4 mm/day, CAPE 1398, 1362, 1327, 1352 J/kg. The three 800 m runs, which differ only in the start, already spread by 0.4 mm/day and 30 J/kg. One run per grid cannot say more.
+- The first deep convection depends on the grid. The coarser runs have no burst of rain, the finer ones do, and it comes later and closer to the paper's at 100 m:
+
+| | Highest CAPE, J/kg | at hour | Highest rain in 5 minutes, mm/day | at hour |
+|---|---|---|---|---|
+| Paper | 1965 | 5.75 | 25.9 (half-hourly points) | 7.25 |
+| 800 m | 1590 | 5.0 | no early burst | |
+| 400 m | 1587 | 4.3 | 24.3 | 5.7 |
+| 200 m | 1597 | 4.4 | 23.6 | 5.4 |
+| 100 m | 1628 | 4.7 | 24.6 | 6.25 |
+
+  At 100 m the burst is still an hour early, and CAPE has built up less by then. The first noise, the moisture cut at 99% and the mixing scheme could each do that; none has been tested at this grid.
 
 **Cloud cover.** The paper gives no definition. At 400 m (hours 12 to 24) an optical depth above 3 gives 26%, above 1 39%, above 0.1 100%; a path above 20 g/m2 29%. At 10 to 12 km
 83 to 92% of the domain has more than 1e-6 kg/kg of cloud, but only 4 to 14% more than 1e-5. So the difference in the table can be one of definition, and the comparison decides nothing. (Optical depth: drops from 100 per cm3, ice crystals of 30 um, both assumed.)
 
-**Water and mass.** The change of vapour and condensate plus rain minus evaporation is 9.95 to 9.96 mm in 24 h in the runs at 1600, 800 and 400 m; the forcing puts in 9.96. The surface pressure falls by 0.1 hPa
+**Water and mass.** The change of vapour and condensate plus rain minus evaporation is 9.93 to 9.96 mm in 24 h in all runs; the forcing puts in 9.96. The surface pressure falls by 0.1 hPa
 in 24 h, so the drift that a closed lid causes in the flowers case does not matter here.
 
-**Restart.** At 200 m, 500 steps repeated from the restart file of hour 21 have the checksums of the straight run (AMD GPUs, 64 ranks).
+**Restart.** At 200 m and at 100 m, 500 steps repeated from the restart file of hour 21 have the checksums of the straight run (64 and 256 AMD GPUs).
 
-**Cost.** At 200 m 0.124 s per step on 64 GPUs, 21,302 steps, 47 minutes with output: 6.3 node-hours. At 400 m 0.114 s per step on 16 GPUs with a mean step of 4.6 s: 1.2 node-hours for the 24 h.
+**Cost.** At 100 m (2048 x 2048 x 256) 0.147 s per step on 256 GPUs, 24,074 steps: 37.5 node-hours in two jobs with output and the restart test, and 2.7 TB of files. At 200 m 0.124 s per step on 64 GPUs, 21,302 steps, 47 minutes with output: 6.3 node-hours. At 400 m 0.114 s per step on 16 GPUs with a mean step of 4.6 s: 1.2 node-hours for the 24 h.
 
 ## GATE with the longwave counted twice
 
@@ -120,4 +129,4 @@ No difference is larger than the noise. The option stays off.
 
 ## Still to come
 
-GATE at the paper's 100 m. RCE at 295, 300 and 305 K: at day 12.5 of 100, not yet in equilibrium.
+Cloud cover and updrafts of the 100 m run. RCE at 295, 300 and 305 K: at day 70 of 100.
