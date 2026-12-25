@@ -315,10 +315,12 @@ void Sgs::viscosity_smagorinsky(Model& m) {
   const BruntVaisala bv = brunt_vaisala(m);
   const Deformation def = deformation(m, false);
   const TkeConstants tc = tke_constants(cfg, Real(m.mtime()));
-  const Real cs = std::pow(tc.cme*tc.cme*tc.cme/(tc.ce1+tc.ce2), 0.25_r);
+  Real cs = std::pow(tc.cme*tc.cme*tc.cme/(tc.ce1+tc.ce2), 0.25_r);
+  if (cfg.smag_cs > 0.0_r) cs = cfg.smag_cs*(cs/m.constants().c_s);      // the ratio is 1 unless ramp_sgs = 1
   const auto f = m_f;
   const auto grdscl = m_grdscl;
-  const bool keep = m_keep, keep_diss = m_keep || m_heat, aniso = cfg.sgs.tconfig == 2;
+  const auto zf = m.grid().zf;
+  const bool keep = m_keep, keep_diss = m_keep || m_heat, aniso = cfg.sgs.tconfig == 2, wall = cfg.smag_wall == 1;
   const Real lh = cs*m_lenh;
   Kokkos::parallel_for("sgs_smagorinsky", box3(1, b.ni, 1, b.nj, 2, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
     constexpr Real dmin = 1.0e-10_r;
@@ -328,7 +330,8 @@ void Sgs::viscosity_smagorinsky(Model& m) {
     const Real nm = bv(i, j, k, bv.level(i, j, k), bv.level(i, j, k - 1));
     Real defv, defh;
     def(i, j, k, defv, defh);
-    const Real lv = cs*grdscl(k);
+    Real lv = cs*grdscl(k);
+    if (wall) lv = lv/Kokkos::sqrt( 1.0_r+sq(lv/(phys::karman*zf(k))) );
     const Real s2 = aniso ? defv : defv+defh;
     const Real kmv = sq(lv)*Kokkos::sqrt( Kokkos::fmax(s2-nm*kSmagPrinv, dmin) );
     f.kmv(i, j, k) = kmv;
@@ -342,7 +345,7 @@ void Sgs::viscosity_smagorinsky(Model& m) {
     }
     if (keep) {
       f.nm(i, j, k) = nm;
-      f.lenscl(i, j, k) = grdscl(k);
+      f.lenscl(i, j, k) = wall ? lv/cs : grdscl(k);
     }
     if (keep_diss) f.dissten(i, j, k) = eps;
   });

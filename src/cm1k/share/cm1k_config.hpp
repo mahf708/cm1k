@@ -47,6 +47,10 @@ struct Config {
   // Shear production of sub-grid TKE. 0: stress times strain rate where the stresses are, then averaged
   // (r21.0, cm1-ucla); 1: viscosity at the w level times averaged squared strain (CM1 to r19, and from r21.1)
   int tke_shear = 0;
+  // Smagorinsky scheme as in UCLA-LES (Matheou et al. 2011: 0.23 and 1): its coefficient, 0: CM1's 0.178;
+  // 1: length scale reduced near the ground, 1/(Cs l)^2 = 1/(Cs Delta)^2+1/(karman z)^2
+  Real smag_cs = 0;
+  int smag_wall = 0;
   // Morrison: fall of rain. 0: 842*D**0.8 (CM1); 1: the formula that belongs to irain; 2: Beard (1976)
   int rain_fall = 0;
   // Morrison, tests of how a cloud depends on its droplets: factor on their fall speed; 1: they fall as a lognormal spectrum

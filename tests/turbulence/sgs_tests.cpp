@@ -272,13 +272,28 @@ TEST_CASE("Options that are not ported are refused", "[sgs]") {
   REQUIRE_THROWS(Config::from_namelist(nl));
 }
 
+TEST_CASE("smag_cs and smag_wall", "[smagorinsky]") {
+  Namelist nl = les_case(16, 16, 12);
+  for (const auto& [k, v] : std::vector<std::pair<const char*, const char*>>{{"smag_cs", "0.23"}, {"smag_wall", "1"}}) {
+    nl.set("sgsmodel", "1");
+    nl.set(k, v);
+    REQUIRE_THROWS(Config::from_namelist(nl));       // no use without the Smagorinsky scheme
+    nl.set("sgsmodel", "2");
+    REQUIRE_NOTHROW(Config::from_namelist(nl));
+    nl.set(k, "0");
+  }
+  nl.set("smag_cs", "-0.1");
+  REQUIRE_THROWS(Config::from_namelist(nl));
+}
+
 TEST_CASE("Smagorinsky: the viscosity of a uniform shear in neutral air", "[smagorinsky]") {
   // u = S z and w = G x: 2 S_ij S_ij = (S + G)^2; u = D y: D^2, in the horizontal part
-  const bool two_lengths = GENERATE(false, true);
-  CAPTURE(two_lengths);
+  const bool two_lengths = GENERATE(false, true), ucla = GENERATE(false, true);
+  CAPTURE(two_lengths, ucla);
   Namelist nl = les_case(16, 18, 16);
   nl.set("sgsmodel", "2");
   nl.set("tconfig", two_lengths ? "2" : "1");
+  if (ucla) { nl.set("smag_cs", "0.23"); nl.set("smag_wall", "1"); }
   const Config c = Config::from_namelist(nl);
   Model m(c, testing::decomp(c.nx, c.ny));
   isentropic(m, 0.0, 0.0, 0.0, false);
@@ -296,17 +311,18 @@ TEST_CASE("Smagorinsky: the viscosity of a uniform shear in neutral air", "[smag
   Kokkos::parallel_for("shear", box3(b.ib, b.ie + 1, b.jb, b.je, b.kb, b.ke), KOKKOS_LAMBDA(int i, int j, int k) { s.ua(i, j, k) = shear*zh(k)+side*dy*Real(j); });
   sgs->diagnose(m);
   // sqrt(0.1/pi) = 0.1784
-  const double cs2 = 0.1/3.141592653589793, dz = c.dz, dh = std::sqrt(double(c.dx)*c.dy), pr = 3.0;
+  const double cs2 = ucla ? 0.23*0.23 : 0.1/3.141592653589793, dz = c.dz, dh = std::sqrt(double(c.dx)*c.dy), pr = 3.0;
   const double lv = two_lengths ? dz : std::cbrt(double(c.dx)*c.dy*dz), sv = two_lengths ? 0.02 : std::hypot(0.02, 0.01);
   const auto kmv = sgs->fields().kmv.to_host(), kmh = sgs->fields().kmh.to_host(), khv = sgs->fields().khv.to_host(), khh = sgs->fields().khh.to_host();
   const auto eps = sgs->fields().dissten.to_host(), pro = sgs->fields().epst.to_host();
-  const int k = b.nk/2;
-  for (int j : {2, b.nj - 1}) for (int i : {2, b.ni - 1}) {
-    const double kv = cs2*lv*lv*sv, kh = two_lengths ? cs2*dh*dh*0.01 : kv;
+  for (int k : {2, 3, b.nk/2}) for (int j : {2, b.nj - 1}) for (int i : {2, b.ni - 1}) {
+    const double kz = double(phys::karman)*dz*(k - 1);
+    const double kv = sv/(1/(cs2*lv*lv)+(ucla ? 1/(kz*kz) : 0.0)), kh = two_lengths ? cs2*dh*dh*0.01 : kv;
     REQUIRE(double(kmv(i, j, k)) == Approx(kv).epsilon(2.0e-3));     // the density is interpolated
     REQUIRE(double(kmh(i, j, k)) == Approx(kh).epsilon(2.0e-3));
     REQUIRE(double(khv(i, j, k)) == Approx(pr*kv).epsilon(2.0e-3));
     REQUIRE(double(khh(i, j, k)) == Approx(pr*kh).epsilon(2.0e-3));
-    REQUIRE(double(eps(i, j, k)) == Approx(double(pro(i, j, k))).epsilon(5.0e-3));   // neutral: production = dissipation
+    // neutral: production = dissipation, away from the viscosity of the surface
+    if (k > 3) REQUIRE(double(eps(i, j, k)) == Approx(double(pro(i, j, k))).epsilon(5.0e-3));
   }
 }

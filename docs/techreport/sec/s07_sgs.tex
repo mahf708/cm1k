@@ -127,8 +127,13 @@ $\sqrt{\Delta x\Delta y}$, the other strain rates and no $N^2$; $\varepsilon$ is
 are zero. \nl{ramp_sgs} acts through $c_m$. The stresses and the implicit diffusion are those of the TKE scheme.
 
 This is not the Smagorinsky model of UCLA-LES that Matheou et al.\ (2011) ran for RICO: there $C_s=0.23$, so that $K_m$ is
-1.67 times as large for the same flow, the length is reduced near the ground, and the strain rate has no trace. Their
+1.66 times as large for the same flow, the length is reduced near the ground, and the strain rate has no trace. Their
 version SMV has the viscosity at the $w$ points, with the squares averaged as here; SMC has it at the cell centres.
+\nl{smag_cs=0.23} sets that coefficient, and \nl{smag_wall=1} replaces $C_s\Delta$ in $K_m$ (with \nl{tconfig=2} in $K_{mv}$) and $\varepsilon$ by $\lambda$ with
+\begin{equation}
+\lambda^{-2} = (C_s\Delta)^{-2} + (\kappa z)^{-2},
+\end{equation}
+the form of the UCLA-LES manual, with cm1k's $\kappa=0.4$ and $z$ the height of the $w$ level. Both are options of cm1k, off by default (group \fn{&cm1k}).
 
 \impl{turbulence/cm1k_sgs.cpp}{Sgs::viscosity_smagorinsky (kernel "sgs_smagorinsky"), Sgs::lower_boundary_smagorinsky, Deformation}
 

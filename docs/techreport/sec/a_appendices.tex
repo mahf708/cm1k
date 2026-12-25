@@ -86,7 +86,7 @@ reported there kept every bit of the result.
   the cloud of the sounding; 0 starts it without cloud water, as CM1 did before.
 \item \textbf{\nl{fix_clip_water=1}}, the default as in cm1-ucla since \fn{c07c3ce}: with Morrison, negative condensate is
   filled from the vapour of its point before the clipping; 0 keeps CM1's clipping, which makes water.
-\item \textbf{Changes that are off by default}: \nl{fix_wdiff}, \nl{fix_water_mass}, \nl{fix_top_subsidence}, \nl{fix_bomex_cooling}, \nl{tke_shear}, \nl{rain_fall}, \nl{cfl_sum}
+\item \textbf{Changes that are off by default}: \nl{fix_wdiff}, \nl{fix_water_mass}, \nl{fix_top_subsidence}, \nl{fix_bomex_cooling}, \nl{tke_shear}, \nl{smag_cs}, \nl{smag_wall}, \nl{rain_fall}, \nl{cfl_sum}
   and \nl{rad_index_seeds} (Table~\ref{tab:options}).
   With them off, cm1k matches cm1-ucla bit for bit.
 \item \textbf{RRTMG stops} (\fn{kTropopause}) where the Fortran would pick a layer silently when
