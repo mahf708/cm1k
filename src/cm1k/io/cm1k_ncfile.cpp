@@ -235,6 +235,18 @@ void NcFile::get(int var, const std::vector<std::int64_t>& start, const std::vec
   check(get_all(m_id, var, s.data(), c.data(), data), "read variable " + std::to_string(var));
 }
 
+void NcFile::get_boxes(int var, const std::vector<Box>& boxes, Real* data) const {
+  std::vector<std::vector<MPI_Offset>> s, c;
+  std::vector<MPI_Offset*> sp, cp;
+  for (const auto& b : boxes) { s.push_back(offsets(b.start)); c.push_back(offsets(b.count)); }
+  for (std::size_t n = 0; n < boxes.size(); ++n) { sp.push_back(s[n].data()); cp.push_back(c[n].data()); }
+  sp.push_back(nullptr); cp.push_back(nullptr);      // never empty
+  int status;
+  if constexpr (std::is_same_v<Real, float>) status = ncmpi_get_varn_float_all(m_id, var, int(boxes.size()), sp.data(), cp.data(), reinterpret_cast<float*>(data));
+  else status = ncmpi_get_varn_double_all(m_id, var, int(boxes.size()), sp.data(), cp.data(), reinterpret_cast<double*>(data));
+  check(status, "read variable " + std::to_string(var));
+}
+
 #else  // no PnetCDF
 
 namespace {
@@ -270,6 +282,7 @@ template <typename T>
 void NcFile::put(int, const std::vector<std::int64_t>&, const std::vector<std::int64_t>&, const T*) { none(); }
 template <typename T>
 void NcFile::get(int, const std::vector<std::int64_t>&, const std::vector<std::int64_t>&, T*) const { none(); }
+void NcFile::get_boxes(int, const std::vector<Box>&, Real*) const { none(); }
 #endif
 
 NcFile::NcFile(NcFile&& o) noexcept : m_id(o.m_id), m_path(std::move(o.m_path)) { o.m_id = -1; }

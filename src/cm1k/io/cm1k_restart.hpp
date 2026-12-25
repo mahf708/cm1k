@@ -17,12 +17,22 @@
 #include "io/cm1k_ncfile.hpp"
 #include "share/cm1k_comm.hpp"
 
+#include <cstdint>
 #include <functional>
 #include <set>
 #include <string>
 #include <vector>
 
 namespace cm1k {
+
+// One point's part of a field's checksum. i, j, k count from 1 over the whole domain; nx, ny: its points + 1
+KOKKOS_INLINE_FUNCTION std::uint64_t restart_point_hash(Real x, std::uint64_t i, std::uint64_t j, std::uint64_t k, std::uint64_t nx, std::uint64_t ny) {
+  std::uint64_t v = Kokkos::bit_cast<std::uint64_t>(double(x));
+  v ^= (i + nx*(j + ny*k))*0x9E3779B97F4A7C15ull;
+  v = (v ^ (v >> 30))*0xBF58476D1CE4E5B9ull;   // splitmix64
+  v = (v ^ (v >> 27))*0x94D049BB133111EBull;
+  return v ^ (v >> 31);
+}
 
 // How a Process declares the memory it keeps from step to step
 // (Process::restart_fields). Each field that it added to the field registry in

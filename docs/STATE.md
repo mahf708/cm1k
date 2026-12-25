@@ -188,6 +188,8 @@ and prints a line if it differs from the file's: set the old value to continue a
 at the lowest level, and the vertical velocity `w_z1` to `w_z3` at the w levels nearest to `map_z1` to `map_z3` (m; 0: none). With the 3-d switches off, a
 snapshot of 2048 x 2048 columns is about 0.3 GB.
 
+`output_qc = 1` puts cloud water into the snapshots without the other condensate that `output_q` brings.
+
 `maps_frq` (s; 0: none) writes the 2-d fields of the snapshots alone, whether maps or CM1's own, to `cm1maps_NNNNNN.nc`, at the start and at the first step at
 or after each multiple of `maps_frq`. So a run can keep maps every 5 minutes and 3-d fields every hour. Unlike `tapfrq` it does not shorten the adaptive time
 step, so it changes no result; the file's `time` is the true time, up to a step late.
@@ -319,6 +321,23 @@ in `ncmpidump -h` are equal.
 `Model::write_dump` and `load_dump` are for comparisons with the Fortran: one
 directory per rank, readable only on the same decomposition (or from one rank).
 They use the same declarations, but cannot hold scalars.
+
+## Refinement
+
+`cm1k_run namelist --refine F` starts a new run at t = 0 from restart file F of a coarser run of the same case (`init/cm1k_refine.hpp`). F may have several
+parts, as for `--restart-file`. The domain is the same, dx and dy are a whole number of times smaller, and the levels are free below the coarse model top.
+Each rank reads only the coarse columns under its own points, so no restart of the fine grid is ever written. The result does not depend on the decomposition.
+
+- Interpolated, cubic in each direction (linear next to the lowest and highest level): wind on its own faces, theta, vapour and Exner function minus their base
+  states, condensate, number concentrations and sub-grid TKE. All but the wind stay between the neighbouring coarse values. The TKE is multiplied by
+  (fine width / coarse width)^(2/3). Condensate and number concentrations are then scaled, one factor for each species, to the volume mean of the coarse run
+  (if both have the same top), because the limits add some around small clouds. Below the lowest coarse level the wind over the ground follows a logarithmic profile, and the rest is constant.
+- New, as in any start: base state, forcing, surface fields, rain totals, microphysics tendencies of the last step, dry mass, clock and output times.
+- Interpolated winds do not have the divergence of the coarse ones; the acoustic steps remove the difference. Nothing is projected and no noise is added.
+- Refused: `ramp_sgs = 1` (the ramp would start again), forcing that depends on time, a moving sun, a base state with cloud, and another case, sounding, species or moving frame than in F.
+- `tapfrq > 0` writes a snapshot at the start, as in any new run; `--no-first-snapshot` leaves that one out.
+
+The log lists the volume mean and the largest value of each field before and after.
 
 ## Testing against the Fortran
 
