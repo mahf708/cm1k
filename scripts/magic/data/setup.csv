@@ -1,0 +1,16 @@
+item,A2 (reference),differs in
+Start,"05:30 UTC 21 Jul 2013, 78 h; mixed layer 289.10 K and 9.13 g/kg to 835 m, cloud base 550 m, LWP 89 g/m2","A3: the file's sounding; S2: same layer to 1085 m, LWP 306 g/m2"
+Domain,"8.96 x 8.96 km, top 6.04 km","D2: 17.92 x 17.92 km"
+Horizontal grid,"35 m, 256 x 256","K2: 17.5 m, 512 x 512; D2: 35 m, 512 x 512"
+Vertical grid,"585 levels, 5 m up to about 2.5 km, stretched above",
+Time step,"adaptive, first 3.5 s",
+Large-scale forcing,"IOP file every 30 min: advection of theta and vapour, vertical motion, surface pressure","W2: no ascent below 3 km in the first 12 h (arbitrary test)"
+Wind,"nudged to the file, 0.5 h, all levels",
+Theta and vapour nudging,"to the file, 3 h, from 4 km (none) to 5 km (full)","C2: none; V2: 0.5 h, from 2.5 km to 3 km"
+Surface,"ship SST; revised MM5 scheme (sfcmodel 3), z0 0.2 mm","G2: roughness length for heat 0.2 mm"
+Cloud droplets,65 per cm3,"B2: 100 per cm3"
+Radiation,"RRTMG every 60 s, sun at the ship's position; air above 6 km fixed at the start",
+Subgrid scheme,sgsmodel 1 (TKE),
+Advection,"5th order, WENO (advwenos 2, weno_order 5)",
+Moving frame,"-3.5, -5.7 m/s",
+Precision and machine,"single precision, 8 GPUs (1 Frontier node)","K2 and D2: 32 GPUs (4 nodes)"
