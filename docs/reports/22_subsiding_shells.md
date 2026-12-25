@@ -141,10 +141,12 @@ Same physics, same analysis, the same hour (36030 to 39600 s). One pair at 50 m 
 - **The shell itself is not resolved.** Beside strong updrafts (68 wet, 67 dry, at 37800 s) the fastest sinking is in the first clear cell at either spacing, -1.5 m/s at 50 m from the edge against -1.5 (wet) and -1.8 (dry) at 100 m, and it falls to half within 200 m
   in place of 300 m. 200 m from the edge the two grids are closer: -0.7 against -0.8 (wet) and -1.0 (dry).
 - 12 minutes were not enough: over the first 12 the dynamic term differed by 0.43, over the first 24 by 1.10.
+- The first 24 and the last 36 minutes on their own agree with the hour in sign around deep clouds (200 m, peak): dynamic 1.10 and 1.44, effective buoyancy -0.36 and -0.14, buoyancy -0.19 and -0.68 (100 m, last 36 minutes: 1.23, 0.46 and 1.15). They are parts of the
+  same run, so this does not replace more pairs.
 
 ## Open
 
-- **One pair at 50 m.** More pairs would settle whether the loss of the extra buoyancy around deep clouds is real, and a finer grid whether the shells keep narrowing.
+- **One pair at 50 m.** Two more are being run. They should settle whether the loss of the extra buoyancy around deep clouds is real, and a finer grid whether the shells keep narrowing.
 - Two soundings with slightly different winds and one microphysics scheme: this shows how these two soundings differ, not how the seasons do.
 - Of the updrafts for the last figure 14 to 30% were left out because they are strongest at the edge of the range of heights searched, more in the dry season.
 - Snapshots: only the first pair's are kept. Samples, parcels and restart files are kept for all runs (`F/shells/r100`). The first four of the other runs lost theirs before `check_samples.py` existed; their samples pass everything in it that needs no snapshots.
