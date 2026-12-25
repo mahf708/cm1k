@@ -50,6 +50,20 @@ for the Fortran, so ensemble members of the two models can be paired.
 (\fn{--restart DIR N}, \fn{Model::load_dump}), which is how the stage-by-stage comparisons with
 the Fortran are made.
 
+\paragraph{Refinement (\fn{--refine F}, cm1k only).} A run can start at $t=0$ from the restart file $F$ of a coarser run of the same case, on the same domain, with $\Delta x$ and $\Delta y$ a whole number of times smaller and any levels below the coarse
+model top. Wind (on its faces), $\theta'$, $\pi'$, $q_v-q_{v0}$, condensate, number concentrations and TKE are interpolated with the cubic through four points in each direction, linearly next to the lowest and highest level and constant outside. All but
+the wind stay between the eight coarse values around the point. Then
+\begin{itemize}
+\item the TKE is multiplied by $(\mathcal V_f/\mathcal V_c)^{2/9}$ with $\mathcal V$ the nominal cell volumes $\Delta x\Delta y\Delta z$, what a filter of the finer width leaves of an inertial range;
+\item each condensate mass and number is scaled by one factor to the volume mean of the coarse run, if both have the same top, because the limits add some around small clouds;
+\item with \nl{bbc=3} the ground-relative wind below the lowest coarse level follows a neutral logarithmic profile.
+\end{itemize}
+Base state, forcing, surface fields, rain totals, microphysics tendencies, $M_1$ and the clock are those of a new start. The interpolated wind is not projected: the acoustic steps remove the divergence that it has too much. In three RICO runs the smallest eddies filled in within about
+5 minutes and cloud water overshot by 13\% at 10 minutes, so the first 20 to 30 minutes are no good for cloud statistics (report 24). Refused: forcing or nudging from files, \nl{testcase} 16 and 20, RRTMG without \nl{rad_fixed_sza} (the clock starts again), \nl{ramp_sgs=1}, a base state with cloud, and another case, sounding, scheme or grid motion than that of $F$.
+Each rank reads only the coarse columns under its own points and verifies their checksums.
+
+\impl{init/cm1k_refine.cpp}{refine_case, interpolate, horizontal, vertical, check_options}
+
 \section{Parallel decomposition and reproducibility}\label{sec:parallel}
 
 \paragraph{Decomposition.} The horizontal domain is split over \fn{nodex}$\times$\fn{nodey}

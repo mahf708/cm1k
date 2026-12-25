@@ -65,17 +65,43 @@ each other. With \nl{rain_fall=2} the speeds are those of Beard (1976) at 283\,K
 $\propto D_v^2$ below), for either \nl{irain} and without a density factor: 0.80 and 0.13\,m\,s$^{-1}$ for mass and number at 100\,$\mu$m, where Morrison's are 0.98 and 0.31.
 Only the fallout changes: rain evaporation keeps Morrison's speed in its ventilation.
 
+\paragraph{Round-off heating (\nl{fix_mp_rounding=1}, cm1k only, off by default).} In single precision item 5 warms the air a little at every point it touches, in the Fortran as well: $1/p_{00}$ is $2.5\times10^{-8}$ too small as a 4-byte number, which
+makes $\theta$ $2\times10^{-6}$\,K too large on average each time, and a change of $T$ below $1.5\times10^{-5}$\,K per step is lost near 290\,K while the vapour keeps its part. In RF02 the two add up to 0.27\,K below the inversion over $10^5$ steps, in RICO to 0.02 to 0.03\,K
+(report 02; extrapolated from runs of 2 and 20\,h). With the option the part of $T$ that single precision drops is carried through the scheme, and item 5 is computed in double precision and stored in single; the same holds for \nl{ptype=6}. Not with \nl{do_subcloud_homog}.
+
+\paragraph{Rain evaporation without cold pools (\nl{do_subcloud_homog}).} This option of cm1-ucla gives every point below cloud base the level mean of the rain evaporation and of its cooling, so that showers make no cold pools (after B\"oing et al.\ 2012). With
+$E\le0$ the rain tendency by evaporation (kg\,kg$^{-1}$s$^{-1}$) and $C=E\,L_v/c$ its cooling (K/s; $c$ as in the scheme's other latent heating), at the end of the scheme
+\begin{equation}
+q_v\mathrel{+}=(E-\langle E\rangle)\,\Delta t,\qquad T\mathrel{+}=(\langle C\rangle-C)\,\Delta t,
+\end{equation}
+on the levels below the lowest one where at least 1 column in 500 has $q_c\ge10^{-5}$. Without such a level it is the condensation level of air with the mean $\theta$ and $q_v$ of level 1, and failing that the first level at or above 100\,m. Rain still evaporates where it falls. The means are exact
+sums. All columns then go through the full scheme, also the clear ones.
+In single precision this loses up to a fifth of the mean cooling, $10^{-5}$ to $10^{-4}$\,K per step against a last digit of $3\times10^{-5}$\,K. \nl{fix_homog_means=1} (cm1k only) therefore adds the means $\delta q=-\langle E\rangle\Delta t$ and $\delta T=\langle C\rangle\Delta t$ to the perturbations themselves, at constant density:
+\begin{equation}
+\delta\ln p=\frac{\delta T}{T}+\frac{R_v\,\delta q}{R_d+R_vq_v},\qquad \delta\pi'=\frac{R_d}{c_p}\,\pi\,\delta\ln p,\qquad \delta\theta'=\frac1\pi\Big(\delta T-T\,\frac{R_d}{c_p}\,\delta\ln p\Big).
+\end{equation}
+\nl{homog_vapour=0} (cm1k only) spreads the cooling alone, always in this way, and leaves the vapour where the rain evaporated.
+
+\impl{microphysics/cm1k_morrison.cpp}{Column::finish, Column::finish_double, Morrison::subcloud_top, Morrison::homogenize, Morrison::add_means}
+
+\paragraph{Droplet number and autoconversion (cm1k only).} With \nl{irain=0} cloud water turns into drizzle at the rate of Khairoutdinov and Kogan (2000),
+\begin{equation}
+\Big(\ddt{q_r}\Big)_\mathrm{auto} = 1350\;a\;q_c^{2.47}\,N^{-1.79},
+\end{equation}
+with $N$ in cm$^{-3}$. \nl{auto_fac}$\,=a$ (default 1) scales it, and \nl{auto_nd}, if positive, is the $N$ that it sees in place of \nl{ndcnst}, so that the droplet number of the rain formation can differ from that of the fallout and the radiation. Both are for tests of sensitivity
+and need \nl{irain=0}.
+
 Surface rain accumulates in \fn{rain} (cm) and its rate in \fn{prate}.
 
 \impl{microphysics/cm1k_morrison_process.cpp}{MorrisonProcess::adjust}
 \impl{microphysics/cm1k_morrison.cpp}{Morrison::driver, Column::driver, Column::refill, Column::pdefq, Column::micro}
 
-\paragraph{Falling droplets (RF02, \nl{testcase=5}).} In this case cloud water sediments with the speed of a log-normal
+\paragraph{Falling droplets (RF02, \nl{testcase=5}; any case with \nl{drop_law=1}, cm1k only).} Here cloud water sediments with the speed of a log-normal
 distribution of droplets, Ackerman et al.\ (2009, their Eq.~7), in place of Morrison's gamma distribution:
 \begin{equation}
 V_c = 1.19\times10^8\Big(\frac{3}{4\pi\rho_wN_c}\Big)^{2/3}(\rho q_c)^{2/3}\,e^{5\ln^2\sigma_g},\qquad \sigma_g=1.5,
 \end{equation}
-with $\rho_w=997$\,kg/m$^3$ and $N_c$ (m$^{-3}$) $=10^6\,$\nl{ndcnst}.
+with $\rho_w=997$\,kg/m$^3$ and $N_c$ (m$^{-3}$) $=10^6\,$\nl{ndcnst}. \nl{drop_fall} (cm1k only, default 1) multiplies the fall speed of cloud droplets under either law; 0 keeps them from falling.
 
 \impl{microphysics/cm1k_morrison.cpp}{Column::micro}
 \impl{microphysics/cm1k_morrison_params.cpp}{Params::init (coefficients fall_c1, fall_c2)}
