@@ -44,6 +44,11 @@ public:
   // rho summed over the domain now
   double dry_mass() const;
 
+  // fix_water_mass, kg/m2 (domain means): what the dynamics has made and is still in the air, and what has been taken out
+  double water_made() const { return m_water_made; }
+  double water_removed() const { return m_water_removed; }
+  void set_water_account(double made, double removed) { m_water_made = made; m_water_removed = removed; }
+
   // max over the domain of CM1's Courant number (cflmax) of the current state
   double courant(Real dt) const;   // largest sqrt(Cx^2+Cy^2+Cz^2); with cfl_sum = S > 0 not below (|Cx|+|Cy|+|Cz|)/S
 
@@ -69,6 +74,10 @@ public:
   void pressure_density();
   void hold_out_diabatic(Real dt);
   void conserve_mass();
+  struct Water { double all, vapour; };
+  Water water(const FArray4& q, Real dt) const;
+  void scale_vapour(double f);
+  void conserve_water();
   void w_boundaries(const FArray3& w);
   void specific_volume();
   // Levels with a q3d that is not zero or (dt > 0) a tendency that can make it so, on any rank
@@ -93,6 +102,7 @@ private:
   std::vector<Levels> m_advanced;   // of q3d after advance(), which finish() must exchange
   HaloExchange h_thv, h_uvw, h_pp, h_scal, h_tke, h_rho, h_ppx;
   double m_mass1 = 0, m_mass2 = 0;
+  double m_water_due = 0, m_water_made = 0, m_water_removed = 0;
 };
 
 } // namespace cm1k

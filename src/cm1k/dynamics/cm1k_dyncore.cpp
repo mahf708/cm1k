@@ -137,6 +137,7 @@ void Dyncore::end_tendencies(Real dt) {
   const Constants c = m_k;
   const Real rdt = 1.0_r/dt;
   const Real tem = 0.0001_r*tsmall;
+  if (m_c.fix_water_mass) m_water_due = water(qa, dt).all;      // before the last microphysics is added, which advance() takes out again
   Kokkos::parallel_for("ppten", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
     if (Kokkos::fabs(dt*thten1(i, j, k)) > tem || Kokkos::fabs(dt*qten(i, j, k, nqv)) > qsmall) {
       const Real thnew = tha(i, j, k)+dt*thten1(i, j, k);
@@ -315,11 +316,91 @@ void Dyncore::conserve_mass() {
   });
 }
 
+// Domain mean of the water (kg/m2) with the present density: of q and, with dt > 0, dt times its tendencies. The sums are
+// exact, so they do not depend on the ranks. Vapour below zero counts in `all` only. Each term is raised by 1, because a tendency can make it negative.
+Dyncore::Water Dyncore::water(const FArray4& q, Real dt) const {
+  const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk, nqv = m_c.nqv;
+  const int l1 = m_c.nql1 > 0 ? m_c.nql1 : 1, l2 = m_c.nql1 > 0 ? m_c.nql2 : 0, i1 = m_c.nqs1 > 0 ? m_c.nqs1 : 1, i2 = m_c.nqs1 > 0 ? m_c.nqs2 : 0;
+  const auto rho = m_s.rho;
+  const auto qten = m_t.qten;
+  const auto rmh = m_g.rmh;
+  std::vector<ExactSum> s(3);
+  sum_blocks(std::int64_t(ni)*nj, nk, s, [&](int k1, int k2, std::vector<ExactSum>& t) {
+    Kokkos::parallel_reduce("water", box3(1, ni, 1, nj, k1, k2),
+      KOKKOS_LAMBDA(int i, int j, int k, std::int64_t& ah, std::int64_t& al, std::int64_t& vh, std::int64_t& vl, std::int64_t& bad) {
+        const auto at = [&](int n) { return double(q(i, j, k, n))+(dt > 0.0_r ? double(dt)*double(qten(i, j, k, n)) : 0.0); };
+        const double mass = double(rho(i, j, k))*double(rmh(k)), qv = at(nqv);
+        double qt = qv;
+        for (int n = l1; n <= l2; ++n) qt += at(n);
+        for (int n = i1; n <= i2; ++n) qt += at(n);
+        ExactSum::add(summable(1.0+mass*qt, bad), ah, al);
+        ExactSum::add(summable(1.0+mass*Kokkos::fmax(qv, 0.0), bad), vh, vl);
+      }, t[0].hi, t[0].lo, t[1].hi, t[1].lo, t[2].hi);
+  });
+  allreduce(m_d, s);
+  require_summable(s, "the water");
+  const double columns = double(m_c.nx)*double(m_c.ny), dz = m_c.dz;
+  return {(s[0].value()/columns-double(nk))*dz, (s[1].value()/columns-double(nk))*dz};
+}
+
+// Vapour times f, at constant temperature and dry density. The copies that finish() takes the microphysics from change by
+// the same amounts.
+void Dyncore::scale_vapour(double f) {
+  const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk, nqv = m_c.nqv;
+  const auto pp3d = m_s.pp3d, th3d = m_s.th3d, qpten = m_s.qpten, qtten = m_s.qtten, qvten = m_s.qvten;
+  const auto q3d = m_s.q3d;
+  const auto th0 = m_g.th0, pi0 = m_g.pi0;
+  const Constants c = m_k;
+  const bool micro = m_c.ptype >= 1;
+  Kokkos::parallel_for("scale_vapour", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k) {
+    const double q = q3d(i, j, k, nqv);
+    if (q > 0.0) {
+      const double qnew = f*q;
+      // e: relative change of the pressure; x = (1+e)**(rd/cp)-1, that of the Exner function, which the potential
+      // temperature takes back. Three terms: |e| is below 0.01, and the same bits come out on every machine
+      const double a = c.rovcp, e = double(c.rv)*(qnew-q)/(double(c.rd)+double(c.rv)*q);
+      const double x = a*e*(1.0+(a-1.0)/2.0*e*(1.0+(a-2.0)/3.0*e));
+      const double dpp = (double(pi0(k))+double(pp3d(i, j, k)))*x, dth = -(double(th0(k))+double(th3d(i, j, k)))*x/(1.0+x);
+      q3d(i, j, k, nqv) = Real(qnew);
+      pp3d(i, j, k) = Real(double(pp3d(i, j, k))+dpp);
+      th3d(i, j, k) = Real(double(th3d(i, j, k))+dth);
+      if (micro) {
+        qpten(i, j, k) = Real(double(qpten(i, j, k))+dpp);     // not pp3d: the mass correction has moved that since
+        qtten(i, j, k) = th3d(i, j, k);
+        qvten(i, j, k) = q3d(i, j, k, nqv);
+      }
+    }
+  });
+}
+
+// fix_water_mass: q is advected with the base-state density, so rho*q is not conserved (docs/reports/18_gate_rce.md).
+// The water that the step has made is taken out of the vapour, by one factor for the domain, once it has grown to 1e-5 of
+// it: a smaller factor would be lost in single precision.
+void Dyncore::conserve_water() {
+  constexpr double least = 1.0e-5;
+  const Water now = water(m_s.q3d, 0.0_r);
+  m_water_made += now.all-m_water_due;
+  if (!(std::fabs(m_water_made) <= 0.01*now.vapour))     // also a NaN, or a domain without vapour
+    throw std::runtime_error("cm1k: fix_water_mass: the water to take out or put back is more than 1% of the vapour; the run has failed");
+  if (std::fabs(m_water_made) <= least*now.vapour) return;
+  scale_vapour(1.0-m_water_made/now.vapour);
+  pressure_density();
+  const double removed = now.all-water(m_s.q3d, 0.0_r).all;
+  m_water_made -= removed;
+  m_water_removed += removed;
+}
+
 void Dyncore::advance(Real dt, int nsound) {
   const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
   constexpr int nrkmax = phys::nrkmax;
   if (m_c.apmasscon == 1 && !(m_mass1 > 0.0))
     throw std::runtime_error("cm1k dyncore: apmasscon = 1 needs the initial dry mass (initialize)");
+  if (m_c.fix_water_mass) {      // the water that it brings in or takes out would be counted as made
+    const auto wprof = m_f.wprof;
+    int moving = 0;
+    Kokkos::parallel_reduce("no_subsidence", Kokkos::RangePolicy<ExeSpace>(1, nk + 2), KOKKOS_LAMBDA(int k, int& n) { n += wprof(k) != 0.0_r; }, moving);
+    if (moving > 0) throw std::runtime_error("cm1k: fix_water_mass cannot be used with large-scale subsidence");
+  }
 
   const std::vector<Levels> before = occupied_levels(dt);
   for (int nrk = 1; nrk <= nrkmax; ++nrk) {
@@ -364,6 +445,7 @@ void Dyncore::advance(Real dt, int nsound) {
         conserve_mass();
         pressure_density();
       }
+      if (m_c.fix_water_mass) conserve_water();
     }
   }
 }

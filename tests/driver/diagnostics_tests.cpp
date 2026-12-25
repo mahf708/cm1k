@@ -89,6 +89,21 @@ std::unique_ptr<Model> start(const Namelist& nl, const Decomp& d, bool rain = tr
   m->dyn().refresh_levels();
   return m;
 }
+// 4 K, at the pressure it finds
+void warm_bubble(Model& m) {
+  const auto tha = m.state().tha, rho = m.state().rho;
+  const auto th0 = m.grid().th0;
+  const auto& b = m.grid().b;
+  const int i0 = m.decomp().myi1 - 1, j0 = m.decomp().myj1 - 1;
+  Kokkos::parallel_for(box3(1, b.ni, 1, b.nj, 5, 20), KOKKOS_LAMBDA(int i, int j, int k) {
+    const Real x = Real(i + i0 - 9)/5.0_r, y = Real(j + j0 - 8)/5.0_r, z = Real(k - 12)/7.0_r, r = x*x+y*y+z*z;
+    if (r >= 1.0_r) return;
+    const Real old = th0(k)+tha(i, j, k), more = 4.0_r*(1.0_r-r);
+    tha(i, j, k) = tha(i, j, k)+more;
+    rho(i, j, k) = rho(i, j, k)*(old/(old+more));
+  });
+  m.dyn().initialize(true);
+}
 // domain means per m2 of water and by level of theta
 double water(const Model& m) {
   const auto rho = m.state().rho.to_host();
@@ -116,6 +131,111 @@ const Series& find(const SeriesList& l, const std::string& name) {
   throw std::runtime_error("no " + name);
 }
 } // namespace
+
+TEST_CASE("fix_water_mass: the dynamics makes no water", "[budget]") {
+  Namelist nl = wet();
+  nl.set("budgets", "1");
+  const Decomp d = testing::decomp(18, 16);
+  const auto still = [&](const Decomp& on) {     // without RICO's subsidence, and with a warm bubble that moves dry and moist air
+    auto x = start(nl, on);
+    x->forcing().wprof.fill(0.0_r);
+    warm_bubble(*x);
+    return x;
+  };
+  auto stock = still(d);
+  nl.set("fix_water_mass", "1");
+  auto m = still(d), one = still(Decomp::serial(18, 16));
+  // so short a run makes a tenth of what it takes to act: the account starts near the limit
+  const double owed = -0.9e-5*water(*m);
+  for (Model* x : {m.get(), one.get()}) x->dyn().set_water_account(owed, 0.0);
+  const int nsteps = 40, half = 3;
+  const std::string file = "water_" + std::to_string(d.numprocs) + ".nc";
+  std::uint64_t middle = 0;
+  double least = 0, kept = 0, removed = 0;
+  for (int n = 1; n <= nsteps; ++n) {
+    const double before = m->dyn().water_removed();
+    stock->step(); m->step(); one->step();
+    if (m->dyn().water_removed() == before) least = std::max(least, std::fabs(m->dyn().water_made()));
+    if (n == half) { m->write_restart(file); middle = m->checksum(); kept = m->dyn().water_made(); removed = m->dyn().water_removed(); }
+  }
+  const double w = water(*m);
+  const double made = stock->budget()->total(Budget::Dyn, Budget::Water), left = m->budget()->total(Budget::Dyn, Budget::Water);
+  CAPTURE(w, made, left, m->dyn().water_made(), m->dyn().water_removed(), kept, removed);
+  REQUIRE(m->dyn().water_removed() != 0);
+  REQUIRE(least <= 1.01e-5*w);                 // it waits until the factor is large enough for single precision
+  REQUIRE(m->dyn().water_removed()+m->dyn().water_made() == Approx(owed+made).margin(0.05*std::fabs(made)));
+  REQUIRE(removed == 0.0);                     // the run goes on from the restart file with a remainder, and acts later
+  // the budget, which is computed apart from it, has what was made less what was taken out
+  REQUIRE(left == Approx(m->dyn().water_made()-owed).margin(1e-10*w));
+  REQUIRE(m->dyn().dry_mass()/m->dyn().mass1() == Approx(1.0).epsilon(1.0e-6));
+  REQUIRE(m->checksum() == one->checksum());
+  REQUIRE(m->dyn().water_made() == one->dyn().water_made());
+
+  // the remainder is in the restart file
+  auto again = start(nl, d, false);
+  again->load_restart(file);
+  REQUIRE(again->checksum() == middle);
+  REQUIRE(again->dyn().water_made() == kept);
+  for (int n = half; n < nsteps; ++n) again->step();
+  REQUIRE(again->checksum() == m->checksum());
+  REQUIRE(again->dyn().water_removed() == m->dyn().water_removed());
+  MPI_Barrier(MPI_COMM_WORLD);
+  if (d.myid == 0) std::remove(file.c_str());
+
+  // an account of the other sign takes vapour out; its restart file is read on other ranks
+  const double before = m->dyn().water_removed(), more = 3e-5*w;
+  for (Model* x : {m.get(), one.get()}) { x->dyn().set_water_account(more, before); x->step(); }
+  REQUIRE(m->dyn().water_removed()-before == Approx(more).epsilon(0.02));
+  REQUIRE(std::fabs(m->dyn().water_made()) < 0.02*more);
+  m->write_restart(file);
+  auto other = start(nl, Decomp::serial(18, 16), false);
+  other->load_restart(file);
+  for (Model* x : {m.get(), other.get()}) for (int n = 0; n < 3; ++n) x->step();
+  const auto many = m->restart_checksums();
+  for (const auto& [name, sum] : other->restart_checksums()) {
+    INFO(name);
+    if (name.find("budget") == std::string::npos) CHECK(many.at(name) == sum);     // those are plain sums, whose last bits depend on the ranks
+  }
+  MPI_Barrier(MPI_COMM_WORLD);
+  if (d.myid == 0) std::remove(file.c_str());
+
+  // at each point the temperature and the dry density stay; of the pressure tendency kept for the next step, only the change follows
+  const auto& s = m->state();
+  const int nqv = m->config().nqv;
+  const auto temperature = [&] {
+    auto th = s.th3d.to_host(), pp = s.pp3d.to_host();
+    const auto th0 = m->grid().th0.to_host(), pi0 = m->grid().pi0.to_host();
+    std::vector<double> x;
+    for (int k = 1; k <= m->config().nz; ++k) x.push_back((double(th0(k))+double(th(2, 2, k)))*(double(pi0(k))+double(pp(2, 2, k))));
+    return x;
+  };
+  m->dyn().pressure_density();
+  const auto t0 = temperature();
+  const auto column = [&](const auto& a) {       // a copy: on the CPU to_host() may be the array itself
+    const auto h = a.to_host();
+    std::vector<double> x;
+    for (int k = 1; k <= m->config().nz; ++k) x.push_back(h(2, 2, k));
+    return x;
+  };
+  const auto rho0 = column(s.rho), pp0 = column(s.pp3d), hold0 = column(s.qpten), q0 = column(species(s.q3d, nqv));
+  m->dyn().scale_vapour(0.995);
+  m->dyn().pressure_density();
+  const auto t1 = temperature();
+  const auto rho1 = column(s.rho), pp1 = column(s.pp3d), hold1 = column(s.qpten), q1 = column(species(s.q3d, nqv));
+  const double eps = std::numeric_limits<Real>::epsilon();
+  REQUIRE(std::fabs(pp1[0]-pp0[0]) > 1e-5);
+  for (std::size_t k = 0; k < t0.size(); ++k) {
+    INFO("level " << k + 1);
+    REQUIRE(t1[k] == Approx(t0[k]).epsilon(4*eps+1e-9));
+    REQUIRE(rho1[k] == Approx(rho0[k]).epsilon(10*eps+1e-9));
+    REQUIRE(q1[k] == Approx(0.995*q0[k]).epsilon(4*eps));
+    REQUIRE(hold1[k]-hold0[k] == Approx(pp1[k]-pp0[k]).margin(4*eps*(0.1+std::fabs(hold0[k]))));
+  }
+
+  // what subsidence brings in would be taken for water that the dynamics makes
+  REQUIRE_THROWS_WITH(start(nl, d)->step(), Catch::Contains("subsidence"));
+  REQUIRE_THROWS_WITH(m->write_dump("dump"), Catch::Contains("restart file"));
+}
 
 TEST_CASE("Budgets add up to the change of the state and change nothing", "[budget]") {
   Namelist nl = wet();

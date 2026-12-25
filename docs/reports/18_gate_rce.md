@@ -199,4 +199,23 @@ What it means:
 
 - It comes with deep convection; before the first clouds it is 0.002 mm/day. It adds up only in long runs, or where the water budget itself is the result.
 - In RCE it carries latent heat: 1.3 W/m2 at 300 K and 2.1 at 305 K, about the energy imbalance of the air in these runs.
-- A trial correction, one factor for all vapour in the domain, takes the water made from 0.072 to 0.002 mm/day at 305 K (10 to 12 h). It is not in cm1k, and its effect on the climate is untested.
+
+### The option `fix_water_mass`
+
+It takes the water that the dynamics makes out of the vapour, with one factor for the domain, at constant temperature and dry density, whenever it reaches 1e-5 of the vapour. Off by default, so that runs keep the bits of CM1. With it, 1 day from day 100 (300 / 305 K):
+the water made falls from 0.046 / 0.073 to 0.0003 / 0.0002 mm/day, for 1.3% more time per step. Not for cases with large-scale subsidence or `do_ps_tv`: it stops.
+
+Its effect on the climate, from the state of day 60, means of days 60 to 100 with the standard deviation of the four 10-day means:
+
+| | 300 K, off | 300 K, on | 305 K, off | 305 K, on |
+|---|---|---|---|---|
+| Rain, mm/day | 2.800 ± 0.005 | 2.785 ± 0.005 | 3.466 ± 0.007 | 3.447 ± 0.003 |
+| Evaporation, mm/day | 2.756 ± 0.002 | 2.784 ± 0.011 | 3.399 ± 0.001 | 3.442 ± 0.015 |
+| Vapour, mm | 40.61 ± 0.02 | 40.45 ± 0.06 | 61.64 ± 0.00 | 61.34 ± 0.10 |
+| CAPE, J/kg | 2336 ± 3 | 2323 ± 8 | 4118 ± 4 | 4093 ± 5 |
+| Energy balance of the air, W/m2 | -0.85 ± 0.05 | +0.14 ± 0.46 | -2.35 ± 0.12 | -0.85 ± 0.62 |
+
+- After 10 days of adjustment, evaporation is 1.2 and 1.5% higher, and rain 0.4 and 0.6% lower. The made water stood in for evaporation.
+- The finished runs stay usable: the shift is far smaller than the difference between two sea temperatures.
+- Open: over days 70 to 100 the energy balance (radiation plus surface fluxes) is still +0.4 W/m2 at 300 K and -0.5 at 305 K. The heat that rain and ice carry is not in it.
+- One run per case. These 40 days ran with the first version (5b8f21f). The merged one differs in rounding and in rare cases; over 3 h at 305 K it takes out the same 0.0695 mm/day.
