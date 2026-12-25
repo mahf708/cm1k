@@ -26,6 +26,7 @@
 //     --write-now        write all output for the starting state after a
 //                        restart too (it is always written at t = 0); between
 //                        output times the snapshot is cm1out_step_NNNNNNNN.nc
+//     --no-first-snapshot  no snapshot at t = 0
 //     --no-netcdf        text output only
 //
 // Output, with the namelist's intervals (docs/reports/06_io.md):
@@ -111,7 +112,7 @@ int run(int argc, char** argv) {
   IoHints hints;
   std::vector<std::pair<std::string, std::string>> sets;
   int last_step = -1, restart_step = 0, member = 0;
-  bool dump = false, sums = false, netcdf = NcFile::available(), write_now = false;
+  bool dump = false, sums = false, netcdf = NcFile::available(), write_now = false, first_snapshot = true;
   OutputOptions options;
   RestartOptions ropt;
   bool background = false;
@@ -131,6 +132,7 @@ int run(int argc, char** argv) {
     else if (a == "--background-io") background = true;
     else if (a == "--stripes") options.stripes = std::stoi(next());
     else if (a == "--write-now") write_now = true;
+    else if (a == "--no-first-snapshot") first_snapshot = false;
     else if (a == "--no-netcdf") netcdf = false;
     else if (a == "--restart") { restart = next(); restart_step = std::stoi(next()); }
     else if (a == "--restart-file") restart_file = next();
@@ -151,7 +153,7 @@ int run(int argc, char** argv) {
     } else if (a.rfind("--", 0) == 0 || !nml.empty()) throw std::runtime_error("cm1k_run: unknown argument " + a);
     else nml = a;
   }
-  if (nml.empty()) throw std::runtime_error("usage: cm1k_run <namelist.input> [--out DIR] [--input-dir DIR] [--set name=value] [--steps N] [--dump] [--restart DIR N | --restart-file F | --refine F] [--io-hint K=V] [--checksum] [--member N] [--files N] [--restart-files N] [--background-io] [--stripes N] [--write-now] [--no-netcdf]");
+  if (nml.empty()) throw std::runtime_error("usage: cm1k_run <namelist.input> [--out DIR] [--input-dir DIR] [--set name=value] [--steps N] [--dump] [--restart DIR N | --restart-file F | --refine F] [--io-hint K=V] [--checksum] [--member N] [--files N] [--restart-files N] [--background-io] [--stripes N] [--write-now] [--no-first-snapshot] [--no-netcdf]");
 
   if (!restart.empty() && !restart_file.empty()) throw std::runtime_error("cm1k_run: --restart and --restart-file exclude each other");
   if (!refine.empty() && !(restart.empty() && restart_file.empty())) throw std::runtime_error("cm1k_run: --refine starts a new run; it excludes --restart and --restart-file");
@@ -339,7 +341,7 @@ int run(int argc, char** argv) {
   if (cold || write_now) {
     statistics();
     if (cfg.diagfrq > 0) profiles();
-    if (nc && cfg.tapfrq > 0) snapshot(nc->at_output_time());
+    if (nc && cfg.tapfrq > 0 && first_snapshot) snapshot(nc->at_output_time());
     if (nc && cold && cfg.maps_frq > 0) maps();
     if (nc && cold && cfg.hifrqfrq > 0) hifrq();
     if (dump && cold) write_dump();

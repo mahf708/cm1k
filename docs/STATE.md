@@ -188,6 +188,8 @@ and prints a line if it differs from the file's: set the old value to continue a
 at the lowest level, and the vertical velocity `w_z1` to `w_z3` at the w levels nearest to `map_z1` to `map_z3` (m; 0: none). With the 3-d switches off, a
 snapshot of 2048 x 2048 columns is about 0.3 GB.
 
+`output_qc = 1` puts cloud water into the snapshots without the other condensate that `output_q` brings.
+
 `maps_frq` (s; 0: none) writes the 2-d fields of the snapshots alone, whether maps or CM1's own, to `cm1maps_NNNNNN.nc`, at the start and at the first step at
 or after each multiple of `maps_frq`. So a run can keep maps every 5 minutes and 3-d fields every hour. Unlike `tapfrq` it does not shorten the adaptive time
 step, so it changes no result; the file's `time` is the true time, up to a step late.
@@ -333,7 +335,7 @@ Each rank reads only the coarse columns under its own points, so no restart of t
 - New, as in any start: base state, forcing, surface fields, rain totals, microphysics tendencies of the last step, dry mass, clock and output times.
 - Interpolated winds do not have the divergence of the coarse ones; the acoustic steps remove the difference. Nothing is projected and no noise is added.
 - Refused: `ramp_sgs = 1` (the ramp would start again), forcing that depends on time, a moving sun, a base state with cloud, and another case, sounding, species or moving frame than in F.
-- `tapfrq > 0` writes a snapshot at the start, as in any new run; set it to 0 on very large grids.
+- `tapfrq > 0` writes a snapshot at the start, as in any new run; `--no-first-snapshot` leaves that one out.
 
 The log lists the volume mean and the largest value of each field before and after.
 
