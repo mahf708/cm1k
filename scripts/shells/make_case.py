@@ -11,6 +11,7 @@ What differs from their namelist, besides the grid spacing:
   spinup  0 to 10 h: a snapshot every hour, no parcels
   hour    10 to 11 h: from a restart file at 36000 s, snapshots and parcels every 30 s, 121 of them
   fix_clip_water = 0, as the Fortran of the paper (Morrison's clipping makes water, issue 41)
+  cfl_sum = 0: the time step rule of CM1, with which the runs of report 22 were made
   nudging above 3900 m, which is their hard-coded level 40 at 100 m, at every grid spacing
   parcels every 500 m from edge to edge and every 100 m from 1.5 to 15 km, at the start of the hour. Their text has these
   distances "across the entire domain" and starts them with the run; their archived count (201 x 201 x 136) covers a quarter of it
@@ -70,6 +71,9 @@ def main():
             extra.append((k, v))
     if extra:
         raise SystemExit(f"not in their namelist: {extra}")
+    text, found = re.subn(r"(?mi)^(\s*&param2\s*)$", r"\1\n cfl_sum = 0.0,", text)
+    if found != 1:
+        raise SystemExit("no &param2 in their namelist")
     text = re.sub(r"(?mi)^(\s*output_q\s*=.*)$", r"\1\n output_q_ice = 1,", text, count=1)
     if not re.search(r"(?s)&nssl2mom_params[^&]*\n\s*/", text):
         text += "\n /\n"
