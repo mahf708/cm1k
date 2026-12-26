@@ -376,16 +376,21 @@ TEST_CASE("Twelve steps with all physics give the known bits", "[bits]") {
   // the same in SP, where the stress up there is 0 anyway; in DP the sums were 0x199a53b593159fa5, 0xd52f2df96ae3130f
   // fix_clip_water = 1 since 23 Dec 2026 (cm1-ucla c07c3ce); with 0 the sums were 0x3764274f51378f47, 0x626aa28b3677bf5c (SP)
   // and 0x6b6f56006f194146, 0x8542e81f1d859173 (DP)
-  CHECK(a == (sp ? 0xc5a0deaefb502c4bull : 0x9c415a59dd113cf3ull));
-  CHECK(b == (sp ? 0x65063c4cd3a0cf05ull : 0x33174c4e46518ef7ull));
+  // fix_top_subsidence = 1 since 25 Dec 2026 (cm1-ucla 95bec57); with 0, here and below, the sums are those from before
+  CHECK(a == (sp ? 0xb5d051b7af973e08ull : 0xb6c42630877d9dd0ull));
+  CHECK(b == (sp ? 0xf72484988bea951bull : 0xdac99e48b3d7e56cull));
   Namelist stock = testing::rico_case(18, 16);
+  stock.set("fix_top_subsidence", "0");
+  other.set("fix_top_subsidence", "0");
+  CHECK(sum(stock, "0") == (sp ? 0xc5a0deaefb502c4bull : 0x9c415a59dd113cf3ull));
+  CHECK(sum(other, "1") == (sp ? 0x65063c4cd3a0cf05ull : 0x33174c4e46518ef7ull));
   stock.set("fix_clip_water", "0");
   CHECK(sum(stock, "0") == (sp ? 0x3764274f51378f47ull : 0x6b6f56006f194146ull));
   // centred advection, 4th and 6th order: checked with cm1k_validate against cm1-ucla f18f4d5 when it was added
   auto centred = [&](const char* order) {
     Namelist nl = testing::rico_case(18, 16);
     for (const char* k : {"hadvordrs", "vadvordrs", "hadvordrv", "vadvordrv"}) nl.set(k, order);
-    for (const char* k : {"advwenos", "advwenov"}) nl.set(k, "0");
+    for (const char* k : {"advwenos", "advwenov", "fix_top_subsidence"}) nl.set(k, "0");
     return sum(nl, "0");
   };
   const auto c4 = centred("4"), c6 = centred("6");

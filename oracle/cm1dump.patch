@@ -69,17 +69,17 @@ index ad65737..39cd633 100644
  sound.o: constants.o input.o misclibs.o bc.o comm.o ib_module.o
  sounde.o: constants.o input.o misclibs.o bc.o comm.o ib_module.o
 diff --git a/cm1r21.0/src/cm1.F b/cm1r21.0/src/cm1.F
-index fad7e57..c3daa44 100644
+index fad7e57..cfc1321 100644
 --- a/cm1r21.0/src/cm1.F
 +++ b/cm1r21.0/src/cm1.F
-@@ -49,6 +49,7 @@
-       use ib_module
-       use eddy_recycle
-       use lsnudge_module
+@@ -44,6 +44,7 @@
+       use azimavg_module
+       use hifrq_module, only : writeout_hifrq
+       use parcel_module
 +      use cm1dump
-       use lsforce_tv_module, only : lsforce_tv_init,lsforce_tv_update,lsnudge_tv_init,lsnudge_tv_top,  &
-                                     sst_tv_init,sst_tv_update
-       use numdiss_module, only : nd_step,numdiss_alloc,numdiss_cn2
+       use init_physics_module
+       use init_surface_module
+       use ib_module
 @@ -256,6 +257,7 @@
        integer :: i,j,k,k1,k2,n,nn,fnum,frec
        real :: sum,tem0,tem

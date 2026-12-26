@@ -121,7 +121,7 @@ Option & Accepted & Notes\\
 \nl{fix_mp_rounding} & 0, 1 & \nl{ptype=5} and 6: end of the microphysics in double precision, against a warming by round-off in single precision; not with \nl{do_subcloud_homog}; \S\ref{sec:micro}\\
 \nl{fix_bomex_cooling} & 0, 1 & \nl{testcase=3}: the radiative cooling falls to zero at 3000 m, as published, not at 2100 m\\
 \nl{fix_water_mass} & 0, 1 & water that the dynamics makes ($q$ is advected with the base-state density) is taken out of the vapour by one factor for the domain, at constant temperature and dry density; not with subsidence or \nl{do_ps_tv}; \S\ref{sec:mass}\\
-\nl{fix_top_subsidence} & 0, 1, 2 & large-scale subsidence brings in air of the start profile at the top; CM1 has no inflow there, and vapour differences in the top level grow; 2: air of the nudging targets; \S\ref{sec:subs}\\
+\nl{fix_top_subsidence} & 0, 1, 2 & (default 1, or 2 with \nl{do_lsnudge_tv}) large-scale subsidence brings in air of the start profile at the top; CM1 has no inflow there, and vapour differences in the top level grow; 2: air of the nudging targets; \S\ref{sec:subs}\\
 \nl{do_sun_tv}, \nl{do_rad_tv} & false, true & need \nl{radopt=2}, and neither \nl{rad_fixed_sza} (sun) nor \nl{rad_rcemip_ozone} (air); \S\ref{sec:radiation}. Position of the sun from \fn{sun_tv.dat}; air above the model top, and ozone, from \fn{rad_tv.dat}\\
 \nl{do_ps_tv} & false, true & mean surface pressure from \fn{ps_tv.dat}, by moving the dry mass that \nl{apmasscon=1} (needed) restores; \S\ref{sec:tv}\\
 \nl{do_radheat_tv} & false, true & radiative tendency from \fn{radheat_tv.dat}; needs \nl{testcase} 0 or 20 and \nl{radopt=0}, not with \nl{do_lsforce_tv}; \S\ref{sec:tv}\\

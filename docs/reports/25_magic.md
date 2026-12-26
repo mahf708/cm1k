@@ -99,4 +99,5 @@ One change each against A2, one run each. "Break-up": first hour of at least six
 
 ## Cost and places
 
-Frontier, single precision, one node of 8 GPUs: 234,151 steps at 0.206 s, 14.2 node-hours for 78 h; the ten runs of the table 235. Runs in `F/magic/runs78` (variants), analysis in `F/magic/ana`.
+Frontier, single precision, one node of 8 GPUs: 234,151 steps at 0.206 s, 14.2 node-hours for 78 h; the ten runs of the table 235. All ran with the time step of that build (`cfl_sum = 0`); a build in which
+`cfl_sum` is on by default needs `cfl_sum = 0` in `&param2` to repeat or continue them. Runs in `F/magic/runs78` (variants), analysis in `F/magic/ana`.

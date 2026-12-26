@@ -94,7 +94,9 @@ reported there kept every bit of the result.
   filled from the vapour of its point before the clipping; 0 keeps CM1's clipping, which makes water.
 \item \textbf{\nl{cfl_sum}}, on by default as in cm1-ucla since \fn{b72a59e}: the adaptive step also limits the sum of the three Courant numbers
   (\S\ref{sec:adapt}); 0 keeps CM1's step.
-\item\sloppy \textbf{Changes that are off by default}: \nl{fix_wdiff}, \nl{fix_water_mass}, \nl{fix_mp_rounding}, \nl{fix_homog_means}, \nl{fix_top_subsidence}, \nl{fix_bomex_cooling}, \nl{tke_shear}, \nl{smag_cs}, \nl{smag_wall}, \nl{rain_fall}
+\item \textbf{\nl{fix_top_subsidence=1}}, or 2 with \nl{do_lsnudge_tv}, the default as in cm1-ucla since \fn{95bec57}: large-scale subsidence
+  brings in air at the top (\S\ref{sec:subs}); 0 keeps CM1's top, with no inflow.
+\item\sloppy \textbf{Changes that are off by default}: \nl{fix_wdiff}, \nl{fix_water_mass}, \nl{fix_mp_rounding}, \nl{fix_homog_means}, \nl{fix_bomex_cooling}, \nl{tke_shear}, \nl{smag_cs}, \nl{smag_wall}, \nl{rain_fall}
   and \nl{rad_index_seeds} (Table~\ref{tab:options}).
   With them off, cm1k matches cm1-ucla bit for bit.
 \item \textbf{RRTMG stops} (\fn{kTropopause}) where the Fortran would pick a layer silently when

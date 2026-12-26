@@ -619,9 +619,9 @@ bool built_from(const std::string& version, std::initializer_list<const char*> c
     if (version.rfind(c, 0) == 0) return true;
   return false;
 }
-bool has_1915afa(const std::string& version) { return built_from(version, {"1915afa", "f18f4d5", "495464c", "c07c3ce", "a80574e", "b72a59e"}); }
+bool has_1915afa(const std::string& version) { return built_from(version, {"1915afa", "f18f4d5", "495464c", "c07c3ce", "a80574e", "a20bce2", "95bec57", "b72a59e"}); }
 // ... and with the cloud of the sounding at the start of isnd = 16 (since f18f4d5, 22 Dec 2026)
-bool has_f18f4d5(const std::string& version) { return built_from(version, {"f18f4d5", "495464c", "c07c3ce", "a80574e", "b72a59e"}); }   // 495464c: CM1_ASR_CPs, with testcase 17
+bool has_f18f4d5(const std::string& version) { return built_from(version, {"f18f4d5", "495464c", "c07c3ce", "a80574e", "a20bce2", "95bec57", "b72a59e"}); }   // 495464c: CM1_ASR_CPs, with testcase 17
 
 int run(int argc, char** argv) {
   if (argc < 3) { std::fprintf(stderr, "usage: cm1k_validate <case dir> stages|turb|rad|run|time|init|halos N... [--tol X] [--tile X Y] [--write D] [--out D] [--init] [--from N]\n"); return 2; }
@@ -645,15 +645,17 @@ int run(int argc, char** argv) {
   Namelist nl = Namelist::from_file(dir + "/namelist.input");
   const std::string version = code_version(dir);
   // References from cm1-ucla before e640474 have no rad_full_sun and lose the light of five bands; since then it is on by default
-  if (!nl.has("rad_full_sun") && !built_from(version, {"e640474", "1915afa", "f18f4d5", "495464c", "c07c3ce", "a80574e", "b72a59e"})) nl.set("rad_full_sun", "0");
+  if (!nl.has("rad_full_sun") && !built_from(version, {"e640474", "1915afa", "f18f4d5", "495464c", "c07c3ce", "a80574e", "a20bce2", "95bec57", "b72a59e"})) nl.set("rad_full_sun", "0");
   // ... and before 1915afa copy the stress of the next level to a free-slip boundary, with no limit on the roughness
   const bool new_ucla = has_1915afa(version);
   if (!new_ucla) { nl.set("fix_free_slip", "0"); nl.set("fix_calm_znt", "0"); }
   // ... and before f18f4d5 start isnd = 16 without cloud water
   if (!has_f18f4d5(version)) nl.set("fix_cloud_start", "0");
   // ... and before c07c3ce do not fill negative condensate from the vapour
-  nl.set("fix_clip_water", built_from(version, {"c07c3ce", "a80574e", "b72a59e"}) ? "1" : "0");
-  // ... and before b72a59e the adaptive step does not limit the sum of the Courant numbers
+  nl.set("fix_clip_water", built_from(version, {"c07c3ce", "a80574e", "a20bce2", "95bec57", "b72a59e"}) ? "1" : "0");
+  // ... and before a20bce2 (25 Dec 2026) let no air in at the top. A namelist that names the option keeps its value
+  if (!nl.has("fix_top_subsidence") && !built_from(version, {"a20bce2", "95bec57", "b72a59e"})) nl.set("fix_top_subsidence", "0");
+  // ... and before b72a59e (25 Dec 2026) the adaptive step does not limit the sum of the Courant numbers
   if (!nl.has("cfl_sum") && !built_from(version, {"b72a59e"})) nl.set("cfl_sum", "0.0");
   Config cfg = Config::from_namelist(nl);
   cfg.nx *= tx;

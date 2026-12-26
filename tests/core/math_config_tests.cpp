@@ -148,7 +148,7 @@ TEST_CASE("Options that are not ported throw", "[config]") {
     REQUIRE_FALSE((off.fix_free_slip || off.fix_calm_znt));
   }
   {   // cm1k's own options are off unless asked for
-    REQUIRE_FALSE((c.budgets || c.tke_shear || c.rain_fall || c.fix_wdiff || c.fix_water_mass || c.fix_top_subsidence || c.fix_mp_rounding || c.fallvel || !c.swaths.empty()));
+    REQUIRE_FALSE((c.budgets || c.tke_shear || c.rain_fall || c.fix_wdiff || c.fix_water_mass || c.fix_mp_rounding || c.fallvel || !c.swaths.empty()));
     Namelist m = nl;
     for (const char* k : {"budgets", "tke_shear", "fix_wdiff", "fix_free_slip", "fix_calm_znt", "fix_clip_water", "fix_water_mass", "fix_top_subsidence", "output_sws", "output_shs"}) { REQUIRE(Namelist::known(k)); m.set(k, "1"); }
     const Config on = Config::from_namelist(m);
@@ -173,6 +173,16 @@ TEST_CASE("Options that are not ported throw", "[config]") {
     stops("eqtset", "1", "eqtset = 1");
     m.set("fix_clip_water", "0");
     REQUIRE_FALSE(Config::from_namelist(m).fix_clip_water);
+  }
+  {   // on where there is subsidence (cm1-ucla since 95bec57), with the air of the nudging targets if there are any
+    Namelist m = testing::rico_case(16, 16);
+    REQUIRE(Config::from_namelist(m).fix_top_subsidence == 1);
+    m.set("fix_top_subsidence", "0");
+    REQUIRE(Config::from_namelist(m).fix_top_subsidence == 0);
+    m = testing::rico_case(16, 16);
+    m.set("testcase", "0");
+    REQUIRE(Config::from_namelist(m).fix_top_subsidence == 0);
+    REQUIRE(Config::from_namelist(testing::tv_case(16, 16)).fix_top_subsidence == 2);
   }
   REQUIRE(Namelist::known("imove"));
   REQUIRE_FALSE(Namelist::known("rad_ful_sun"));
