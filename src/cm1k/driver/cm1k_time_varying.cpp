@@ -57,7 +57,7 @@ void TimeVaryingForcing::initialize(Model& m) {
     update_targets(m, start);
     if (c.fix_top_subsidence == 2) {
       const double above = double(zh(nk))+(double(zf(nk + 1))-double(zf(nk)));   // where the start profile is taken with 1
-      if (c.lsnudge_tv->z.back() < above) throw std::runtime_error("cm1k: fix_top_subsidence = 2 needs lsnudge_tv.dat up to " + std::to_string(above) + " m, one level above the top");
+      if (c.lsnudge_tv->z.back() < above) throw std::runtime_error("cm1k: fix_top_subsidence = 2 needs lsnudge_tv.dat up to " + std::to_string(above) + " m, one level above the top (without fix_top_subsidence in &cm1k, 2 is the default with do_lsnudge_tv and subsidence)");
       m_above.clear();
       for (int n = 0; n < c.lsnudge_tv->nt(); ++n)
         for (int q = 0; q < 4; ++q) m_above.push_back(interpolate_height(c.lsnudge_tv->z, c.lsnudge_tv->profile(q, n), above));

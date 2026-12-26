@@ -144,7 +144,7 @@ with no flux through the surface and the top. $s_f$ comes from \fn{upstrpd} on t
 $w_\mathrm{ls}\le0$); it is the linear interpolation at the uppermost interior face, $k=n_k$, and for $w_\mathrm{ls}>0$ also at $k=2$. For scalars
 it is part of the vertical flux, so the limiter sees it.
 
-\paragraph{Inflow at the top (\nl{fix_top_subsidence}, off by default).} CM1 lets no air in at the lid, so a subsiding column
+\paragraph{Inflow at the top (\nl{fix_top_subsidence}, on by default as in cm1-ucla since \fn{95bec57}).} CM1 lets no air in at the lid, so a subsiding column
 draws its uppermost level from nothing: differences between columns there grow, the more so with wind shear. With
 \nl{fix_top_subsidence=1}, where $w_\mathrm{ls}\le0$, a value $s_\uparrow$ stands one level above the top: the start profile ($\theta$, $q_v\ge0$, $u$, $v$)
 continued linearly, and zero for condensate,
@@ -154,6 +154,6 @@ s_\uparrow = s_0(n_k) + \big[s_0(n_k)-s_0(n_k{-}1)\big]\frac{z_f(n_k{+}1)-z_f(n_
 \end{equation}
 and the face $k=n_k$ takes \fn{upstrpd} with $s_\uparrow$ as its upwind neighbour instead of the linear interpolation. With \nl{fix_top_subsidence=2}
 $s_\uparrow$ is instead the target of \fn{lsnudge_tv.dat} (\S\ref{sec:tv}) at the height $z_h(n_k)+z_f(n_k{+}1)-z_f(n_k)$ and the time at the start of the step, with the wind of the grid taken off; it needs
-\nl{do_lsnudge_tv}, whose rates may be zero. ASTEX uses 1, MAGIC and the flowers 2.
+\nl{do_lsnudge_tv}, whose rates may be zero, and is then the default; 0 keeps CM1's top. ASTEX uses 1, MAGIC and the flowers 2.
 
 \impl{dynamics/cm1k_adv.cpp}{Subsidence, above_top}

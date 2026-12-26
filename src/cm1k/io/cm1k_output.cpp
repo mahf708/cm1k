@@ -486,12 +486,12 @@ void Output::put_config(NcFile& f) const {
                                                                    {"auto_nd", {c.auto_nd, 0.0_r}}, {"ft_qt_fac", {c.ft_qt_fac, 1.0_r}}};
   for (const auto& [n, v] : factors) if (v.first != v.second) f.att(G, n, float(v.first));
   if (c.fix_mp_rounding) f.att(G, "fix_mp_rounding", 1);
-  if (c.fix_top_subsidence) f.att(G, "fix_top_subsidence", c.fix_top_subsidence);
   // on by default since cm1-ucla 1915afa: always written
   f.att(G, "fix_free_slip", int(c.fix_free_slip));
   f.att(G, "fix_calm_znt", int(c.fix_calm_znt));
   if (c.testcase == 16) f.att(G, "fix_cloud_start", int(c.fix_cloud_start));   // likewise since f18f4d5
   if (c.ptype == 5) f.att(G, "fix_clip_water", int(c.fix_clip_water));   // likewise since c07c3ce
+  if (c.dolsw) f.att(G, "fix_top_subsidence", c.fix_top_subsidence);     // likewise since 95bec57
   for (const char* n : {"nx", "ny", "nz", "imoist", "sgsmodel", "tconfig", "bcturbs", "ptype", "wbc", "ebc", "sbc", "nbc", "bbc", "tbc", "iorigin",
                         "axisymm", "iptra", "npt", "radopt", "eqtset", "isnd", "year", "month", "day", "hour", "minute", "second", "sfcmodel",
                         "oceanmodel", "ipbl", "iice", "numq", "nql1", "nql2", "nqs1", "nqs2", "testcase", "dolsw", "cm1setup", "stretch_z", "imove",

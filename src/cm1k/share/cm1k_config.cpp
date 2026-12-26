@@ -437,7 +437,7 @@ Config Config::from_namelist(const Namelist& nl) {
   if (c.fix_mp_rounding && c.subcloud_homog) unported("fix_mp_rounding with do_subcloud_homog");
   c.fix_water_mass = nl.geti("fix_water_mass", 0) != 0;
   if (c.fix_water_mass && c.ps_tv) throw std::runtime_error("cm1k: fix_water_mass cannot be used with do_ps_tv, whose air leaves with its vapour");
-  c.fix_top_subsidence = nl.geti("fix_top_subsidence", 0);
+  c.fix_top_subsidence = nl.geti("fix_top_subsidence", !c.dolsw ? 0 : c.lsnudge_tv ? 2 : 1);   // as cm1-ucla since 95bec57 (25 Dec 2026)
   if (c.fix_top_subsidence < 0 || c.fix_top_subsidence > 2) throw std::runtime_error("cm1k: fix_top_subsidence must be 0, 1 or 2");
   if (c.fix_top_subsidence == 2 && !c.lsnudge_tv) throw std::runtime_error("cm1k: fix_top_subsidence = 2 takes the air above the top from lsnudge_tv.dat: it needs do_lsnudge_tv (the rates may be 0)");
   c.maps_frq = std::max(0.0, nl.getd("maps_frq", 0));
