@@ -74,7 +74,7 @@ on Perlmutter and Frontier (Fortran builds, reference dumps, logs, the CPU pool)
 
 `externals/cm1-ucla` is the Fortran model, pinned as a git submodule. Every
 test compares against the commit pinned there; moving the pin is a deliberate,
-logged change. The current pin is `f18f4d5` (22 Dec 2026: SS11 starts with the cloud of its sounding).
+logged change. The current pin is `b72a59e` (25 Dec 2026: the adaptive step limits the sum of the Courant numbers, and subsidence brings in air at the model top).
 References from older pins still match: `cm1k_validate` reads the code version and sets the switches
 that give the older behaviour ([oracle/README.md](oracle/README.md)).
 

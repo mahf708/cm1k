@@ -486,7 +486,8 @@ void Output::put_config(NcFile& f) const {
                                                                    {"auto_nd", {c.auto_nd, 0.0_r}}, {"ft_qt_fac", {c.ft_qt_fac, 1.0_r}}};
   for (const auto& [n, v] : factors) if (v.first != v.second) f.att(G, n, float(v.first));
   if (c.fix_mp_rounding) f.att(G, "fix_mp_rounding", 1);
-  // on by default since cm1-ucla 1915afa: always written
+  if (c.adapt_dt == 1) f.att(G, "cfl_sum", float(c.cfl_sum));   // on by default since cm1-ucla b72a59e: always written
+  // likewise since 1915afa
   f.att(G, "fix_free_slip", int(c.fix_free_slip));
   f.att(G, "fix_calm_znt", int(c.fix_calm_znt));
   if (c.testcase == 16) f.att(G, "fix_cloud_start", int(c.fix_cloud_start));   // likewise since f18f4d5
@@ -505,7 +506,7 @@ void Output::put_config(NcFile& f) const {
       {"cgs1", g.cgs1}, {"cgs2", g.cgs2}, {"cgs3", g.cgs3}, {"cgt1", g.cgt1}, {"cgt2", g.cgt2}, {"cgt3", g.cgt3}, {"rd", k.rd}, {"rv", k.rv},
       {"cp", k.cp}, {"g", k.g}, {"p00", phys::p00}, {"lv1", k.lv1}, {"lv2", k.lv2}};
   for (const auto& [n, v] : reals) f.att(G, n, float(v));
-  for (const char* n : {"ctrlat", "ctrlon", "cnst_znt", "dtrad", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm", "sfc_qsat_factor", "sfc_z0h", "sfc_min_wind", "cfl_sum", "rad_sza_deg", "rad_fixed_solcon"}) if (m_nl.has(n)) f.att(G, n, float(m_nl.getr(n)));
+  for (const char* n : {"ctrlat", "ctrlon", "cnst_znt", "dtrad", "sfc_albedo", "sfc_emiss", "co2_ppm", "ch4_ppm", "n2o_ppm", "sfc_qsat_factor", "sfc_z0h", "sfc_min_wind", "rad_sza_deg", "rad_fixed_solcon"}) if (m_nl.has(n)) f.att(G, n, float(m_nl.getr(n)));
 }
 
 #ifdef CM1K_HAVE_MPI

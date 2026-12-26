@@ -556,4 +556,20 @@ double Dyncore::courant(Real dt) const {
   return allreduce_max(m_d, cmax);
 }
 
+double Dyncore::courant_sum(Real dt) const {
+  const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;
+  const Real dtdx = 0.5_r*dt*m_g.rdx, dtdy = 0.5_r*dt*m_g.rdy, dtdz = 0.5_r*dt*m_g.rdz;
+  const auto u = m_s.ua, v = m_s.va, w = m_s.wa;
+  const auto mh = m_g.mh;
+  double cmax = 0;
+  Kokkos::parallel_reduce("courant_sum", box3(1, ni, 1, nj, 1, nk), KOKKOS_LAMBDA(int i, int j, int k, double& m) {
+    const Real cx = (u(i, j, k)+u(i + 1, j, k))*dtdx;
+    const Real cy = (v(i, j, k)+v(i, j + 1, k))*dtdy;
+    const Real cz = (w(i, j, k)+w(i, j, k + 1))*dtdz*mh(k);
+    const double c = (Kokkos::fabs(cx)+Kokkos::fabs(cy))+Kokkos::fabs(cz);
+    if (c > m) m = c;
+  }, Kokkos::Max<double>(cmax));
+  return allreduce_max(m_d, cmax);
+}
+
 } // namespace cm1k
