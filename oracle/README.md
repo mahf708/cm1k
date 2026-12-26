@@ -1,6 +1,6 @@
 # Fortran oracle
 
-The Fortran CM1 (cm1-ucla, r21.0, commit `f18f4d5`) is the reference that cm1k is checked against, bit for bit.
+The Fortran CM1 (cm1-ucla, r21.0, commit `b72a59e`) is the reference that cm1k is checked against, bit for bit.
 Older references still match:
 - Before 21 December 2026 they are from `78c10fc`, which is `e640474` with `rad_full_sun = 0` and the start minute
   ignored; `cm1k_validate` sets `rad_full_sun = 0` for a reference whose namelist does not name it, unless its `cm1.log`
@@ -12,19 +12,21 @@ Older references still match:
 - SS11 references from before `f18f4d5` (22 December 2026) start without the cloud of the sounding; `cm1k_validate` sets
   `fix_cloud_start = 0` for them (`has_f18f4d5`). The other cases have the same bits in `1915afa` and `f18f4d5`.
 - References from before `c07c3ce` (22 December 2026) do not fill negative condensate from the vapour; `cm1k_validate` sets `fix_clip_water = 0`
-  for them, the submodule's pin `f18f4d5` included.
+  for them, `f18f4d5` included.
+- References from before `b72a59e` (25 December 2026) with `adapt_dt = 1` do not limit the sum of the Courant numbers; `cm1k_validate` sets
+  `cfl_sum = 0` for them unless their namelist names it. References with a fixed step, most of those listed here, do not depend on it.
 This directory holds what is needed to rebuild the instrumented Fortran and every reference data set.
 Where the data sets are: [docs/LOCATIONS.md](../docs/LOCATIONS.md).
 
 | File | Purpose |
 |---|---|
-| `cm1dump.patch` | All source changes against cm1-ucla `f18f4d5`: the dump code and its hooks. No change to the model's arithmetic. `cm1dump_78c10fc.patch`, `cm1dump_e640474.patch`, `cm1dump_1915afa.patch`: the same against older pins (`build.sh` takes `cm1dump_<pin>.patch` when it exists) |
+| `cm1dump.patch` | All source changes against cm1-ucla `b72a59e`: the dump code and its hooks. No change to the model's arithmetic. `cm1dump_78c10fc.patch`, `cm1dump_e640474.patch`, `cm1dump_1915afa.patch`, `cm1dump_f18f4d5.patch`: the same against older pins (`build.sh` takes `cm1dump_<pin>.patch` when it exists) |
 | `tke_shear.patch` | Optional: shear production of sub-grid TKE as in CM1 r21.1 and r22.0 (`solve1.F`), the reference for `tke_shear = 1` |
 | `exact_mass.patch` | Optional: an exact dry-mass sum, so that DP results do not depend on the rank count and match cm1k bit for bit |
 | `shells_test.patch` | Optional: the two source edits behind the references for nudging and parcels (vapour nudging from level 40 as Mulhern et al. (2026) have it, and 12 x 12 x 12 first parcel positions 1 km apart); cm1k has them as `lsnudge_zmin` and `prcl_*` |
-| `split_order.patch` | Optional, test only: the environment variables `CM1_HORDER` and `CM1_VORDER` set the order of the horizontal and of the vertical advection apart (`adv.F`, `param.F`); stock CM1 forces both to `weno_order` when WENO is on. With neither set the model is unchanged. Applies to `f18f4d5` and `c07c3ce`. [Report 16](../docs/reports/16_moving_grid.md) |
+| `split_order.patch` | Optional, test only: the environment variables `CM1_HORDER` and `CM1_VORDER` set the order of the horizontal and of the vertical advection apart (`adv.F`, `param.F`); stock CM1 forces both to `weno_order` when WENO is on. With neither set the model is unchanged. Applies to `f18f4d5`, `c07c3ce` and `b72a59e`. [Report 16](../docs/reports/16_moving_grid.md) |
 | `set_makefile.py`, `env_cpu.sh`, `build.sh` | Perlmutter GNU flags for single (SP) and double (DP) precision, modules, full build |
-| `build_asr.sh`, `asr_hooks.py`, `run/magpie_ref.sh` | The Fortran with `testcase = 17` from a clone of the private cm1-ucla (`a80574e`), with the dump hooks (dp: exact means too), and one small MAGPIE run ([MAGPIE.md](../docs/MAGPIE.md)) |
+| `build_asr.sh`, `asr_hooks.py`, `run/magpie_ref.sh` | The Fortran with `testcase = 17` from a clone of the private cm1-ucla (`b72a59e`), with the dump hooks (dp: exact means too), and one small MAGPIE run ([MAGPIE.md](../docs/MAGPIE.md)) |
 | `run/rrun.sh` | One run: namelist edits (more with `EXTRA="sfcmodel=3 set_flx=0"`), dump settings, launch |
 | `run/replay_all.sh`, `replay/` | Call one Fortran routine again from its dumped inputs and compare with its dumped outputs |
 | `cmpdump.py` | Compare two state or stage dumps on the global grid (any rank counts) |
@@ -58,7 +60,7 @@ oracle/build.sh dp oracle_dp
 - gfortran 14.3 (PrgEnv-gnu 8.7.0), cray-mpich 9.1.0, parallel netCDF 4.9.2.3. `-O2 -march=native -ffp-contract=off`.
 - DP adds `-fdefault-real-8 -fdefault-double-8`, maps the MPI real types to 8 bytes, and maps the 4-byte kind that RRTMG
   longwave hard-codes to the default real.
-- `CM1_PIN` picks another commit of `$CM1_SRC` (default `f18f4d5`).
+- `CM1_PIN` picks another commit of `$CM1_SRC` (default `b72a59e`).
 - `rrun.sh` reads namelists from `$CM1PORT/cm1-ucla`, or from `CM1_UCLA`. `ADD11="name=value ..."` adds
   entries to `&param11` that the case namelists do not have, such as `rad_full_sun=1`.
 

@@ -51,6 +51,7 @@ public:
 
   // max over the domain of CM1's Courant number (cflmax) of the current state
   double courant(Real dt) const;   // largest sqrt(Cx^2+Cy^2+Cz^2); with cfl_sum = S > 0 not below (|Cx|+|Cy|+|Cz|)/S
+  double courant_sum(Real dt) const;   // largest |Cx|+|Cy|+|Cz|
 
   // Domain means at the start of the step, set by begin_tendencies() with irdamp = 2 or nudging
   const DomainMeans& means() const { return m_means; }

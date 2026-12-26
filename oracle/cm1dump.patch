@@ -1,5 +1,5 @@
 diff --git a/cm1r21.0/src/Makefile b/cm1r21.0/src/Makefile
-index c46308e..da3a818 100644
+index ad65737..39cd633 100644
 --- a/cm1r21.0/src/Makefile
 +++ b/cm1r21.0/src/Makefile
 @@ -130,6 +130,10 @@ DM = -DMPI
@@ -13,7 +13,7 @@ index c46308e..da3a818 100644
  	codever.F \
  	input.F \
  	adv.F \
-@@ -270,7 +274,7 @@ FORCE:
+@@ -271,7 +275,7 @@ FORCE:
  
  cm1:			$(OBJS)
  			$(FC) $(OBJS) $(FFLAGS) $(OUTPUTINC) $(OUTPUTLIB) $(LINKOPTS) -o ../run/cm1.exe
@@ -22,7 +22,7 @@ index c46308e..da3a818 100644
  			mv onefile.F ../run
  
  .F.o:
-@@ -287,13 +291,14 @@ clean:
+@@ -288,13 +292,14 @@ clean:
  # DEPENDENCIES : only dependencies after this line (don't remove the word DEPENDENCIES)
  
  adv.o: constants.o input.o pdef.o adv_routines.o ib_module.o numdiss.o
@@ -33,12 +33,12 @@ index c46308e..da3a818 100644
  azimavg.o: input.o constants.o cm1libs.o writeout_nc.o comm.o bc.o
  base.o: constants.o input.o bc.o comm.o goddard.o cm1libs.o getcape.o radiation_driver.o testcase_simple_phys.o
  bc.o: constants.o input.o
--cm1.o: constants.o input.o param.o base.o init3d.o misclibs.o solve1.o solve2.o solve3.o pdcomp.o diff2.o turb.o statpack.o writeout.o restart_write.o restart_read.o radiation_driver.o radtrns3d.o domaindiag.o azimavg.o hifrq.o parcel.o init_physics.o init_surface.o mp_driver.o ib_module.o eddy_recycle.o lsnudge.o numdiss.o
-+cm1.o: cm1dump_state.inc cm1dump_stage.inc cm1dump_sgs.inc cm1dump.o constants.o input.o param.o base.o init3d.o misclibs.o solve1.o solve2.o solve3.o pdcomp.o diff2.o turb.o statpack.o writeout.o restart_write.o restart_read.o radiation_driver.o radtrns3d.o domaindiag.o azimavg.o hifrq.o parcel.o init_physics.o init_surface.o mp_driver.o ib_module.o eddy_recycle.o lsnudge.o numdiss.o
+-cm1.o: constants.o input.o param.o base.o init3d.o misclibs.o solve1.o solve2.o solve3.o adv_routines.o pdcomp.o diff2.o turb.o statpack.o writeout.o restart_write.o restart_read.o radiation_driver.o radtrns3d.o domaindiag.o azimavg.o hifrq.o parcel.o init_physics.o init_surface.o mp_driver.o ib_module.o eddy_recycle.o lsnudge.o numdiss.o lsforce_tv.o
++cm1.o: cm1dump_state.inc cm1dump_stage.inc cm1dump_sgs.inc cm1dump.o constants.o input.o param.o base.o init3d.o misclibs.o solve1.o solve2.o solve3.o adv_routines.o pdcomp.o diff2.o turb.o statpack.o writeout.o restart_write.o restart_read.o radiation_driver.o radtrns3d.o domaindiag.o azimavg.o hifrq.o parcel.o init_physics.o init_surface.o mp_driver.o ib_module.o eddy_recycle.o lsnudge.o numdiss.o lsforce_tv.o
  cm1libs.o: input.o constants.o
  comm.o: input.o bc.o
  diff2.o: constants.o input.o
-@@ -324,22 +329,25 @@ module_bl_mynn.o: module_ra_etc.o
+@@ -326,22 +331,25 @@ module_bl_mynn.o: module_ra_etc.o
  module_sf_mynn.o: module_ra_etc.o module_bl_mynn.o
  module_bl_myjpbl.o: module_ra_etc.o
  module_sf_myjsfc.o: module_ra_etc.o
@@ -53,7 +53,7 @@ index c46308e..da3a818 100644
  param.o: constants.o input.o init_terrain.o bc.o comm.o thompson.o morrison.o module_mp_nssl_2mom.o goddard.o lfoice.o module_mp_p3.o module_mp_jensen_ishmael.o ib_module.o eddy_recycle.o lsnudge.o
  parcel.o: constants.o input.o cm1libs.o bc.o comm.o writeout_nc.o
  pdef.o: input.o bc.o comm.o
- pdcomp.o: constants.o input.o adv.o poiss.o ib_module.o
+ pdcomp.o: constants.o input.o adv.o adv_routines.o poiss.o ib_module.o
  poiss.o: input.o singleton.o
 -radiation_driver.o: constants.o input.o bc.o radtrns3d.o module_ra_etc.o module_ra_rrtmg_lw.o module_ra_rrtmg_sw.o cm1libs.o
 +radiation_driver.o: cm1dump_rrtmg.inc cm1dump_rrtmg.o cm1dump.o constants.o input.o bc.o radtrns3d.o module_ra_etc.o module_ra_rrtmg_lw.o module_ra_rrtmg_sw.o cm1libs.o
@@ -61,7 +61,7 @@ index c46308e..da3a818 100644
  restart_write.o: constants.o input.o writeout_nc.o lsnudge.o
  restart_read.o: constants.o input.o writeout_nc.o lsnudge.o goddard.o lfoice.o restart_write.o
  sfcphys.o: constants.o input.o cm1libs.o
- solve1.o: constants.o input.o bc.o diff2.o turbtend.o misclibs.o testcase_simple_phys.o eddy_recycle.o lsnudge.o numdiss.o
+ solve1.o: constants.o input.o bc.o diff2.o turbtend.o misclibs.o testcase_simple_phys.o eddy_recycle.o lsnudge.o numdiss.o lsforce_tv.o
  solve2.o: constants.o input.o bc.o comm.o adv.o adv_routines.o sound.o sounde.o soundns.o soundcb.o anelp.o misclibs.o module_mp_nssl_2mom.o ib_module.o numdiss.o
 -solve3.o: constants.o input.o bc.o comm.o adv_routines.o misclibs.o parcel.o lsnudge.o
 +solve3.o: cm1dump_movesfc.o cm1dump.o constants.o input.o bc.o comm.o adv_routines.o misclibs.o parcel.o lsnudge.o
@@ -69,18 +69,18 @@ index c46308e..da3a818 100644
  sound.o: constants.o input.o misclibs.o bc.o comm.o ib_module.o
  sounde.o: constants.o input.o misclibs.o bc.o comm.o ib_module.o
 diff --git a/cm1r21.0/src/cm1.F b/cm1r21.0/src/cm1.F
-index 46ee2d4..a1db97e 100644
+index fad7e57..c3daa44 100644
 --- a/cm1r21.0/src/cm1.F
 +++ b/cm1r21.0/src/cm1.F
-@@ -48,6 +48,7 @@
+@@ -49,6 +49,7 @@
        use ib_module
        use eddy_recycle
        use lsnudge_module
 +      use cm1dump
+       use lsforce_tv_module, only : lsforce_tv_init,lsforce_tv_update,lsnudge_tv_init,lsnudge_tv_top,  &
+                                     sst_tv_init,sst_tv_update
        use numdiss_module, only : nd_step,numdiss_alloc,numdiss_cn2
- #ifdef MPI
-       use mpi
-@@ -253,6 +254,7 @@
+@@ -256,6 +257,7 @@
        integer :: i,j,k,k1,k2,n,nn,fnum,frec
        real :: sum,tem0,tem
        logical :: getsfc,getpbl,update_sfc,startup,restarted,restart_prcl,reset
@@ -88,7 +88,7 @@ index 46ee2d4..a1db97e 100644
        logical :: dosolve,dorad,getdbz,getvt,doit,dotbud,doqbud,doubud,dovbud,dowbud,donudge
  
        integer :: icrs,icenter,jcenter
-@@ -3280,6 +3282,11 @@
+@@ -3308,6 +3310,11 @@
        endif
  
  
@@ -100,7 +100,7 @@ index 46ee2d4..a1db97e 100644
      !c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c-c!
      timeloop:  &
      DO WHILE( mtime.lt.timax )
-@@ -3474,6 +3481,11 @@
+@@ -3512,6 +3519,11 @@
                     dotbud,doqbud,doubud,dovbud,dowbud,donudge,       &
                     doazimwrite,dorestart)
          ! end_solve1
@@ -112,7 +112,7 @@ index 46ee2d4..a1db97e 100644
  
  
          ! solve2: RK loop and pressure solver
-@@ -3524,6 +3536,11 @@
+@@ -3562,6 +3574,11 @@
                     dotbud,doqbud,doubud,dovbud,dowbud,               &
                     doazimwrite,dorestart)
          ! end_solve2
@@ -124,7 +124,7 @@ index 46ee2d4..a1db97e 100644
  
  
        IF(imoist.eq.1)THEN
-@@ -3553,6 +3570,12 @@
+@@ -3591,6 +3608,12 @@
        ENDIF
  
  
@@ -137,7 +137,7 @@ index 46ee2d4..a1db97e 100644
          ! solve3: finish primary dynamical solver
          ! (finish comms, update arrays, move surface)
          call     solve3(nstep,num_soil_layers,                       &
-@@ -3635,6 +3658,11 @@
+@@ -3676,6 +3699,11 @@
  
          mtime = mtime + dbldt
  
@@ -149,7 +149,7 @@ index 46ee2d4..a1db97e 100644
          domainlocx = domainlocx + dbldt*dble(umove)
          domainlocy = domainlocy + dbldt*dble(vmove)
  
-@@ -3857,6 +3885,11 @@
+@@ -3909,6 +3937,11 @@
        update_sfc = .true.
        if( startup .or. restarted ) update_sfc = .false.
  
@@ -161,7 +161,7 @@ index 46ee2d4..a1db97e 100644
        call sfc_and_turb(getsfc,getpbl,nstep,dt,dosfcflx,cloudvar,qbudget,   &
                     avgsfcu,avgsfcv,avgsfcs,avgsfcsu,avgsfcsv,avgsfct,avgsfcq,avgsfcp, &
                     xh,rxh,arh1,arh2,uh,ruh,xf,rxf,arf1,arf2,uf,ruf,  &
-@@ -3908,6 +3941,11 @@
+@@ -3960,6 +3993,11 @@
                     flag  ,out2d,out3d,rtime,update_sfc,dotbud,dotdwrite,restarted,  &
                     dowriteout,doazimwrite)
          ! end_sfc_and_turb
@@ -1686,18 +1686,18 @@ index 0000000..2531d5e
 +        endif
 +        call dump_end()
 diff --git a/cm1r21.0/src/morrison.F b/cm1r21.0/src/morrison.F
-index 84661db..d9d56ae 100644
+index f35de4d..58d7956 100644
 --- a/cm1r21.0/src/morrison.F
 +++ b/cm1r21.0/src/morrison.F
 @@ -104,6 +104,7 @@ MODULE module_mp_GRAUPEL
  
     private
-    public :: graupel_init,mp_graupel
+    public :: graupel_init,mp_graupel,refill_condensate
 +   public :: graupel_dump_consts
  
     REAL, PARAMETER :: PI = 3.1415926535897932384626434
     REAL, PARAMETER :: xxx = 0.9189385332046727417803297
-@@ -6523,4 +6524,181 @@ END SUBROUTINE MP_GRAUPEL
+@@ -6589,4 +6590,181 @@ END SUBROUTINE MP_GRAUPEL
  !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
  !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
  
@@ -1881,19 +1881,19 @@ index 84661db..d9d56ae 100644
  END MODULE module_mp_GRAUPEL 
 \ No newline at end of file
 diff --git a/cm1r21.0/src/mp_driver.F b/cm1r21.0/src/mp_driver.F
-index 4e1a8e2..448c374 100644
+index 1ca5cf6..0e5787b 100644
 --- a/cm1r21.0/src/mp_driver.F
 +++ b/cm1r21.0/src/mp_driver.F
 @@ -34,6 +34,8 @@
      use module_mp_thompson , only : mp_gt_driver
      use lfoice_module, only : lfo_ice_drive,lfoice_init
-     use module_mp_graupel , only : mp_graupel
+     use module_mp_graupel , only : mp_graupel,refill_condensate
 +    use cm1dump , only : rdump_due
 +    use cm1dump_morrison , only : dump_morrison
      use module_mp_nssl_2mom, only : nssl_2mom_driver
      use module_mp_p3, only : mp_p3_wrapper_wrf,mp_p3_wrapper_wrf_2cat
      use module_mp_jensen_ishmael , only : mp_jensen_ishmael
-@@ -543,6 +545,20 @@
+@@ -546,6 +548,20 @@
                              dum1, prs, zh, kzcb)
            ! Call microphysics scheme:
          
@@ -1914,7 +1914,7 @@ index 4e1a8e2..448c374 100644
            call MP_GRAUPEL(nstep,dum1,dum5,                            &
                            q3d(ib,jb,kb, 1),q3d(ib,jb,kb, 2),q3d(ib,jb,kb, 3), &
                            q3d(ib,jb,kb, 4),q3d(ib,jb,kb, 5),q3d(ib,jb,kb, 6), &
-@@ -555,6 +571,20 @@
+@@ -558,6 +574,20 @@
                            qten(ib,jb,kb,nqc),qten(ib,jb,kb,nqr),qten(ib,jb,kb,nqi),  &
                            qten(ib,jb,kb,nqs),qten(ib,jb,kb,nqg),getvt,dorad,  &
                            dotbud,doqbud,tdiag,qdiag,out3d,kzcb)
@@ -1936,7 +1936,7 @@ index 4e1a8e2..448c374 100644
            IF(numq.eq.11)THEN
              ! ppten stores ncc:
 diff --git a/cm1r21.0/src/radiation_driver.F b/cm1r21.0/src/radiation_driver.F
-index e926d89..2702885 100644
+index bb6ffe0..7afbb48 100644
 --- a/cm1r21.0/src/radiation_driver.F
 +++ b/cm1r21.0/src/radiation_driver.F
 @@ -28,6 +28,8 @@
@@ -1956,7 +1956,7 @@ index e926d89..2702885 100644
  
  !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
  !cc   begin radiation  ccccccccccccccccccccccccccccccccccccccccccccccccc
-@@ -741,6 +744,8 @@
+@@ -757,6 +760,8 @@
               ! perturbation prs-prs0 at level 2 exceeds that at level 1 by
               ! more than the base-state difference (about 120 Pa for a 10-m
               ! spacing).
@@ -1965,7 +1965,7 @@ index e926d89..2702885 100644
               CALL RRTMG_LWRAD(                                      &
                    RTHRATENLW=lwten,lwtenc=lwtenc,                   &
                    LWUPT=LWUPT,LWUPTC=LWUPTC,                        &
-@@ -769,6 +774,8 @@
+@@ -785,6 +790,8 @@
                    ims=ib ,ime=ie   , jms=jb ,jme=je   , kms=kb ,kme=ke ,            &
                    its=1  ,ite=ni   , jts=1  ,jte=nj   , kts=1  ,kte=nk ,            &
                    mp_physics=mp_physics,co2out=co2out               )
@@ -1974,7 +1974,7 @@ index e926d89..2702885 100644
  
  
              !$omp parallel do default(shared)  &
-@@ -841,6 +848,8 @@
+@@ -857,6 +864,8 @@
                       swddir=swddir,swddni=swddni,swddif=swddif,         & ! jararias 2013/08/10
                       swdownc=swdownc, swddnic=swddnic, swddirc=swddirc, &
                       xcoszen=coszen,yr=yr,julian=julian,mp_physics=mp_physics,co2out=co2out ) ! jararias 2013/08/14
@@ -1983,7 +1983,7 @@ index e926d89..2702885 100644
  
              if( nstep.le.1 .and. myid.eq.0 ) print *,'  co2 = ',co2out
  
-@@ -863,6 +872,8 @@
+@@ -879,6 +888,8 @@
            enddo
            enddo
          ENDIF

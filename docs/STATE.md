@@ -146,13 +146,13 @@ RRTMG needs a model top at 4.5 hPa or more. Its longwave part takes at least two
 ## Settings that CM1 does not have
 
 Give them with `cm1k_run --set name=1` or in the namelist group `&cm1k`, on which CM1 itself stops. All are off by default,
-except `fix_free_slip`, `fix_calm_znt` (cm1-ucla `1915afa`), `fix_cloud_start` (`f18f4d5`) and `fix_clip_water` (`c07c3ce`), which cm1-ucla has
+except `cfl_sum` (cm1-ucla `b72a59e`), `fix_free_slip`, `fix_calm_znt` (`1915afa`), `fix_cloud_start` (`f18f4d5`) and `fix_clip_water` (`c07c3ce`), which cm1-ucla has
 made its own behaviour (22 Dec 2026); set them to 0 for CM1's. A restart takes the value of the new run, also where that is only the default,
 and prints a line if it differs from the file's: set the old value to continue an older run unchanged.
 
 | Name | What it does |
 |---|---|
-| `cfl_sum` (`&param2`) | S, with `adapt_dt = 1`: the time step keeps the larger of sqrt(Cx²+Cy²+Cz²) and (\|Cx\|+\|Cy\|+\|Cz\|)/S at 1. 0 (default): CM1's rule, the first alone, under which the sum can reach 1.73 where the wind runs along the diagonal of the cells; linear theory puts the limit of the scheme at a sum of 1.43 with 5th-order advection ([cm1-ucla 10](https://github.com/mchinita/cm1-ucla/issues/10)). Suggested: 1.25; at most 1.43, or 1.26 and 1.09 with 4th- and 6th-order advection. A restart that switches it on has the step of the old rule for one step more; with S below about 1.15 that step can trip the stop at a Courant number of 1.5. The Courant number in the output is then the larger of the two |
+| `cfl_sum` (`&param2`) | S, **on by default** with `adapt_dt = 1` since 26 Dec 2026 (cm1-ucla `b72a59e`): the time step keeps the larger of sqrt(Cx²+Cy²+Cz²) and (\|Cx\|+\|Cy\|+\|Cz\|)/S at 1. The default follows the order of advection: 1.10, 1.25 and 0.95 at orders 4, 5 and 6, the smallest if they differ, which is 0.87 of the sum above which linear theory finds the scheme unstable (1.26, 1.435, 1.09; also the largest value accepted). All numbers are in one table, `cfl_sum_limits` in `cm1k_config.cpp`. 0: CM1's rule before that, the root alone, under which the sum can reach 1.73 where the wind runs along the diagonal of the cells ([cm1-ucla 10](https://github.com/mchinita/cm1-ucla/issues/10)). **To continue an older series write `cfl_sum = 0`**: a restart of a run without the limit takes the default and says so in the log. It has the step of the old rule for one step more; with S below about 1.15 that step can trip the stop at a Courant number of 1.5. The Courant number in the output is the larger of the two. `cm1k_run` prints the rule in use, and the output files hold `cfl_sum`. With `adapt_dt = 0` nothing changes the step; the log has a warning, at most once in 100 steps, when the sum passes the unstable value (looked at every 10 steps; the Fortran looks at every step) |
 | `rad_index_seeds` | random cloud samples from the column's number, not from its pressure (report 07) |
 | `fix_swddni` | retired 22 Dec 2026: no effect but a warning, since `swddni` is bounded ([cm1-ucla 6](https://github.com/mchinita/cm1-ucla/issues/6)) |
 | `tke_shear` | 1: shear production of sub-grid TKE as in CM1 r21.1 and r22.0 (viscosity at the w level times averaged squared strain); 0: as in r21.0 and cm1-ucla (stress times strain). `epst` in the output is the latter in both (report 04) |
@@ -268,7 +268,7 @@ fills the grid, base state, forcing and all "a" arrays, including the initial
 acoustic steps and the clocks for output. It is a port of `getnewdt` and `dtsmall`.
 
 - `adapt_dt = 0`: `dt = dtl` always.
-- `adapt_dt = 1`: the step follows the Courant number (target 1, with `cfl_sum` also the sum over the directions) and the diffusion
+- `adapt_dt = 1`: the step follows the Courant number (target 1; with `cfl_sum`, the default, also the sum over the directions) and the diffusion
   number, grows by at most 10 % per step, never passes `2 dtl`, and is cut so that a
   step ends on each output time.
 - `time().due(TimeControl::Stat)` (also `Tape`, `Restart`, `Diag`, `Hifrq`) says whether that

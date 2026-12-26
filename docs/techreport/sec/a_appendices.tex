@@ -1,7 +1,7 @@
 \section{Validation against the Fortran}\label{app:validation}
 
 The reference is cm1-ucla built with GNU Fortran and \fn{-ffp-contract=off},
-instrumented to dump the full state between the parts of a step (patches in \fn{oracle/}). The submodule \fn{externals/cm1-ucla} pins \fn{f18f4d5}. The first comparisons (reports 01 to 12) used
+instrumented to dump the full state between the parts of a step (patches in \fn{oracle/}). The submodule \fn{externals/cm1-ucla} pins \fn{b72a59e}. The first comparisons (reports 01 to 12) used
 \fn{78c10fc}, SS11 \fn{e640474} and \fn{f18f4d5}, DYCOMS \fn{a80574e} (CPU) and \fn{1915afa} (MI250X), LBA \fn{a80574e}, MAGPIE \fn{a80574e} and a private predecessor of it; for an older reference \fn{cm1k_validate} sets the switches of
 Appendix~\ref{app:diffs} that give its behaviour. The
 comparisons are run by \fn{tests/validation/cm1k_validate} in two modes: \fn{stages}, which
@@ -45,7 +45,7 @@ Khairoutdinov et al.\ (2009) have 12.2, with a latent heat flux of 58\,W/m$^2$ (
 CM1 in rain, latent heat, radiative cooling, outgoing longwave and vapour, and 9\% above it in sensible heat (report 18). ASTEX has the inversion, entrainment, cover and latent heat flux of its six models within or close to their spread, but 254\,g/m$^2$ of liquid water in hours 3 to 6 where they have $210\pm20$ (report 21). The flowers form, up to 27 and 39\,km wide in two runs;
 the first cloud event is at the low end of the four models of the archive and hardly rains, and moisture gathers in patches 5\,h later than in one of them, for reasons not found (report 23). MAGIC has no report yet.
 
-Compared, with the same bits: \nl{do_subcloud_homog}, in single precision over 900 steps of RF02 (report 02); \nl{cfl_sum}, with a copy of the Fortran to which it was added; and the slices of \nl{hifrqfrq}, in double precision (all variables but \fn{cref} after 240\,s with an adaptive step), while in single precision CAPE, CIN, LCL, LFC,
+Compared, with the same bits: \nl{do_subcloud_homog}, in single precision over 900 steps of RF02 (report 02); \nl{cfl_sum}, with the Fortran of \fn{b72a59e}; and the slices of \nl{hifrqfrq}, in double precision (all variables but \fn{cref} after 240\,s with an adaptive step), while in single precision CAPE, CIN, LCL, LFC,
 \fn{cref} and \fn{tcwp} differ by rounding (report 06). Compared, with the same bits, but recorded in the work log of 23 December 2026 and the commit \fn{9a691fe} instead of a report: \nl{psolver=2}, \nl{idiss=1},
 nudging of the vapour, parcels, and centred advection.
 
@@ -92,7 +92,9 @@ reported there kept every bit of the result.
   the cloud of the sounding; 0 starts it without cloud water, as CM1 did before.
 \item \textbf{\nl{fix_clip_water=1}}, the default as in cm1-ucla since \fn{c07c3ce}: with Morrison, negative condensate is
   filled from the vapour of its point before the clipping; 0 keeps CM1's clipping, which makes water.
-\item\sloppy \textbf{Changes that are off by default}: \nl{fix_wdiff}, \nl{fix_water_mass}, \nl{fix_mp_rounding}, \nl{fix_homog_means}, \nl{fix_top_subsidence}, \nl{fix_bomex_cooling}, \nl{tke_shear}, \nl{smag_cs}, \nl{smag_wall}, \nl{rain_fall}, \nl{cfl_sum}
+\item \textbf{\nl{cfl_sum}}, on by default as in cm1-ucla since \fn{b72a59e}: the adaptive step also limits the sum of the three Courant numbers
+  (\S\ref{sec:adapt}); 0 keeps CM1's step.
+\item\sloppy \textbf{Changes that are off by default}: \nl{fix_wdiff}, \nl{fix_water_mass}, \nl{fix_mp_rounding}, \nl{fix_homog_means}, \nl{fix_top_subsidence}, \nl{fix_bomex_cooling}, \nl{tke_shear}, \nl{smag_cs}, \nl{smag_wall}, \nl{rain_fall}
   and \nl{rad_index_seeds} (Table~\ref{tab:options}).
   With them off, cm1k matches cm1-ucla bit for bit.
 \item \textbf{RRTMG stops} (\fn{kTropopause}) where the Fortran would pick a layer silently when

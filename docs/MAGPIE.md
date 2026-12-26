@@ -86,7 +86,7 @@ Made-up examples, linear in height, are in `tests/share/tv/`; `sfcflux_tv.dat` i
 
 ## Compare with the Fortran
 
-Needs access to `cm1-ucla` and to the input files. Reference commit: `cm1-ucla` `a80574e` (main, 23 December 2026).
+Needs access to `cm1-ucla` and to the input files. Reference commit: `cm1-ucla` `b72a59e` (main, 25 December 2026); the comparisons before that date are with `a80574e`.
 
 ```bash
 export CM1_ASR_SRC=<clone of cm1-ucla> MAGPIE_DIR=$P
@@ -105,6 +105,8 @@ cm1k_validate . init --tol 0;  cm1k_validate . stages 1 2 12 --tol 0;  cm1k_vali
 
 - Since `cm1-ucla` `c07c3ce` the Fortran always fills negative condensate from the vapour. In cm1k that is `fix_clip_water = 1` (`&cm1k`), on by default;
   `cm1k_validate` sets 0 for older references.
+- Since `cm1-ucla` `b72a59e` the adaptive step always limits the sum of the Courant numbers; in cm1k `cfl_sum` (`&param2`), on by default. The Fortran has no
+  such name and stops on it. `cfl_sum = 0` gives the step of older references.
 - The domain means behind the nudging and the damping are exact sums, so that they do not depend on the ranks. In single precision the Fortran gets the same
   means in every comparison made; in double precision the last bits differ unless the Fortran is built with exact sums (`build_asr.sh dp`).
 - The high-frequency output (`hifrqfrq`, `hf_*`; [STATE.md](STATE.md)) has no slices of `dbz`, no compression and no rounding (`output_hf_quantize`). It holds the same bits as the

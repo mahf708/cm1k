@@ -174,6 +174,8 @@ int run(int argc, char** argv) {
   if (root) {
     std::printf("cm1k: %d x %d x %d points, dx %g dy %g dz %g m, dt %g s; %d x %d ranks, %d-byte reals, %s\n", cfg.nx, cfg.ny, cfg.nz,
                 double(cfg.dx), double(cfg.dy), double(cfg.dz), double(cfg.dtl), d.nodex, d.nodey, int(sizeof(Real)), ExeSpace::name());
+    if (cfg.adapt_dt == 1 && cfg.cfl_sum > 0) std::printf("time step: adaptive, sum of the Courant numbers up to cfl_sum = %g\n", double(cfg.cfl_sum));
+    else if (cfg.adapt_dt == 1) std::printf("time step: adaptive, sum of the Courant numbers not limited (cfl_sum = 0, CM1's old rule)\n");
     std::filesystem::create_directories(out);
   }
   // One run per directory: two would write the same files at once and leave
@@ -320,6 +322,17 @@ int run(int argc, char** argv) {
     check_courant(m, s.cflmax);
   };
 
+  // With a fixed step: a warning, at most once in 100 steps, when the scheme is unstable in the present wind
+  int warned = -100;
+  auto check_sum = [&] {
+    if (cfg.adapt_dt == 1 || m.nstep() - warned < 100) return;
+    const double sum = m.dyn().courant_sum(m.dt());
+    if (!(sum > double(cfg.cfl_sum_unstable))) return;
+    warned = m.nstep();
+    if (root) std::printf("cm1k_run: WARNING: step %d: the time step of %g s may be too long for the advection scheme: sum of the Courant numbers %.3f, unstable above %g. "
+                          "Use a smaller dtl, or adapt_dt = 1\n", m.nstep(), m.dt(), sum, double(cfg.cfl_sum_unstable));
+  };
+
   int last_restart = m.nstep();
   auto write_restart = [&] {
     if (m.nstep() != checked) check_finite();
@@ -346,6 +359,8 @@ int run(int argc, char** argv) {
     if (nc && cold && cfg.hifrqfrq > 0) hifrq();
     if (dump && cold) write_dump();
   }
+  warned = m.nstep() - 100;
+  check_sum();
   bool fresh = true;   // statistics for this step written
   while (last_step >= 0 ? m.nstep() < last_step : m.mtime() < timax) {
     Kokkos::fence();
@@ -363,6 +378,7 @@ int run(int argc, char** argv) {
     if (t_now.adaptive()) check_courant(m, t_now.last_cfl());
     if (t_now.due(TimeControl::Stat)) { statistics(); fresh = true; }
     else if (!t_now.adaptive() && (do_tape || do_restart || m.nstep() % 10 == 0)) check_courant(m, m.dyn().courant(m.dt()));
+    if (m.nstep() % 10 == 0) check_sum();
     if (t_now.due(TimeControl::Diag)) profiles();
     if (do_tape && nc) snapshot(true);
     if (nc && nc->maps_due()) maps();

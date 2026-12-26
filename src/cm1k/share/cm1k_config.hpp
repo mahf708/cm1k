@@ -59,9 +59,10 @@ struct Config {
   int drop_law = 0;
   Real auto_fac = 1, auto_nd = 0;
   Real ft_qt_fac = 1;                 // isnd = 15: factor on the total water above the inversion at the start
-  // S, with adapt_dt = 1: the step keeps max(sqrt(Cx^2+Cy^2+Cz^2), (|Cx|+|Cy|+|Cz|)/S) at 1. 0: CM1's rule, the first term alone.
-  // Linear theory for the Runge-Kutta scheme with 5th-order upwind fluxes: the sum must stay below 1.43; CM1's rule allows 1.73 (cm1-ucla issue 10)
+  // S, with adapt_dt = 1: the step keeps max(sqrt(Cx^2+Cy^2+Cz^2), (|Cx|+|Cy|+|Cz|)/S) at 1. The default follows the order of advection (cfl_sum_limits in the .cpp), as in cm1-ucla
+  // since b72a59e (cm1-ucla issue 10). 0: the rule before that, the first term alone, which allows a sum of 1.73
   Real cfl_sum = 0;
+  Real cfl_sum_unstable = 1.435_r;    // the scheme is unstable above this sum; a fixed step gets a warning
   // corrections of CM1's formulas (docs/reports/04_turbulence_surface.md)
   bool fix_wdiff = false;             // vertical diffusion of w with the vertical viscosity (tconfig = 2)
   bool fix_free_slip = true;          // no stress at a free-slip boundary (cm1-ucla 1915afa); 0: that of the level next to it

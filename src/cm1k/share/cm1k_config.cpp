@@ -9,6 +9,16 @@
 namespace cm1k {
 
 namespace {
+// Limits for the sum of the three Courant numbers: this table is the only place with the values, those of cm1-ucla b72a59e (param.F,
+// set_cfl_sum). unstable: linear theory for the third-order Runge-Kutta scheme with fluxes of this order. limit: 0.87 of it, because
+// the step follows from the wind of the last step.
+struct CflSum { Real unstable, limit; };
+CflSum cfl_sum_limits(int order_s, int order_v) {
+  const auto of = [](int order) { return order == 4 ? CflSum{1.26_r, 1.10_r} : order == 6 ? CflSum{1.09_r, 0.95_r} : CflSum{1.435_r, 1.25_r}; };
+  const CflSum s = of(order_s), v = of(order_v);
+  return {std::min(s.unstable, v.unstable), std::min(s.limit, v.limit)};
+}
+
 [[noreturn]] void unported(const std::string& what) {
   throw std::runtime_error("cm1k: not ported: " + what);
 }
@@ -335,12 +345,13 @@ Config Config::from_namelist(const Namelist& nl) {
   };
   c.advords = order("s", c.advwenos);
   c.advordv = order("v", c.advwenov);
-  if ((c.cfl_sum = nl.getr("cfl_sum", 0.0_r)) != 0.0_r) {
+  const auto [unstable, limit] = cfl_sum_limits(c.advords, c.advordv);
+  c.cfl_sum_unstable = unstable;
+  c.cfl_sum = nl.getr("cfl_sum", c.adapt_dt == 1 ? limit : 0.0_r);
+  if (c.cfl_sum != 0.0_r) {
     if (c.adapt_dt != 1) throw std::runtime_error("cm1k: cfl_sum needs adapt_dt = 1");
-    // where the third-order Runge-Kutta scheme becomes unstable, linear theory
-    const auto limit = [](int order) { return order == 4 ? 1.26_r : order == 6 ? 1.09_r : 1.43_r; };
-    const Real most = std::min(limit(c.advords), limit(c.advordv));
-    if (!(c.cfl_sum > 0.0_r && c.cfl_sum <= most)) throw std::runtime_error("cm1k: cfl_sum must be 0 (off) or up to " + std::to_string(most) + ", the stability limit of this advection order");
+    if (!(c.cfl_sum > 0.0_r && c.cfl_sum <= unstable))
+      throw std::runtime_error("cm1k: cfl_sum must be 0 (the rule of CM1 before cm1-ucla b72a59e) or up to " + std::to_string(unstable) + ", the stability limit of this advection order");
   }
   // testcase_simple_phys.F: 10 nudges theta and qv with domain means, 14 has time-dependent forcing
   if (c.testcase == 10 || c.testcase == 14) unported("testcase = " + std::to_string(c.testcase));

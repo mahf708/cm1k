@@ -63,6 +63,29 @@ TEST_CASE("cfl_sum limits the sum of the three Courant numbers", "[dyncore][cfl_
   }
   REQUIRE(dt[1] < 1.25/std::sqrt(2.0)*dt[0]);                    // the vertical motions add to the sum
 
+  const auto fresh = [&](const char* order) {                     // without the name: by the order of the advection
+    Namelist d = testing::dry_case(16, 18, 16);
+    d.set("adapt_dt", "1"); d.set("viscosity", "1.5e-5"); d.set("pr_num", "0.72");
+    for (const char* n : {"hadvordrs", "vadvordrs", "hadvordrv", "vadvordrv"}) d.set(n, order);
+    if (std::string(order) != "5") { d.set("advwenos", "0"); d.set("advwenov", "0"); }
+    return d;
+  };
+  REQUIRE(Config::from_namelist(fresh("4")).cfl_sum == 1.10_r);
+  REQUIRE(Config::from_namelist(fresh("5")).cfl_sum == 1.25_r);
+  REQUIRE(Config::from_namelist(fresh("6")).cfl_sum == 0.95_r);
+  Namelist mixed = fresh("5");
+  mixed.set("advwenos", "0"); mixed.set("hadvordrs", "4"); mixed.set("vadvordrs", "4");
+  REQUIRE(Config::from_namelist(mixed).cfl_sum == 1.10_r);        // the smaller of the two
+  mixed.set("adapt_dt", "0");
+  REQUIRE(Config::from_namelist(mixed).cfl_sum == 0.0_r);         // a fixed step: only a warning
+  REQUIRE(Config::from_namelist(mixed).cfl_sum_unstable == 1.26_r);
+  {
+    const Config c = Config::from_namelist(testing::dry_case(16, 18, 16));
+    Model m(c, testing::decomp(c.nx, c.ny));
+    isentropic(m, 3.0, -4.0, 0.0);
+    REQUIRE(m.dyn().courant_sum(1.0_r) == Approx(double(3*m.grid().rdx+4*m.grid().rdy)).epsilon(1e-5));
+  }
+
   for (const char* bad : {"-1.0", "1.5"}) { nl.set("cfl_sum", bad); REQUIRE_THROWS(Config::from_namelist(nl)); }
   nl.set("cfl_sum", "1.25"); nl.set("adapt_dt", "0");
   REQUIRE_THROWS(Config::from_namelist(nl));

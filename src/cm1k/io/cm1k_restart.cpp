@@ -682,8 +682,10 @@ RestartStats Model::load_restart(const std::string& path, const IoHints& hints) 
     // the columns of the file are part of the restart state and nothing would replace them
     if (name == "lsforce_tv" && v == 0.0) throw std::runtime_error("cm1k restart: " + path + " was written with do_lsforce_tv; it cannot be switched off");
     if (name == "radheat_tv" && v == 0.0) throw std::runtime_error("cm1k restart: " + path + " was written with do_radheat_tv; it cannot be switched off");
-    char line[160];
-    std::snprintf(line, sizeof line, "%s from %.9g to %.9g", name.c_str(), old->second, v);
+    char line[200];
+    const bool new_step_rule = name == "cfl_sum" && old->second == 0.0 && v != 0.0;
+    std::snprintf(line, sizeof line, "%s from %.9g to %.9g%s", name.c_str(), old->second, v,
+                  new_step_rule ? ": the time step now also limits the sum of the Courant numbers; cfl_sum = 0 in &param2 keeps the old rule" : "");
     r->st.changed.push_back(line);
   }
 
