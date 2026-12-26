@@ -8,7 +8,7 @@ season. They have one run per season. This report repeats the pair with cm1k, ei
 pressure: 1.18 ± 0.23 of the 1.50 ± 0.35 m²/s² of extra work. A few clouds with many parcels carry much of it: with every cloud counted once it leads by little (0.66 against 0.48 for effective buoyancy).
 The paper has 3.5 for that term. A sample as small as theirs scatters about twice as much as ours, which makes their kinetic energy and effective buoyancy compatible with ours, but not this term; rounding in the archived
 pressure solver could add to it. The extra buoyancy of the dry season is offset by its own pressure in part (58%, range 35 to 78%), where the paper says nearly entirely. Around congestus the difference is buoyancy, as they say.
-**At 50 m** (one pair, the full hour) dynamic pressure again makes the difference around deep clouds, by the same amount as at 100 m within the scatter. Effective buoyancy no longer adds to it, and does clearly less work around congestus.
+**At 50 m** (one pair, the full hour) dynamic pressure again makes the difference around deep clouds, by the same amount as at 100 m within the scatter. Whether effective buoyancy still adds to it there is open: it does not in this pair, but a second one, not in this report yet, does not repeat that. Around congestus it does clearly less work.
 
 ## Runs
 
