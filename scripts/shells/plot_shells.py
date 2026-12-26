@@ -78,7 +78,7 @@ def differences(data, paper, out):
         a.axhline(0, color="#999999", lw=.7)
         for i, (term, _) in enumerate(terms):
             for grid, mask, d, mark, col, name in (("100m", "authors", -.24, "o", "#1f3a5f", "100 m, two cells"), ("100m", "m200", -.08, "s", "#1f3a5f", "100 m, 200 m wide"),
-                                                   ("50m", "m200", .08, "s", "#c8553d", "50 m, 200 m wide (one pair)")):
+                                                   ("50m", "m200", .08, "s", "#c8553d", "50 m, 200 m wide")):
                 if grid == "50m" and not fine:
                     continue
                 v = at_peak(data, grid, mask, kind, term)
