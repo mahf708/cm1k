@@ -33,6 +33,7 @@ struct Options {
   int ihail = 0;                // 0 graupel, 1 hail
   int irain = 0;                // warm rain: 0 Khairoutdinov-Kogan (2000), 1 Seifert-Beheng (2001)
   Real ndcnst = 250.0_r;        // droplet number, cm-3
+  int rain_vent = 1;            // 0: no ventilation in the evaporation of rain (cm1k option)
   int rain_fall = 0;            // fall of rain: 0 Morrison (842*D**0.8), 1 the formula that belongs to irain, 2 Beard (1976) (cm1k option)
   // Tests of how a cloud depends on its droplets (cm1k options)
   Real drop_fall = 1;           // factor on the fall speed of cloud droplets

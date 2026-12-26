@@ -15,6 +15,7 @@ void Options::check() const {
   need(ihail == 0 || ihail == 1, "ihail must be 0 or 1");
   need(irain == 0 || irain == 1, "irain must be 0 or 1");
   need(rain_fall >= 0 && rain_fall <= 2, "rain_fall must be 0, 1 or 2");
+  need(rain_vent == 0 || rain_vent == 1, "rain_vent must be 0 or 1");
   need(drop_fall >= 0 && auto_fac >= 0 && auto_nd >= 0, "drop_fall, auto_fac and auto_nd must not be negative");
   need(irain == 0 || (auto_fac == 1 && auto_nd == 0), "auto_fac and auto_nd need irain = 0");
   need(eqtset == 1 || eqtset == 2, "eqtset must be 1 or 2");
@@ -91,8 +92,8 @@ Params Params::init(const Options& o) {
   P.mg0 = 1.6e-10_r;
   P.f1s = 0.86_r;
   P.f2s = 0.28_r;
-  P.f1r = 0.78_r;
-  P.f2r = 0.308_r;
+  P.f1r = o.rain_vent == 1 ? 0.78_r : 1.0_r;     // 0.78+0.308*Sc**(1/3)*Re**(1/2); without ventilation a drop at rest, 1
+  P.f2r = o.rain_vent == 1 ? 0.308_r : 0.0_r;
   P.g = 9.81_r;
   P.qsmall = 1.0e-14_r;
   P.qthr = 1.0e-10_r;

@@ -155,6 +155,20 @@ TEST_CASE("Options that are not ported throw", "[config]") {
     REQUIRE((on.budgets && on.tke_shear == 1 && on.fix_wdiff && on.fix_free_slip && on.fix_calm_znt && on.fix_water_mass && on.fix_top_subsidence));
     REQUIRE(on.swaths == std::vector<std::string>{"sws", "shs"});
   }
+  {   // rain: ventilation and advection of its own
+    REQUIRE((c.rain_vent == 1 && !c.weno_rain));
+    Namelist m = testing::rico_case(16, 16);
+    REQUIRE((Config::from_namelist(m).rain_vent == 1 && !Config::from_namelist(m).weno_rain));
+    m.set("weno_rain", "1"); m.set("rain_vent", "0");
+    REQUIRE_THROWS_WITH(Config::from_namelist(m), Catch::Contains("weno_rain needs advwenos = 0"));
+    m.set("advwenos", "0"); m.set("hadvordrs", "4"); m.set("vadvordrs", "4");
+    REQUIRE((Config::from_namelist(m).rain_vent == 0 && Config::from_namelist(m).weno_rain && Config::from_namelist(m).advords == 4));
+    for (const char* k : {"weno_rain", "rain_vent"}) {
+      Namelist dry = nl;
+      dry.set("advwenos", "0"); dry.set(k, k == std::string("weno_rain") ? "1" : "0");
+      REQUIRE_THROWS_WITH(Config::from_namelist(dry), Catch::Contains("without ptype = 5"));
+    }
+  }
   {   // for Morrison only, there on by default (cm1-ucla since c07c3ce)
     REQUIRE_FALSE(c.fix_clip_water);
     Namelist m = testing::rico_case(16, 16);
