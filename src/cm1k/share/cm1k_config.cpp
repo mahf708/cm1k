@@ -345,6 +345,9 @@ Config Config::from_namelist(const Namelist& nl) {
   };
   c.advords = order("s", c.advwenos);
   c.advordv = order("v", c.advwenov);
+  c.weno_rain = nl.geti("weno_rain", 0) != 0;
+  if (c.weno_rain && c.ptype != 5) unported("weno_rain without ptype = 5");
+  if (c.weno_rain && c.advwenos != 0) throw std::runtime_error("cm1k: weno_rain needs advwenos = 0; with WENO for all scalars rain has it already");
   const auto [unstable, limit] = cfl_sum_limits(c.advords, c.advordv);
   c.cfl_sum_unstable = unstable;
   c.cfl_sum = nl.getr("cfl_sum", c.adapt_dt == 1 ? limit : 0.0_r);
@@ -427,6 +430,9 @@ Config Config::from_namelist(const Namelist& nl) {
   c.rain_fall = nl.geti("rain_fall", 0);
   if (c.rain_fall < 0 || c.rain_fall > 2) unported("rain_fall = " + std::to_string(c.rain_fall));
   if (c.rain_fall != 0 && c.ptype != 5) unported("rain_fall without ptype = 5");
+  c.rain_vent = nl.geti("rain_vent", 1);
+  require_01("rain_vent", c.rain_vent);
+  if (c.rain_vent != 1 && c.ptype != 5) unported("rain_vent without ptype = 5");
   c.drop_fall = nl.getr("drop_fall", 1.0_r);
   c.drop_law = nl.geti("drop_law", 0);
   require_01("drop_law", c.drop_law);

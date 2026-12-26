@@ -36,6 +36,7 @@ struct Config {
   int apmasscon = 1, irdamp = 0, icor = 0, lspgrad = 0, bbc = 1, tbc = 1;
   int advwenos = 2, advwenov = 2;
   int advords = 5, advordv = 5;   // hadvordrs = vadvordrs, hadvordrv = vadvordrv: 5, or 4 or 6 (centred, no WENO)
+  bool weno_rain = false;         // &cm1k: mass and number of rain as with hadvordrs = 5 and advwenos = 2, whatever the other scalars have
   Real fcor = 0, kdiv = 0, alph = 0, rdalpha = 0, zd = 0, umove = 0, vmove = 0;
 
   // Output that needs memory or work in every step
@@ -53,6 +54,7 @@ struct Config {
   int smag_wall = 0;
   // Morrison: fall of rain. 0: 842*D**0.8 (CM1); 1: the formula that belongs to irain; 2: Beard (1976)
   int rain_fall = 0;
+  int rain_vent = 1;                  // 0: rain evaporates by diffusion alone, without the ventilation of falling drops
   // Morrison, tests of how a cloud depends on its droplets: factor on their fall speed; 1: they fall as a lognormal spectrum
   // (always so with testcase = 5); factor on autoconversion; the droplet number it sees (cm-3, 0: the actual one)
   Real drop_fall = 1;

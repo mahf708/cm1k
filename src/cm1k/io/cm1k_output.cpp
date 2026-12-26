@@ -475,7 +475,7 @@ void Output::put_config(NcFile& f) const {
       {"nql2", c.nql2}, {"nqs1", c.nqs1}, {"nqs2", c.nqs2}, {"dolsw", int(c.dolsw)}};
   if (c.radopt == 2) f.att(G, "rad_full_sun", int(c.radiation.full_sun));
   // other settings that CM1 does not have, if on
-  const std::pair<const char*, bool> settings[] = {{"rad_index_seeds", c.radiation.index_seeds}, {"budgets", c.budgets}, {"tke_shear", c.tke_shear == 1}, {"smag_wall", c.smag_wall == 1}, {"rain_fall", c.rain_fall == 1},
+  const std::pair<const char*, bool> settings[] = {{"rad_index_seeds", c.radiation.index_seeds}, {"budgets", c.budgets}, {"tke_shear", c.tke_shear == 1}, {"smag_wall", c.smag_wall == 1}, {"rain_fall", c.rain_fall == 1}, {"weno_rain", c.weno_rain},
       {"fix_bomex_cooling", c.fix_bomex_cooling}, {"rad_fixed_sza", c.radiation.fixed_sza}, {"rad_rcemip_ozone", c.radiation.rcemip_ozone}, {"rad_no_cfc", c.radiation.no_cfc},
       {"fix_wdiff", c.fix_wdiff},
       {"do_subcloud_homog", c.subcloud_homog}, {"homog_cooling_only", !c.homog_vapour}, {"fix_homog_means", c.fix_homog_means},
@@ -485,6 +485,7 @@ void Output::put_config(NcFile& f) const {
   const std::pair<const char*, std::pair<Real, Real>> factors[] = {{"smag_cs", {c.smag_cs, 0.0_r}}, {"drop_fall", {c.drop_fall, 1.0_r}}, {"drop_law", {Real(c.drop_law), 0.0_r}}, {"auto_fac", {c.auto_fac, 1.0_r}},
                                                                    {"auto_nd", {c.auto_nd, 0.0_r}}, {"ft_qt_fac", {c.ft_qt_fac, 1.0_r}}};
   for (const auto& [n, v] : factors) if (v.first != v.second) f.att(G, n, float(v.first));
+  if (c.rain_vent != 1) f.att(G, "rain_vent", c.rain_vent);
   if (c.fix_mp_rounding) f.att(G, "fix_mp_rounding", 1);
   if (c.adapt_dt == 1) f.att(G, "cfl_sum", float(c.cfl_sum));   // on by default since cm1-ucla b72a59e: always written
   // likewise since 1915afa

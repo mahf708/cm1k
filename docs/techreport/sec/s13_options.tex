@@ -110,6 +110,8 @@ Option & Accepted & Notes\\
 \nl{smag_cs}, \nl{smag_wall} & 0, 0.01 to 1; 0, 1 & coefficient and near-ground length of the Smagorinsky scheme, \S\ref{sec:smag}\\
 \nl{tke_shear} & 0, 1 & shear production of TKE as in CM1 r21.1, needs \nl{sgsmodel=1}; \S\ref{sec:sgs}\\
 \nl{rain_fall} & 0, 1, 2 & Morrison: rain falls with the speeds that belong to \nl{irain} (1) or with Beard's (2); \S\ref{sec:micro}\\
+\nl{rain_vent} & 0, 1 & (default 1) Morrison, 0: no ventilation in the evaporation of rain; \S\ref{sec:micro}\\
+\nl{weno_rain} & 0, 1 & \nl{ptype=5}, \nl{advwenos=0}: mass and number of rain with 5th order and WENO, the other scalars as set\\
 \nl{drop_fall}, \nl{drop_law} & $\ge0$; 0, 1 & \nl{ptype=5}: factor on the fall speed of cloud droplets (default 1); 1: they fall as a log-normal spectrum in any case; \S\ref{sec:micro}\\
 \nl{auto_fac}, \nl{auto_nd} & $\ge0$ & \nl{irain=0}: factor on autoconversion (default 1); droplet number (cm$^{-3}$) that it sees, 0: \nl{ndcnst}; \S\ref{sec:micro}\\
 \nl{ft_qt_fac} & $\ge0$ & \nl{isnd=15}: factor on the total water above the inversion at the start (default 1); \S\ref{sec:base}\\

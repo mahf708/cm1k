@@ -425,7 +425,8 @@ void Advection::moisture(int nrk, Real dt, const MassFlux& f, const State& s, co
     a.sub.above_top = n == m_c.nqv ? m_above.qv : 0.0_r;
     const Species q{species(s.q3d, n), species(s.qa, n), species(t.qten, n), double(m_c.qmag[n - 1]*phys::epsilon), n != m_c.nqv,
                     m_w.w1, m_w.w2, m_w.w3, m_w.w4, list, m_count, lev};
-    with_scheme(m_c.advords, m_c.advwenos, nrk, [&](auto scheme) {
+    const bool weno = m_c.weno_rain && (m_c.qname[n - 1] == "qr" || m_c.qname[n - 1] == "ncr");
+    with_scheme(weno ? 5 : m_c.advords, weno ? 2 : m_c.advwenos, nrk, [&](auto scheme) {
       constexpr Scheme S = decltype(scheme)::value;
       if (!pdef) {
         species_kernel<S, false>(b, a, dt, q);

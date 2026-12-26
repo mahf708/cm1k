@@ -14,6 +14,12 @@ namespace {
 
 const double eps = sizeof(Real) == 4 ? 1.2e-7 : 2.3e-16;
 
+// in place of the microphysics, does nothing
+struct NoMicrophysics : Process {
+  std::string name() const override { return "none"; }
+  std::string role() const override { return "microphysics"; }
+};
+
 } // namespace
 
 TEST_CASE("Uniform flow stays uniform", "[dyncore]") {
@@ -122,6 +128,50 @@ TEST_CASE("Warm bubble: rises, keeps its mass, and does not depend on ranks", "[
     INFO(name);
     REQUIRE(bad == 0);
   }
+}
+
+TEST_CASE("weno_rain: rain is advected with WENO, everything else as before", "[dyncore]") {
+  // a block of rain and one of cloud water in a uniform flow, hardly heavy enough to act on it; no microphysics
+  enum { Centred, Rain, Weno };
+  const auto run = [](int kind) {
+    Namelist nl = testing::dry_case(24, 24, 12);
+    for (const auto& [k, v] : std::vector<std::pair<const char*, const char*>>{{"ptype", "5"}, {"ihail", "0"}, {"irain", "1"}, {"iautoc", "0"}, {"ndcnst", "70.0"}, {"efall", "0"}}) nl.set(k, v);
+    if (kind != Weno) for (const char* k : {"hadvordrs", "vadvordrs"}) nl.set(k, "4");
+    nl.set("advwenos", kind == Weno ? "2" : "0");
+    if (kind == Rain) nl.set("weno_rain", "1");
+    const Config c = Config::from_namelist(nl);
+    const Decomp d = testing::decomp(c.nx, c.ny);
+    auto m = std::make_unique<Model>(c, d);
+    isentropic(*m, 7.0, -3.0, 0.0, false);
+    const auto qa = m->state().qa;
+    const int io = d.myi1 - 1, jo = d.myj1 - 1;
+    Kokkos::parallel_for(box3(1, m->grid().b.ni, 1, m->grid().b.nj, 1, c.nz), KOKKOS_LAMBDA(int i, int j, int k) {
+      const bool in = i+io > 6 && i+io <= 14 && j+jo > 6 && j+jo <= 14 && k > 3 && k <= 8;
+      if (in) { qa(i, j, k, 2) = qa(i, j, k, 3) = 1.0e-5_r; qa(i, j, k, 9) = 1.0e3_r; }
+    });
+    m->start();
+    m->add(std::make_unique<NoMicrophysics>());
+    for (int n = 0; n < 8; ++n) m->step();
+    return m;
+  };
+  std::vector<std::unique_ptr<Model>> m;
+  for (int kind : {Centred, Rain, Weno}) m.push_back(run(kind));
+  // the largest difference between two runs, relative to the value in the block
+  const auto differ = [&](int x, int y, int n) {
+    const auto p = m[size_t(x)]->state().qa, q = m[size_t(y)]->state().qa;
+    const auto& b = m[0]->grid().b;
+    Real most = 0;
+    Kokkos::parallel_reduce(box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k, Real& r) {
+      r = Kokkos::fmax(r, Kokkos::fabs(p(i, j, k, n)-q(i, j, k, n)));
+    }, Kokkos::Max<Real>(most));
+    return allreduce_max(m[0]->decomp(), double(most))/(n == 9 ? 1.0e3 : 1.0e-5);
+  };
+  for (int n : {3, 9}) {
+    REQUIRE(differ(Rain, Weno, n) < 1.0e-3);
+    REQUIRE(differ(Rain, Centred, n) > 0.01);
+  }
+  REQUIRE(differ(Rain, Centred, 2) < 1.0e-3);
+  REQUIRE(differ(Rain, Weno, 2) > 0.01);
 }
 
 TEST_CASE("A model without the physics its options ask for does not step", "[dyncore]") {

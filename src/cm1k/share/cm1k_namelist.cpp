@@ -81,7 +81,7 @@ const std::map<std::string, std::string>& known_names() {
     {"param2", "cfl_sum"},   // with adapt_dt = 1. CM1 stops on it; cm1-ucla has the limit since b72a59e, without a name for it
     {"param23", "do_sfcflux_tv"},  // cm1k's own; CM1 stops on it
     // cm1k's own; CM1 stops on them
-    {"cm1k", "rad_index_seeds"}, {"cm1k", "budgets"}, {"cm1k", "tke_shear"}, {"cm1k", "smag_cs"}, {"cm1k", "smag_wall"}, {"cm1k", "rain_fall"}, {"cm1k", "drop_fall"}, {"cm1k", "drop_law"}, {"cm1k", "auto_fac"}, {"cm1k", "auto_nd"}, {"cm1k", "ft_qt_fac"},
+    {"cm1k", "rad_index_seeds"}, {"cm1k", "budgets"}, {"cm1k", "tke_shear"}, {"cm1k", "smag_cs"}, {"cm1k", "smag_wall"}, {"cm1k", "rain_fall"}, {"cm1k", "rain_vent"}, {"cm1k", "weno_rain"}, {"cm1k", "drop_fall"}, {"cm1k", "drop_law"}, {"cm1k", "auto_fac"}, {"cm1k", "auto_nd"}, {"cm1k", "ft_qt_fac"},
     {"cm1k", "fix_swddni"}, {"cm1k", "fix_wdiff"}, {"cm1k", "fix_free_slip"}, {"cm1k", "fix_calm_znt"}, {"cm1k", "fix_cloud_start"}, {"cm1k", "fix_clip_water"}, {"cm1k", "fix_mp_rounding"}, {"cm1k", "fix_top_subsidence"}, {"cm1k", "fix_water_mass"},
     {"cm1k", "do_sun_tv"}, {"cm1k", "do_rad_tv"}, {"cm1k", "do_ps_tv"}, {"cm1k", "do_radheat_tv"}, {"cm1k", "sfc_albedo"}, {"cm1k", "sfc_emiss"}, {"cm1k", "sfc_qsat_factor"}, {"cm1k", "co2_ppm"}, {"cm1k", "ch4_ppm"}, {"cm1k", "n2o_ppm"},
     {"cm1k", "rad_rcemip_ozone"}, {"cm1k", "rad_no_cfc"}, {"cm1k", "sfc_min_wind"}, {"cm1k", "fix_bomex_cooling"},

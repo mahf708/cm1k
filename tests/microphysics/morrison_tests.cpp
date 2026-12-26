@@ -425,6 +425,44 @@ TEST_CASE("Rain falls with the speed that rain_fall selects", "[morrison]") {
   }
 }
 
+TEST_CASE("rain_vent = 0 leaves the evaporation of drops at rest", "[morrison]") {
+  // rain in clear air of 80% relative humidity, one step: the vapour gained with and without ventilation
+  for (const double dv : {100.0, 200.0, 500.0}) {
+    double gain[2];
+    const Real t = 295.0_r, p = 1.0e5_r, rh0 = p/(287.04_r*t);
+    for (int vent : {0, 1}) {
+      Namelist nl = moist_case();
+      nl.set("rain_vent", std::to_string(vent));
+      const Config cfg = Config::from_namelist(nl);
+      Model m(cfg, testing::decomp(cfg.nx, cfg.ny));
+      const auto& b = m.grid().b;
+      const auto pi0 = m.grid().pi0, th0 = m.grid().th0, rmh = m.grid().rmh;
+      const auto th3d = m.state().th3d, pp3d = m.state().pp3d, rho = m.state().rho, prs = m.state().prs;
+      const auto q3d = m.state().q3d;
+      const Real qr = 1.0e-5_r, mass = Real(3.14159265/6*997*std::pow(dv*1e-6, 3));
+      const Real es = 611.2_r*std::exp(17.67_r*(t-273.15_r)/(t-29.65_r)), qv = 0.8_r*0.62197_r*es/(p-es);
+      Kokkos::parallel_for(Kokkos::RangePolicy<ExeSpace>(b.kb, b.ke + 1), KOKKOS_LAMBDA(int k) { rmh(k) = 1.0_r; th0(k) = t; pi0(k) = 1.0_r; });
+      Kokkos::parallel_for(box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
+        for (int n = 1; n <= numq; ++n) q3d(i, j, k, n) = 0.0_r;
+        q3d(i, j, k, nqv) = qv; q3d(i, j, k, nqr) = qr; q3d(i, j, k, nncr) = qr/mass;
+        prs(i, j, k) = p; rho(i, j, k) = rh0; th3d(i, j, k) = pp3d(i, j, k) = 0.0_r;
+      });
+      MorrisonProcess proc;
+      proc.initialize(m);
+      proc.adjust(m);
+      const auto q = m.state().q3d.to_host();
+      gain[vent] = double(q(1, 1, 5, nqv))-double(qv);
+    }
+    // the ratio of the formulas, integrated over the exponential spectrum: Pr. and K., as in the scheme
+    const double T = t, mu = 1.496e-6*std::pow(T, 1.5)/(T+120), d = 8.794e-5*std::pow(T, 1.81)/double(p), sc = mu/(double(rh0)*d);
+    const double a = 841.99667*std::pow(85000/(287.04*273.15)/double(rh0), 0.54), lam = 1.8171206/(dv*1e-6);
+    const double expect = 0.78+0.308*std::sqrt(a*double(rh0)/mu)*std::cbrt(sc)*std::tgamma(2.9)/std::pow(lam, 0.9);
+    INFO("diameter " << dv << " gains " << gain[0] << " " << gain[1] << " ratio expected " << expect);
+    REQUIRE(gain[0] > 0);
+    REQUIRE(gain[1]/gain[0] == Approx(expect).epsilon(0.05));
+  }
+}
+
 TEST_CASE("Droplets fall and turn into drizzle as drop_fall, drop_law, auto_nd and auto_fac say", "[morrison]") {
   // cloud water in the lowest level only: what reaches the ground in one step, and the drizzle that forms
   struct Result { double ground, drizzle, drops; };
