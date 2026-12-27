@@ -1,6 +1,7 @@
 #include "io/cm1k_output.hpp"
 #include "io/cm1k_cape.hpp"
 #include "io/cm1k_output_impl.hpp"
+#include "dynamics/cm1k_numdiss.hpp"
 #include "share/cm1k_saturation.hpp"
 
 #include <cmath>
@@ -453,6 +454,17 @@ void Output::choose_variables() {
       }, 1);
     }, "", ""});
   }
+  if (m.numdiss()) {
+    for (int n = on("output_cn2", 2) ? 0 : int(OpticalTurbulence::Cn2Vis); n <= OpticalTurbulence::Cn2Rf; ++n) {
+      const auto& name = OpticalTurbulence::names[n];
+      m_vars.push_back({name.name, name.long_name, name.units, Var::S, [=, this](NcFile& nc, int v) {
+        const auto o = m_m.numdiss()->optical(m_m);
+        const bool valid = m_m.numdiss()->valid(m_m);      // not in a file written from a restart without a step
+        m_w.put(nc, v, 0, KOKKOS_LAMBDA(int i, int j, int k) { return valid ? o(i, j, k, n) : Real(missing_value); }, Stagger::C, 1, nk);
+      }, "", ""});
+    }
+  }
+  if (on("output_numdiss")) missing("all of output_numdiss");
   if (on("output_sfclayer")) missing("psiq");
   for (const char* sw : {"output_zs", "output_zh", "output_basestate", "output_buoyancy", "output_upert", "output_vpert", "output_vort",
                          "output_pv", "output_uh", "output_pblten", "output_thbudget",

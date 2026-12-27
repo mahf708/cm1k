@@ -4,6 +4,7 @@
 
 #include "io/cm1k_output.hpp"
 #include "io/cm1k_output_impl.hpp"
+#include "dynamics/cm1k_numdiss.hpp"
 #include "driver/cm1k_budget.hpp"
 #include "driver/cm1k_time_varying.hpp"
 #include "dynamics/cm1k_flux.hpp"
@@ -459,6 +460,28 @@ SeriesList domain_diagnostics(Model& m, const Namelist& nl) {
     auto v = mean3(f3.at(x.name).a, 1, nk + 1);
     if (x.name[0] != 'k') v.front() = v.back() = missing_value;   // the terms exist at levels 2..nk only
     column(x.name, x.long_name, x.units, W, v);
+  }
+  if (m.numdiss()) {
+    constexpr int NR = 11, NC = OpticalTurbulence::N;
+    const bool valid = m.numdiss()->valid(m);
+    const auto rate = m.numdiss()->rates();
+    const auto o = m.numdiss()->optical(m);
+    const auto x = level_sums<NR + NC>(d, 1, nk, KOKKOS_LAMBDA(int i, int j, int k, double* t) {
+      for (int n = 0; n < 4; ++n) { t[2*n] += rate.lin[n](i, j, k); t[2*n + 1] += rate.nonlin[n](i, j, k); }
+      for (int n = 0; n < 3; ++n) t[8 + n] += rate.sgs[n](i, j, k);
+      o.add_to(i, j, k, t + NR);
+    });
+    const struct { const char *name, *long_name, *units; } names[NR] = {
+        {"epsnum_lin", "numerical KE dissipation, linear 5th-order part", "m^2/s^3"}, {"epsnum_nl", "numerical KE dissipation, WENO/nonlinear part", "m^2/s^3"},
+        {"chinum_thl_lin", "numerical theta_l variance dissipation, linear part", "K^2/s"}, {"chinum_thl_nl", "numerical theta_l variance dissipation, nonlinear part", "K^2/s"},
+        {"chinum_qt_lin", "numerical q_t variance dissipation, linear part", "kg^2/kg^2/s"}, {"chinum_qt_nl", "numerical q_t variance dissipation, nonlinear part", "kg^2/kg^2/s"},
+        {"chinum_thlqt_lin", "numerical theta_l-q_t covariance dissipation, linear part", "K kg/kg/s"}, {"chinum_thlqt_nl", "numerical theta_l-q_t covariance dissipation, nonlinear pt", "K kg/kg/s"},
+        {"chisgs_thl", "subgrid theta_l variance dissipation", "K^2/s"}, {"chisgs_qt", "subgrid q_t variance dissipation", "kg^2/kg^2/s"}, {"chisgs_thlqt", "subgrid theta_l-q_t covariance dissipation", "K kg/kg/s"}};
+    const auto put = [&](const auto& n, int at) {
+      column(n.name, std::string("domain average of ")+n.long_name, n.units, S, valid ? unpack(x, at) : std::vector<double>());   // empty: missing
+    };
+    for (int n = 0; n < NR; ++n) put(names[n], n);
+    for (int n = 0; n < NC; ++n) put(OpticalTurbulence::names[n], NR + n);
   }
   if (f3.count("swten") && f3.count("lwten")) {
     column("swten", "temperature tendency, shortwave radiation", "K/s", S, mean3(f3.at("swten").a, 1, nk));

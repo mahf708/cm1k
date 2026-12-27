@@ -2,6 +2,7 @@
 // hf_vslab_* settings, and the cloud-base height that the cold-pool maps use (misclibs.F).
 
 #include "io/cm1k_output_impl.hpp"
+#include "dynamics/cm1k_numdiss.hpp"
 #include "share/cm1k_libm.hpp"
 #include "share/cm1k_saturation.hpp"
 
@@ -115,6 +116,12 @@ void Output::choose_slabs() {
     field("tke", "tke_sgs", "tke_sgs", "subgrid turbulence kinetic energy, averaged to scalar points", "m^2/s^2",
           KOKKOS_LAMBDA(int i, int j, int k) { return 0.5_r*(e(i, j, k)+e(i, j, k + 1)); });
   } else absent("tke");
+  for (const int n : {int(OpticalTurbulence::Ct2), int(OpticalTurbulence::Cq2), int(OpticalTurbulence::Ctq)}) {      // cm1k's own
+    const auto& x = OpticalTurbulence::names[n];
+    if (!m.numdiss()) { absent(x.name); continue; }
+    const auto o = m.numdiss()->optical(m);
+    field(x.name, x.name, x.name, x.long_name, x.units, KOKKOS_LAMBDA(int i, int j, int k) { return o(i, j, k, n); });
+  }
   absent("dbz");
 }
 

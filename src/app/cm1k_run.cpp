@@ -205,7 +205,7 @@ int run(int argc, char** argv) {
   if (ropt.files < 1 || ropt.files > d.nodey) throw std::runtime_error("cm1k_run: --restart-files must be 1 to " + std::to_string(d.nodey) + ", the rows of ranks");
   Model m(cfg, d);
   // the terms of the sub-grid scheme stay in memory only if the namelist wants them
-  m.add_default_processes(netcdf && (nl.geti("output_nm", 0) > 0 || nl.geti("output_def", 0) > 0 || nl.geti("output_dissten", 0) > 0));
+  m.add_default_processes(netcdf && (nl.geti("output_nm", 0) > 0 || nl.geti("output_def", 0) > 0 || nl.geti("output_dissten", 0) > 0), netcdf && nl.geti("output_cn2", 0) > 0);
   for (const auto& p : m.processes())
     if (auto* q = dynamic_cast<Parcels*>(p.get())) q->directory = out;
   m.require_complete();   // before the work of building a state that cannot be run

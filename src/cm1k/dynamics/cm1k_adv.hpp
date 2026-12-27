@@ -61,6 +61,8 @@ struct Levels {
   }
 };
 
+class NumDiss;
+
 // Port of adv.F (advs, advu, advv, advw) and pdef.F for doubly periodic
 // domains without terrain: 5th-order upwind fluxes, or WENO5 on every RK stage
 // (advweno = 1) or on the last one (advweno = 2); centred fluxes of 4th or 6th
@@ -91,7 +93,12 @@ public:
   // Theta (K), vapour (kg/kg) and wind (of the grid) one level above the top, which subsidence brings in (fix_top_subsidence = 2)
   void set_above(Real theta, Real qv, Real u, Real v) { m_above = {theta-phys::th0r, qv, u, v}; }
 
+  // Has the dissipation of the last RK stage computed on steps that write it; null: none
+  void set_numdiss(NumDiss* n) { m_numdiss = n; }
+
 private:
+  bool diagnosing(int nrk) const;
+  NumDiss* m_numdiss = nullptr;
   Config m_c;
   Grid m_g;
   FArray1 m_wprof, m_thoff;
