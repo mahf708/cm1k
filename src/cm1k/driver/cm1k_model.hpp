@@ -18,6 +18,7 @@ namespace cm1k {
 
 struct RestartReader;
 class Budget;
+class NumDiss;
 
 // Owns the state and runs the time loop.
 class Model {
@@ -69,7 +70,8 @@ public:
   // The microphysics (the moisture fix of ptype = 0, Morrison, ptype = 5, or saturation adjustment, ptype = 6),
   // surface layer (bbc = 3), RRTMG (radopt = 2) or the simple radiation of testcase 4 and 5, sub-grid turbulence
   // (sgsmodel = 1 or 2), large-scale forcing (testcase >= 1) and forcing and nudging from files (&param23).
-  void add_default_processes(bool keep_sgs_terms = false);   // keep: four more 3-d arrays, for output
+  // keep: four more 3-d arrays, for output. cn2: the dissipation rates for output_cn2 too
+  void add_default_processes(bool keep_sgs_terms = false, bool cn2 = false);
   const std::vector<std::unique_ptr<Process>>& processes() const { return m_proc; }
   // Throws if the options ask for physics that no process provides; the first
   // step() checks this.
@@ -107,6 +109,7 @@ public:
   int nsound() const { return m_time.nsound(); }
   const TimeControl& time() const { return m_time; }
   Budget* budget() const { return m_budget; }      // null unless budgets = 1
+  NumDiss* numdiss() const { return m_numdiss; }   // null unless output_cn2 >= 1
 
 private:
   void register_fields();
@@ -125,6 +128,7 @@ private:
   std::unique_ptr<Dyncore> m_dyn;
   std::vector<std::unique_ptr<Process>> m_proc;
   Budget* m_budget = nullptr;                      // one of m_proc
+  NumDiss* m_numdiss = nullptr;                    // the same
   std::vector<std::vector<std::string>> m_owned;   // fields that each process registered
   std::set<std::string> m_core;                    // fields of the model itself
   std::shared_ptr<RestartReader> m_reader;         // only inside load_restart

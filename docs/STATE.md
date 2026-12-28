@@ -209,6 +209,13 @@ step, so it changes no result; the file's `time` is the true time, up to a step 
 Heights and coordinates are in m. Differences from CM1: the 2-d fields stay in the snapshots as well, the files are not compressed, and `output_hf_quantize` does nothing.
 `output_coldpool = 1` adds `thv1` and `thv_int_cp` (integral of theta_v up to 0.8 times the height of the domain's cloud base, attribute `zref_cp`), `output_parcel` CIN and LCL (2: also CAPE and LFC).
 
+`output_cn2` (0 to 2, default 0) computes the structure parameters of optical turbulence as `numdiss.F` of cm1-ucla does (`dynamics/cm1k_numdiss.hpp`): from the dissipation of kinetic energy and of
+the variances and covariance of theta_l and total water by the sub-grid scheme, and by the advection scheme (its flux less the 6th-order one). 1: `cn2vis`, `cn2rf` in the snapshots; 2: `ct2`, `cq2`,
+`ctq` too. With 1 or 2 the profiles hold domain means of the 11 dissipation rates and 10 parameters, and `hf_slab_z_ct2`, `hf_vslab_ct2` (also `cq2`, `ctq`) add slabs and planes to the hf files; these six
+names are cm1k's own and CM1 stops on them. It needs `sgsmodel` 1 or 2 and 5th-order advection, takes 11 (with halos: 4 of them) 3-d arrays, works only in the steps that end at an output of the snapshots, profiles
+or hf files, and changes no other result. The rates are those of the last Runge-Kutta stage: at t = 0 they are zero, and output written from a restart file without a step (`--write-now`) holds missing
+values. Not in cm1k: `output_numdiss`.
+
 ## Adding a component
 
 1. Derive from `Process`. `role()` is `"microphysics"`, `"sgs"`, `"surface"` or

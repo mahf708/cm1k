@@ -79,6 +79,8 @@ const std::map<std::string, std::string>& known_names() {
   const std::pair<const char*, const char*> known[] = {
 #include "cm1k_namelist_groups.inc"
     {"param2", "cfl_sum"},   // with adapt_dt = 1. CM1 stops on it; cm1-ucla has the limit since b72a59e, without a name for it
+    // cm1k's own slabs and planes of the optical-turbulence parameters, beside the others; CM1 stops on them
+    {"param9", "hf_slab_z_ct2"}, {"param9", "hf_slab_z_cq2"}, {"param9", "hf_slab_z_ctq"}, {"param9", "hf_vslab_ct2"}, {"param9", "hf_vslab_cq2"}, {"param9", "hf_vslab_ctq"},
     {"param23", "do_sfcflux_tv"},  // cm1k's own; CM1 stops on it
     // cm1k's own; CM1 stops on them
     {"cm1k", "rad_index_seeds"}, {"cm1k", "budgets"}, {"cm1k", "tke_shear"}, {"cm1k", "smag_cs"}, {"cm1k", "smag_wall"}, {"cm1k", "rain_fall"}, {"cm1k", "rain_vent"}, {"cm1k", "weno_rain"}, {"cm1k", "drop_fall"}, {"cm1k", "drop_law"}, {"cm1k", "auto_fac"}, {"cm1k", "auto_nd"}, {"cm1k", "ft_qt_fac"},

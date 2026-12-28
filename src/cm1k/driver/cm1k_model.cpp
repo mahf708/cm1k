@@ -5,6 +5,7 @@
 #include "driver/cm1k_parcels.hpp"
 #include "driver/cm1k_swaths.hpp"
 #include "driver/cm1k_time_varying.hpp"
+#include "dynamics/cm1k_numdiss.hpp"
 #include "microphysics/cm1k_morrison_process.hpp"
 #include "microphysics/cm1k_satadj.hpp"
 #include "radiation/cm1k_radiation.hpp"
@@ -206,6 +207,7 @@ void Model::start(int nstep, double mtime, double mass1) {
   // first; its work arrays are a quarter of the memory).
   m_dyn.reset();
   m_dyn = std::make_unique<Dyncore>(m_c, m_k, m_d, m_g, m_f, m_s, m_t);
+  m_dyn->set_numdiss(m_numdiss);
   m_dyn->initialize(!(mass1 > 0.0));
   if (mass1 > 0.0) m_dyn->set_mass1(mass1);
   m_nstep = nstep;
@@ -243,7 +245,7 @@ void Model::add(std::unique_ptr<Process> p) {
   m_complete = false;
 }
 
-void Model::add_default_processes(bool keep_sgs_terms) {
+void Model::add_default_processes(bool keep_sgs_terms, bool cn2) {
   // solve1.F adds radiative heating before the sub-grid terms. Radiation reads
   // the effective radii and the surface temperature, also at the start.
   if (m_c.ptype == 0) add(std::make_unique<PositiveVapor>());
@@ -252,13 +254,18 @@ void Model::add_default_processes(bool keep_sgs_terms) {
   if (m_c.bbc == 3) add(std::make_unique<Surface>());
   if (m_c.idiss == 1) add(std::make_unique<DissipativeHeating>());
   if (m_c.radopt == 2) add(std::make_unique<Radiation>());
-  if (m_c.use_sgs()) add(std::make_unique<Sgs>(keep_sgs_terms));
+  if (m_c.use_sgs()) add(std::make_unique<Sgs>(keep_sgs_terms || cn2));
   if (m_c.testcase == 4 || m_c.testcase == 5) add(std::make_unique<SimpleRadiation>());
   if (m_c.testcase >= 1 || m_c.lsforce_tv || m_c.radheat_tv) add(std::make_unique<LargeScaleForcing>());
   if (m_c.nudging.on) add(std::make_unique<Nudging>());
   if (m_c.lsforce_tv || m_c.lsnudge_tv || m_c.ps_tv || m_c.radheat_tv) add(std::make_unique<TimeVaryingForcing>());
   if (m_c.parcels.on) add(std::make_unique<Parcels>());
   if (!m_c.swaths.empty()) add(std::make_unique<Swaths>());
+  if (cn2) {
+    auto n = std::make_unique<NumDiss>();
+    m_numdiss = n.get();
+    add(std::move(n));
+  }
   if (m_c.budgets) {
     auto b = std::make_unique<Budget>();
     m_budget = b.get();
