@@ -36,23 +36,22 @@ Namelist with_cn2(int nx, int ny, const char* output_cn2) {
   return nl;
 }
 
-struct Run {
-  Model m;
-  Run(const Namelist& nl, const Config& c, const Decomp& d, int steps) : m(c, d) {
-    m.add_default_processes(false, nl.geti("output_cn2", 0) > 0);
-    initialize_case(m, InitConfig::from_namelist(nl, c));
-    // a cloud, for the condensate and the in-cloud coefficients
-    const auto qa = m.state().qa;
-    const int io = d.myi1 - 1, jo = d.myj1 - 1, nqv = c.nqv, nqc = c.nqc;
-    Kokkos::parallel_for(box3(1, d.ni, 1, d.nj, 10, 16), KOKKOS_LAMBDA(int i, int j, int k) {
-      const int ig = i+io, jg = j+jo;
-      if (ig >= 4 && ig <= 9 && jg >= 3 && jg <= 8) { qa(i, j, k, nqv) = 1.3_r*qa(i, j, k, nqv); qa(i, j, k, nqc) = 1.0e-3_r; }
-    });
-    HaloExchange h("cloud", m.decomp(), {HaloField{species(qa, nqv), Stagger::C, 3, kAll, 1, c.nz}, HaloField{species(qa, nqc), Stagger::C, 3, kAll, 1, c.nz}});
-    h.exchange();
-    for (int n = 0; n < steps; ++n) m.step();
-  }
-};
+void run(Model& m, const Namelist& nl, int steps) {
+  const Config& c = m.config();
+  const Decomp& d = m.decomp();
+  m.add_default_processes(false, nl.geti("output_cn2", 0) > 0);
+  initialize_case(m, InitConfig::from_namelist(nl, c));
+  // a cloud, for the condensate and the in-cloud coefficients
+  const auto qa = m.state().qa;
+  const int io = d.myi1 - 1, jo = d.myj1 - 1, nqv = c.nqv, nqc = c.nqc;
+  Kokkos::parallel_for(box3(1, d.ni, 1, d.nj, 10, 16), KOKKOS_LAMBDA(int i, int j, int k) {
+    const int ig = i+io, jg = j+jo;
+    if (ig >= 4 && ig <= 9 && jg >= 3 && jg <= 8) { qa(i, j, k, nqv) = 1.3_r*qa(i, j, k, nqv); qa(i, j, k, nqc) = 1.0e-3_r; }
+  });
+  HaloExchange h("cloud", d, {HaloField{species(qa, nqv), Stagger::C, 3, kAll, 1, c.nz}, HaloField{species(qa, nqc), Stagger::C, 3, kAll, 1, c.nz}});
+  h.exchange();
+  for (int n = 0; n < steps; ++n) m.step();
+}
 
 double sum_of(const Model& m, const FArray3& a) {
   double s = 0;
@@ -98,14 +97,17 @@ TEST_CASE("Optical-turbulence output: slabs, 3-d fields, ranks, and no effect on
   const std::string dir = "numdiss_tests_"+std::to_string(sizeof(Real))+"_np"+std::to_string(d.numprocs);
   if (d.myid == 0) { std::filesystem::remove_all(dir); std::filesystem::create_directories(dir); }
   MPI_Barrier(d.comm);
-  Run many(nl, c, d, 3), without(off, c, d, 3), one(nl, c, Decomp::serial(nx, ny), 3);
-  REQUIRE(without.m.numdiss() == nullptr);
-  REQUIRE(many.m.checksum() == without.m.checksum());
-  REQUIRE(many.m.checksum() == one.m.checksum());
-  REQUIRE(many.m.numdiss()->valid(many.m));
+  Model many(c, d), without(c, d), one(c, Decomp::serial(nx, ny));
+  run(many, nl, 3);
+  run(without, off, 3);
+  run(one, nl, 3);
+  REQUIRE(without.numdiss() == nullptr);
+  REQUIRE(many.checksum() == without.checksum());
+  REQUIRE(many.checksum() == one.checksum());
+  REQUIRE(many.numdiss()->valid(many));
 
   // any decomposition gives the same bits
-  const auto a = many.m.numdiss()->optical(many.m), b = one.m.numdiss()->optical(one.m);
+  const auto a = many.numdiss()->optical(many), b = one.numdiss()->optical(one);
   const int io = d.myi1 - 1, jo = d.myj1 - 1;
   for (int n = 0; n < OpticalTurbulence::N; ++n) {
     long bad = 0, positive = 0;
@@ -119,7 +121,7 @@ TEST_CASE("Optical-turbulence output: slabs, 3-d fields, ranks, and no effect on
     REQUIRE((positive > 0 || n == OpticalTurbulence::Ctq || n == OpticalTurbulence::CtqSgs));
   }
 
-  Output out(many.m, nl, dir);
+  Output out(many, nl, dir);
   for (const char* n : {"ct2", "cq2", "ctq", "cn2vis"}) REQUIRE(std::count(out.missing().begin(), out.missing().end(), n) == 0);
   const std::string snap = dir+"/"+out.write_snapshot(), hf = dir+"/"+out.write_hifrq();
   out.write_profiles();
@@ -174,6 +176,7 @@ TEST_CASE("Optical-turbulence output needs a sub-grid scheme and 5th-order advec
     if (nl.geti("sgsmodel", 1) == 0) for (const char* n : {"bbc", "sfcmodel", "isfcflx", "ramp_sgs", "cm1setup"}) nl.set(n, std::string(n) == "bbc" ? "1" : "0");
     const Config c = Config::from_namelist(nl);
     CAPTURE(name);
-    REQUIRE_THROWS_WITH(Run(nl, c, Decomp::serial(16, 16), 0), Catch::Contains("output_cn2 needs"));
+    Model m(c, Decomp::serial(16, 16));
+    REQUIRE_THROWS_WITH(run(m, nl, 0), Catch::Contains("output_cn2 needs"));
   }
 }
