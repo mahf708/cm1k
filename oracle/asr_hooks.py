@@ -1,5 +1,5 @@
 """asr_hooks.py <src directory> [exact]: puts the dump hooks of cm1dump.patch into a copy of the Fortran that has testcase 17
-(cm1-ucla since a80574e, or CM1_ASR_CPs 495464c; private repositories). The patch is against cm1-ucla b72a59e. For older commits
+(cm1-ucla since a80574e, or CM1_ASR_CPs 495464c; private repositories). The patch is against cm1-ucla 88627d6, cm1dump_b72a59e.patch against that one. For older commits
 cm1dump_f18f4d5.patch is used, some of whose hunks do not fit there; they are made here instead. `exact` also makes the domain means of
 get_avg_uvtq (damping with irdamp = 2, nudging) exact sums, as in cm1k: for double precision, with exact_mass.patch."""
 import pathlib, subprocess, sys
@@ -14,7 +14,8 @@ def edit(name, old, new):
 def patch(name, *more):
     return subprocess.run(["patch", "-p3", "-f", *more, "-i", str(here/name)], cwd=src, capture_output=True, text=True)
 
-if patch("cm1dump.patch", "--dry-run").returncode == 0: patch("cm1dump.patch")
+fits = [n for n in ("cm1dump.patch", "cm1dump_b72a59e.patch") if patch(n, "--dry-run").returncode == 0]
+if fits: patch(fits[0])
 else:
     r = patch("cm1dump_f18f4d5.patch")
     failed = sorted(p.name for p in src.glob("*.rej"))

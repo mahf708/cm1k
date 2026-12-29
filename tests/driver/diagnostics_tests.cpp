@@ -377,9 +377,15 @@ TEST_CASE("Twelve steps with all physics give the known bits", "[bits]") {
   // fix_clip_water = 1 since 23 Dec 2026 (cm1-ucla c07c3ce); with 0 the sums were 0x3764274f51378f47, 0x626aa28b3677bf5c (SP)
   // and 0x6b6f56006f194146, 0x8542e81f1d859173 (DP)
   // fix_top_subsidence = 1 since 25 Dec 2026 (cm1-ucla 95bec57); with 0, here and below, the sums are those from before
-  CHECK(a == (sp ? 0xb5d051b7af973e08ull : 0xb6c42630877d9dd0ull));
-  CHECK(b == (sp ? 0xf72484988bea951bull : 0xdac99e48b3d7e56cull));
+  // fix_rad_heating = fix_rad_clouds = 1 since 29 Dec 2026 (cm1-ucla 88627d6); with 0 here and below, the sums are those from before
+  CHECK(a == (sp ? 0xa259c62fe5eb28ddull : 0xa74bb1301cd27bafull));
+  CHECK(b == (sp ? 0x3a3f071bef39d84bull : 0x515ed0a487d4f498ull));
+  auto moist_mass = [](Namelist& nl) { nl.set("fix_rad_heating", "0"); nl.set("fix_rad_clouds", "0"); };
   Namelist stock = testing::rico_case(18, 16);
+  moist_mass(stock);
+  moist_mass(other);
+  CHECK(sum(stock, "0") == (sp ? 0xb5d051b7af973e08ull : 0xb6c42630877d9dd0ull));
+  CHECK(sum(other, "1") == (sp ? 0xf72484988bea951bull : 0xdac99e48b3d7e56cull));
   stock.set("fix_top_subsidence", "0");
   other.set("fix_top_subsidence", "0");
   CHECK(sum(stock, "0") == (sp ? 0xc5a0deaefb502c4bull : 0x9c415a59dd113cf3ull));
@@ -391,6 +397,7 @@ TEST_CASE("Twelve steps with all physics give the known bits", "[bits]") {
     Namelist nl = testing::rico_case(18, 16);
     for (const char* k : {"hadvordrs", "vadvordrs", "hadvordrv", "vadvordrv"}) nl.set(k, order);
     for (const char* k : {"advwenos", "advwenov", "fix_top_subsidence"}) nl.set(k, "0");
+    moist_mass(nl);
     return sum(nl, "0");
   };
   const auto c4 = centred("4"), c6 = centred("6");

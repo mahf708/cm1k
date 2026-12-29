@@ -217,8 +217,8 @@ $b=K_{\max}\Delta t/\Delta y^2$ with $K_{\max}=\max(K_{mh},K_{hh},K_{mv})$, give
   a half, less than a step away the remainder;
 \item then $n_s$ is recomputed (\fn{acoustic_steps}).
 \end{itemize}
-The first step follows the same rules, from \nl{dtl}, the starting wind and the constant values \nl{viscosity} and \nl{viscosity}/\nl{pr_num} for the diffusivities, but not the rule for
-output times; a calm start begins with $1.1\,$\nl{dtl}. A NaN in a velocity makes $C$ infinite, one in a diffusivity $K_s$; the next step is then zero and the run stops with a message.
+The first step follows the same rules, from \nl{dtl} and the starting wind, with diffusivities of zero, but not the rule for
+output times (\nl{fix_first_dt=0}, cm1-ucla before \fn{b3d799c}: with the constant values \nl{viscosity} and \nl{viscosity}/\nl{pr_num}, which then also limit every step of a run with \nl{sgsmodel=0}); a calm start begins with $1.1\,$\nl{dtl}. A NaN in a velocity makes $C$ infinite, one in a diffusivity $K_s$; the next step is then zero and the run stops with a message.
 
 \paragraph{Wind along the diagonal.} In linear theory the three Runge--Kutta stages limit the sum $\sigma=|C_x|+|C_y|+|C_z|$, not the root of the squares: with
 5th-order upwind fluxes a wave grows if $\sigma>1.435$ (1.26 at 4th and 1.09 at 6th order). At $C=1$ the sum reaches $\sqrt3=1.73$ where the three numbers are equal; at $\sigma=1.71$ a wave 3.4 cells long doubles in one step.

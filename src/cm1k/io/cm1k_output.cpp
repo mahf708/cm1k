@@ -486,6 +486,8 @@ void Output::put_config(NcFile& f) const {
       {"sgsmodel", c.sgsmodel}, {"ptype", c.ptype}, {"radopt", c.radopt}, {"bbc", c.bbc}, {"tbc", c.tbc}, {"numq", c.numq}, {"nql1", c.nql1},
       {"nql2", c.nql2}, {"nqs1", c.nqs1}, {"nqs2", c.nqs2}, {"dolsw", int(c.dolsw)}};
   if (c.radopt == 2) f.att(G, "rad_full_sun", int(c.radiation.full_sun));
+  if (c.radopt == 2) f.att(G, "fix_rad_heating", int(c.radiation.fix_heating));   // on by default since 29 Dec 2026: always written
+  if (c.radopt == 2) f.att(G, "fix_rad_clouds", int(c.radiation.fix_clouds));
   // other settings that CM1 does not have, if on
   const std::pair<const char*, bool> settings[] = {{"rad_index_seeds", c.radiation.index_seeds}, {"budgets", c.budgets}, {"tke_shear", c.tke_shear == 1}, {"smag_wall", c.smag_wall == 1}, {"rain_fall", c.rain_fall == 1}, {"weno_rain", c.weno_rain},
       {"fix_bomex_cooling", c.fix_bomex_cooling}, {"rad_fixed_sza", c.radiation.fixed_sza}, {"rad_rcemip_ozone", c.radiation.rcemip_ozone}, {"rad_no_cfc", c.radiation.no_cfc},
@@ -500,6 +502,7 @@ void Output::put_config(NcFile& f) const {
   if (c.rain_vent != 1) f.att(G, "rain_vent", c.rain_vent);
   if (c.fix_mp_rounding) f.att(G, "fix_mp_rounding", 1);
   if (c.adapt_dt == 1) f.att(G, "cfl_sum", float(c.cfl_sum));   // on by default since cm1-ucla b72a59e: always written
+  if (c.adapt_dt == 1) f.att(G, "fix_first_dt", int(c.fix_first_dt));   // likewise since b3d799c
   // likewise since 1915afa
   f.att(G, "fix_free_slip", int(c.fix_free_slip));
   f.att(G, "fix_calm_znt", int(c.fix_calm_znt));

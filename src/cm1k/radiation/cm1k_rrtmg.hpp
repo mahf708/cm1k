@@ -34,6 +34,7 @@ public:
     bool full_sun = false;
     bool rcemip_ozone = false;             // the ozone profile of RCEMIP (Profiles::ozone)
     bool no_cfc = false;                   // no CCl4 and CFCs in the longwave
+    bool dry_paths = false;                // cloud water paths q*rho*dz (cm1-ucla 6bb2236) instead of q*dp/g, 1+qv times as much
     bool clear_sky = false;                // also the clear-sky heating, for `done` of run()
   };
   // Fills x for columns 0 <= c < x.n, the points (x.i(c), x.j(c)), in a device kernel
