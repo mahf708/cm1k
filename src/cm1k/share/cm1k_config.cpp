@@ -115,6 +115,8 @@ Config::Radiation read_radiation(const Config& c, const Namelist& nl) {
   r.year = nl.geti("year"); r.month = nl.geti("month"); r.day = nl.geti("day");
   r.hour = nl.geti("hour"); r.minute = nl.geti("minute"); r.second = nl.geti("second");
   r.full_sun = nl.geti("rad_full_sun", 1) == 1;     // cm1-ucla e640474 (item A11): on unless 0
+  r.fix_heating = nl.geti("fix_rad_heating", 1) != 0;   // on since cm1-ucla 9b2dd8b, and 6bb2236 (29 Dec 2026)
+  r.fix_clouds = nl.geti("fix_rad_clouds", 1) != 0;
   r.fix_swddni = nl.geti("fix_swddni", 0) != 0;
   r.index_seeds = nl.geti("rad_index_seeds", 0) != 0;
   r.fixed_sza = nl.getb("rad_fixed_sza", false);
@@ -444,6 +446,7 @@ Config Config::from_namelist(const Namelist& nl) {
   c.ft_qt_fac = nl.getr("ft_qt_fac", 1.0_r);
   if (!(c.ft_qt_fac >= 0)) throw std::runtime_error("cm1k: ft_qt_fac must not be negative");
   if (c.ft_qt_fac != 1 && isnd != 15) unported("ft_qt_fac without isnd = 15");
+  c.fix_first_dt = c.adapt_dt == 1 && nl.geti("fix_first_dt", 1) != 0;   // on since cm1-ucla b3d799c (29 Dec 2026)
   c.fix_wdiff = nl.geti("fix_wdiff", 0) != 0;
   c.fix_free_slip = nl.geti("fix_free_slip", 1) != 0;   // on since cm1-ucla 1915afa (22 Dec 2026)
   c.fix_calm_znt = nl.geti("fix_calm_znt", 1) != 0;

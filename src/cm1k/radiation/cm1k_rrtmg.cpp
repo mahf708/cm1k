@@ -124,6 +124,7 @@ size_t Rrtmg::scratch_bytes(int ncol) const {
   Columns x;
   x.nk = m_o.nk;
   x.clear_sky = m_o.clear_sky;
+  x.dry_paths = m_o.dry_paths;
   Clouds cld;
   ColumnPool count(ncol, nullptr);
   x.layout(count);
@@ -189,6 +190,7 @@ void Rrtmg::run(Real solcon, const Loader& load, const LwOutput& lw, const SwOut
   x.nk = m_o.nk;
   x.ni = m_o.ni;
   x.clear_sky = m_o.clear_sky;
+  x.dry_paths = m_o.dry_paths;
   x.seeds = seeds;
   Clouds cld;
   ColumnPool pool(m_ncol, scratch.data());

@@ -97,6 +97,27 @@ TEST_CASE("cfl_sum limits the sum of the three Courant numbers", "[dyncore][cfl_
   REQUIRE_THROWS(Config::from_namelist(nl));
 }
 
+TEST_CASE("The namelist viscosity does not limit the adaptive step", "[dyncore][fix_first_dt]") {
+  // dx = 20 m, dtl = 0.9 s, calm: the first step is 1.1 dtl; the diffusion number of 25/0.72 m2/s held it at 0.73 s (cm1-ucla issue 28)
+  auto steps = [](const char* fix) {
+    Namelist nl = testing::dry_case(16, 18, 16);
+    const std::pair<const char*, const char*> set[] = {{"adapt_dt", "1"}, {"viscosity", "25.0"}, {"pr_num", "0.72"}, {"dx", "20.0"}, {"dy", "20.0"}, {"dtl", "0.9"},
+                                                       {"cm1setup", "1"}, {"sgsmodel", "0"}, {"sfcmodel", "0"}, {"fix_first_dt", fix}};
+    for (const auto& [k, v] : set) nl.set(k, v);
+    const Config c = Config::from_namelist(nl);
+    Model m(c, testing::decomp(c.nx, c.ny));
+    isentropic(m, 0.0, 0.0, 0.0);
+    const double first = m.dt();
+    for (int n = 0; n < 12; ++n) m.step();
+    return std::pair<double, double>(first, m.dt());
+  };
+  const auto now = steps("1"), before = steps("0");
+  REQUIRE(now.first == Approx(0.99).epsilon(1e-5));
+  REQUIRE(before.first == Approx(0.09*400.0/(25.0/0.72*std::sqrt(2.0))).epsilon(1e-4));
+  REQUIRE(now.second == Approx(1.8).epsilon(1e-5));              // twice dtl
+  REQUIRE(before.second == Approx(before.first).epsilon(1e-3));  // without a sub-grid scheme at every step
+}
+
 TEST_CASE("Warm bubble: rises, keeps its mass, and does not depend on ranks", "[dyncore]") {
   const Config c = Config::from_namelist(testing::dry_case(16, 18, 16));
   const Decomp d = testing::decomp(c.nx, c.ny);

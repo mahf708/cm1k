@@ -15,11 +15,12 @@ model time reaches the next radiation time; the interval is $\max(\nl{dtrad},\De
 calls the heating rates are held fixed and added every step as a $\theta$ tendency:
 \begin{equation}
 \dot\theta_\mathrm{rad} = \Big(1-\frac{R_d}{c_p}\Big)\frac{Q_\mathrm{sw}+Q_\mathrm{lw}}{\pi_0+\pi'},
-\qquad Q = \frac{c_p}{c_{vm}}\,Q_\mathrm{RRTMG},
+\qquad Q = \frac{c_p}{c_{vm}}\,\frac{\Delta p}{g\rho\,\Delta z/m_h}\,Q_\mathrm{RRTMG},
 \end{equation}
 where $Q_\mathrm{RRTMG}$ is the heating rate (K/s) at constant pressure that RRTMG returns and
 $c_{vm} = c_v + c_{vv}q_v + c_{pl}(q_c+q_r) + c_{pi}(q_i+q_s+q_g)$; the conversion is applied once,
-after each call. This reproduces \fn{solve1.F} for \nl{eqtset=2}.
+after each call. RRTMG divides the flux difference of a layer by $c_p\Delta p/g$, where $\Delta p/g$ is the mass of dry air and vapour (below), but $c_{vm}$ is per kg of dry air,
+whose mass is $\rho\Delta z/m_h$. The ratio of the two masses is $1+q_v$; without it (\nl{fix_rad_heating=0}, cm1-ucla before \fn{9b2dd8b}) a layer gains $1/(1+q_v)$ of the energy that the fluxes leave in it. This reproduces \fn{solve1.F} for \nl{eqtset=2}.
 
 \impl{radiation/cm1k_radiation.cpp}{Radiation::diagnose, Radiation::call (kernel "rad_rcvm"), Radiation::add_tendencies}
 
@@ -31,6 +32,7 @@ after each call. This reproduces \fn{solve1.F} for \nl{eqtset=2}.
 \item Interface temperatures interpolated with $c_1,c_2$ ($T_s$ at the surface, extrapolated at
   the top). Interface pressures upwards from the surface pressure (extrapolated from the lowest three levels) by the weight of the moist
   air, $p_{k+1}=p_k - (1+q_v)\rho g\,\Delta z/m_h$, so that they always decrease with height.
+\item Paths of cloud water, ice and snow $q\rho\,\Delta z/m_h$, divided by the cloud fraction (at least 0.01). With \nl{fix_rad_clouds=0} (cm1-ucla before \fn{6bb2236}) $q\,\Delta p/g$, which is $1+q_v$ times as much.
 \item Cloud fraction after Xu and Randall (1996), from the relative humidity with respect to a
   mixture of liquid and ice saturation weighted by the frozen share of the condensate:
   \begin{equation}

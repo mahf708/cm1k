@@ -11,7 +11,7 @@ namespace cm1k {
 TimeControl::TimeControl(const Config& c)
   : m_adapt(c.adapt_dt == 1), m_limit_k(c.cm1setup >= 1), m_dtl(c.dtl), m_dx(c.dx), m_dy(c.dy),
     m_dz(c.psolver == 2 ? c.dz : 0.0_r),
-    m_k0(std::max(c.viscosity, c.viscosity/c.pr_num)), m_dt(c.dtl), m_dbldt(double(c.dtl)), m_last_dt(m_dbldt)
+    m_k0(c.initial_viscosity()), m_dt(c.dtl), m_dbldt(double(c.dtl)), m_last_dt(m_dbldt)
 {
   if (!m_adapt) m_nsound = acoustic_steps(m_dx, m_dy, m_dbldt, nullptr, m_dz);   // adaptive: start() or restart() finds it
   const double every[5] = {c.tapfrq, c.rstfrq, c.statfrq, c.diagfrq, c.hifrqfrq};
@@ -31,8 +31,7 @@ void TimeControl::start(double cfl) {
   m_dt = m_dtl;
   m_dbldt = double(m_dt);
   if (m_adapt) {
-    // calcksquick before the sub-grid scheme has run: cm1.F sets kmh = kmv =
-    // viscosity and khh = viscosity/pr_num
+    // calcksquick before the sub-grid scheme has run
     const Real rdx = 1.0_r/m_dx, rdy = 1.0_r/m_dy;
     const Real a = m_k0*(m_dt*rdx*rdx), b = m_k0*(m_dt*rdy*rdy);
     new_dt(0.0, Real(cfl), std::sqrt(a*a+b*b), true);

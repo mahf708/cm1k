@@ -327,7 +327,7 @@ void Model::step() {
 
 double Model::diffusion_number(Real dt) const {
   if (!m_fields.f3.count("kmh")) {   // no sub-grid scheme: CM1 keeps its initial values
-    const double k = std::max(m_c.viscosity, m_c.viscosity/m_c.pr_num), a = k*dt*m_g.rdx*m_g.rdx, b = k*dt*m_g.rdy*m_g.rdy;
+    const double k = m_c.initial_viscosity(), a = k*dt*m_g.rdx*m_g.rdx, b = k*dt*m_g.rdy*m_g.rdy;
     return std::sqrt(a*a+b*b);
   }
   const int ni = m_g.b.ni, nj = m_g.b.nj, nk = m_g.b.nk;

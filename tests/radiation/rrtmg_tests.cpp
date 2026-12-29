@@ -327,6 +327,46 @@ TEST_CASE("Radiation in the time step: schedule, heating, any decomposition", "[
     }
 }
 
+TEST_CASE("Heating and cloud paths per mass of dry air", "[radiation]") {
+  // the state at the start, with cloud, and each correction alone
+  auto start = [](const char* heating, const char* clouds) {
+    Namelist nl = testing::rico_case(18, 16);
+    nl.set("fix_rad_heating", heating); nl.set("fix_rad_clouds", clouds);
+    const Config c = Config::from_namelist(nl);
+    auto m = std::make_unique<Model>(c, testing::decomp(c.nx, c.ny));
+    m->add_default_processes();
+    initialize_case(*m, InitConfig::from_namelist(nl, c));
+    const auto qa = m->state().qa, q3d = m->state().q3d;
+    const int nqc = c.nqc;
+    const auto& b = m->grid().b;
+    Kokkos::parallel_for(box3(b.ib, b.ie, b.jb, b.je, 14, 20), KOKKOS_LAMBDA(int i, int j, int k) { q3d(i, j, k, nqc) = qa(i, j, k, nqc) = 1.0e-4_r; });
+    radiation(*m).call(*m);
+    return m;
+  };
+  const auto old = start("0", "0"), heat = start("1", "0"), cloud = start("0", "1");
+  const auto& b = old->grid().b;
+  const auto qa = old->state().qa;
+  const int nqv = old->config().nqv;
+  const FArray3 vapour("vapour", {1, 1, 1}, {b.ni, b.nj, b.nk});
+  Kokkos::parallel_for(box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) { vapour(i, j, k) = qa(i, j, k, nqv); });
+  const auto qv = vapour.to_host();
+  const auto l0 = radiation(*old).longwave().lwten.to_host(), l1 = radiation(*heat).longwave().lwten.to_host();
+  const auto s0 = radiation(*old).shortwave().swten.to_host(), s1 = radiation(*heat).shortwave().swten.to_host();
+  const auto g0 = radiation(*old).shortwave().gsw.to_host(), g1 = radiation(*heat).shortwave().gsw.to_host(), g2 = radiation(*cloud).shortwave().gsw.to_host();
+  // the pressure difference of a thin layer near the surface has few digits in single precision
+  const double eps = sizeof(Real) == 4 ? 1.0e-3 : 1.0e-9;
+  for (int j = 1; j <= b.nj; ++j)
+    for (int i = 1; i <= b.ni; ++i) {
+      for (int k = 1; k <= b.nk; ++k) {
+        REQUIRE(double(l1(i, j, k)) == Approx(double(l0(i, j, k))*(1.0 + double(qv(i, j, k)))).epsilon(eps));
+        REQUIRE(double(s1(i, j, k)) == Approx(double(s0(i, j, k))*(1.0 + double(qv(i, j, k)))).epsilon(eps));
+      }
+      REQUIRE(g1(i, j) == g0(i, j));             // the fluxes do not change
+      REQUIRE(g2(i, j) > g0(i, j));              // about 1.5% less cloud water, more light at the surface
+      REQUIRE(double(g2(i, j)) < 1.02*double(g0(i, j)));
+    }
+}
+
 TEST_CASE("The sounding above the model top", "[radiation][sounding]") {
   const Config c = Config::from_namelist(testing::ss11_case(8, 8));
   const Constants k = Constants::make(c.testcase);

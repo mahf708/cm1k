@@ -21,11 +21,13 @@ struct Columns {
   int first = 0, ni = 0;   // column c is the point (i(c), j(c))
   C1 p8w, t8w;             // pressure [Pa] and temperature [K] at interfaces 1:nk+1
   C1 p3d, t3d, cldfra;     // layers 1:nk
+  C1 rho, dz;              // density of dry air [kg/m3] and thickness [m] of layers 1:nk, set if `dry_paths`
   C1 qv, qc, qi, qs;       // [kg/kg]
   C1 effc, effi, effs;     // effective radii of cloud water, ice, snow [m]
   C0 tsk, emiss, albd;     // surface temperature [K], emissivity, albedo
   C0 xland;                // 1 land, 2 water
   C0 coszen;               // cosine of the solar zenith angle
+  bool dry_paths = false;  // cloud water paths from the mass of dry air, not of the moist air (Rrtmg::Options)
   // clear-sky heating of layers 1:nk [K/s], set by the schemes if `clear_sky`
   bool clear_sky = false;
   C1 swtenc, lwtenc;
@@ -39,6 +41,7 @@ struct Columns {
   void layout(ColumnPool& pool) {
     for (C1* a : {&p8w, &t8w}) pool.add(*a, 1, nk + 1);
     for (C1* a : {&p3d, &t3d, &cldfra, &qv, &qc, &qi, &qs, &effc, &effi, &effs}) pool.add(*a, 1, nk);
+    if (dry_paths) for (C1* a : {&rho, &dz}) pool.add(*a, 1, nk);
     for (C0* a : {&tsk, &emiss, &albd, &xland, &coszen}) pool.add(*a);
     if (clear_sky) for (C1* a : {&swtenc, &lwtenc}) pool.add(*a, 1, nk);
   }
@@ -182,9 +185,11 @@ struct Clouds {
       }
       resnow(c, k) = res;
 
-      const Real gicewp = Kokkos::max(0.0_r, x.qi(c, k))*pdel*100.0_r/g*1000.0_r;
-      const Real gliqwp = Kokkos::max(0.0_r, x.qc(c, k))*pdel*100.0_r/g*1000.0_r;
-      const Real gsnowp = Kokkos::max(0.0_r, x.qs(c, k))*factor*pdel*100.0_r/g*1000.0_r;
+      // q is per kg of dry air; pdel/g is the mass of dry air and vapour
+      auto path = [&](Real q) { return x.dry_paths ? q*x.rho(c, k)*x.dz(c, k)*1000.0_r : q*pdel*100.0_r/g*1000.0_r; };
+      const Real gicewp = path(Kokkos::max(0.0_r, x.qi(c, k)));
+      const Real gliqwp = path(Kokkos::max(0.0_r, x.qc(c, k)));
+      const Real gsnowp = path(Kokkos::max(0.0_r, x.qs(c, k))*factor);
       const Real in_cloud = Kokkos::max(0.01_r, cf);
       ciwp(c, k) = gicewp/in_cloud;
       clwp(c, k) = gliqwp/in_cloud;

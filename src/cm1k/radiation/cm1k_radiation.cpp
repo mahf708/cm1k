@@ -209,6 +209,7 @@ void Radiation::setup(Model& m) {
   o.full_sun = c.radiation.full_sun;
   o.rcemip_ozone = c.radiation.rcemip_ozone; o.no_cfc = c.radiation.no_cfc;
   o.clear_sky = c.diagfrq > 0;
+  o.dry_paths = c.radiation.fix_clouds;
   o.scratch_bytes = size_t(c.radiation.scratch_gib*double(size_t(1) << 30));
   m_scheme = std::make_unique<rrtmg::Rrtmg>(o, m.decomp());
   if (c.radiation.above_tv) {
@@ -348,6 +349,7 @@ void Radiation::load(const Model& m, const rrtmg::Columns& x) const {
       x.effc(c, k) = effc(i, j, k);
       x.effi(c, k) = effi(i, j, k);
       x.effs(c, k) = effs(i, j, k);
+      if (x.dry_paths) { x.rho(c, k) = rho(i, j, k); x.dz(c, k) = dz*rmh(k); }
       x.cldfra(c, k) = cloud_fraction(t, p, qv, qc, qi, qs);
       if (keep) cldfra(i, j, k) = x.cldfra(c, k);
     }
@@ -385,22 +387,39 @@ void Radiation::call(Model& m) {
   const auto& cf = m.config();
   const auto& b = m.grid().b;
   const auto qa = m.state().qa;
+  const auto rho = m.state().rho;
+  const auto rmh = m.grid().rmh;
+  const Real dz = m.grid().dz, g = k.g;
+  const bool dry_mass = cf.radiation.fix_heating;
   const Real cp = k.cp, cv = k.cv, cvv = k.cvv, cpl = k.cpl, cpi = k.cpi;
   const int nqv = cf.nqv, nqc = cf.nqc, nqi = cf.nqs1;      // then qr; qs, qg
-  // heating at constant pressure to the temperature tendency of eqtset = 2
-  const auto rcvm = KOKKOS_LAMBDA(int i, int j, int k) {
-    return cp/( cv+cvv*Kokkos::max(0.0_r, qa(i, j, k, nqv))
+  // Heating at constant pressure to the temperature tendency of eqtset = 2. RRTMG divides the flux difference by cp*dp/g, where dp/g is
+  // the mass of dry air and vapour; the heat capacity here is per kg of dry air, whose mass is rho*dz.
+  const auto rcvm = KOKKOS_LAMBDA(const rrtmg::Columns& x, int c, int k) {
+    const int i = x.i(c), j = x.j(c);
+    const Real f = cp/( cv+cvv*Kokkos::max(0.0_r, qa(i, j, k, nqv))
                   +cpl*Kokkos::max(0.0_r, (qa(i, j, k, nqc)+qa(i, j, k, nqc + 1)))
                   +cpi*Kokkos::max(0.0_r, (qa(i, j, k, nqi)+qa(i, j, k, nqi + 1)+qa(i, j, k, nqi + 2))) );
+    return dry_mass ? f*(x.p8w(c, k)-x.p8w(c, k + 1))/(g*rho(i, j, k)*(dz*rmh(k))) : f;
   };
+  const auto lwten = m_lw.lwten, swten = m_sw.swten;
   const bool means = m_mean[0].is_allocated();
   std::vector<SumsOf<3>> sums(std::size_t(b.nk));
-  rrtmg::Rrtmg::Loader done;
-  if (means) done = [&](const rrtmg::Columns& x) {
+  const rrtmg::Rrtmg::Loader done = [&](const rrtmg::Columns& x) {      // after each block, while its pressures are there
+    const int nk = b.nk;
+    Kokkos::parallel_for("rad_rcvm", Kokkos::RangePolicy<ExeSpace, Kokkos::IndexType<int>>(0, x.n), KOKKOS_LAMBDA(int c) {
+      const int i = x.i(c), j = x.j(c);
+      for (int kk = 1; kk <= nk; ++kk) {
+        const Real f = rcvm(x, c, kk);
+        lwten(i, j, kk) = lwten(i, j, kk)*f;
+        swten(i, j, kk) = swten(i, j, kk)*f;
+      }
+    });
+    if (!means) return;
     const Results<SumsOf<3>> r{std::size_t(b.nk)};
     for (int kk = 1; kk <= b.nk; ++kk)
       Kokkos::parallel_reduce("rad_means", Kokkos::RangePolicy<ExeSpace, Kokkos::IndexType<int>>(0, x.n), KOKKOS_LAMBDA(int c, SumsOf<3>& t) {
-        const double f = rcvm(x.i(c), x.j(c), kk);
+        const double f = rcvm(x, c, kk);
         t.v[0] += f*x.swtenc(c, kk); t.v[1] += f*x.lwtenc(c, kk); t.v[2] += x.cldfra(c, kk);
       }, Kokkos::Sum<SumsOf<3>, MemSpace>(r.at(std::size_t(kk - 1))));
     const auto part = r.get();
@@ -414,12 +433,6 @@ void Radiation::call(Model& m) {
     Kokkos::deep_copy(Kokkos::View<Real*, Device, Kokkos::MemoryTraits<Kokkos::Unmanaged>>(x.coszen.p, x.n), sun.coszen);
   }, m_lw, m_sw, done, seeds);
 
-  const auto lwten = m_lw.lwten, swten = m_sw.swten;
-  Kokkos::parallel_for("rad_rcvm", box3(1, b.ni, 1, b.nj, 1, b.nk), KOKKOS_LAMBDA(int i, int j, int k) {
-    const Real f = rcvm(i, j, k);
-    lwten(i, j, k) = lwten(i, j, k)*f;
-    swten(i, j, k) = swten(i, j, k)*f;
-  });
   if (means) {
     sum_over_ranks(m.decomp(), sums);
     for (int n = 0; n < 3; ++n) {

@@ -6,6 +6,7 @@
 #include "cm1k_profile_file.hpp"
 #include "cm1k_sounding.hpp"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -65,6 +66,7 @@ struct Config {
   // since b72a59e (cm1-ucla issue 10). 0: the rule before that, the first term alone, which allows a sum of 1.73
   Real cfl_sum = 0;
   Real cfl_sum_unstable = 1.435_r;    // the scheme is unstable above this sum; a fixed step gets a warning
+  bool fix_first_dt = false;          // on by default with adapt_dt = 1: the first adaptive step, and every one without a sub-grid scheme, does not see `viscosity` (cm1-ucla b3d799c); 0: it does, as in r21.0
   // corrections of CM1's formulas (docs/reports/04_turbulence_surface.md)
   bool fix_wdiff = false;             // vertical diffusion of w with the vertical viscosity (tconfig = 2)
   bool fix_free_slip = true;          // no stress at a free-slip boundary (cm1-ucla 1915afa); 0: that of the level next to it
@@ -147,6 +149,8 @@ struct Config {
     std::shared_ptr<const ProfileFile> above_tv;        // do_rad_tv: p (Pa), t (K), qv, o3 (kg/kg) above the model top, ozone also below it
     Real co2_ppm = -1, ch4_ppm = -1, n2o_ppm = -1;      // by volume; negative: CM1's (CO2 from the year)
     bool full_sun = true;        // rad_full_sun (&param11 of cm1-ucla, default 1; rrtmg::Rrtmg::Options)
+    bool fix_heating = false;    // fix_rad_heating, on by default with radopt = 2: the heating uses the mass of dry air with cvm (cm1-ucla 9b2dd8b); 0: 1/(1+qv) of it, 1 to 2% too little
+    bool fix_clouds = false;     // fix_rad_clouds, likewise: cloud water paths from the mass of dry air (cm1-ucla 6bb2236); 0: 1+qv times as much
     bool fix_swddni = false;     // retired 22 Dec 2026 (no effect but a warning): swddni is bounded
     bool fixed_sza = false;      // rad_fixed_sza: the sun stands at sza_deg (rad_sza_deg) all the time
     Real sza_deg = 0;
@@ -157,6 +161,9 @@ struct Config {
     bool keep_cldfra = false;    // 3-d cloud fraction for the snapshots (output_radten_cldfra = 1)
     double scratch_gib = 4.0;
   } radiation;
+
+  // the larger of kmh and khh before the sub-grid scheme has run. CM1 r21.0 took the values of DNS (cm1-ucla issue 28)
+  Real initial_viscosity() const { return fix_first_dt ? 0.0_r : std::max(viscosity, viscosity/pr_num); }
 
   static Config from_namelist(const Namelist& nl);
 };
