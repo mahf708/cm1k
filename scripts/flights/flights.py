@@ -28,7 +28,7 @@ QCMIN, STEP, ZLO, ZHI = 0.01, 20.0, 600.0, 2600.0
 W = np.arange(-15, 25.001, 0.05)      # edges of the histogram bins
 Q = np.arange(0, 8.0001, 0.01)
 QS = (0.50, 0.95, 0.99)
-HEIGHTS = (700.0, 1000.0, 1300.0, 1600.0, 2000.0)  # of the fixed legs
+HEIGHTS = (700.0, 1000.0, 1300.0, 1600.0, 1800.0)  # of the fixed legs; the clouds of the RICO field end near 2000 m
 
 
 def hist(x, edges):
