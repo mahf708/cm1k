@@ -258,7 +258,7 @@ void interpolate(const FArray3& c, const FArray3& f, const Line& x, const Line& 
           const Real v = c(i0 + ii, j0 + jj, k0 + kk);
           row += xw(i - 1, ii)*v;
           // the points next to this one: no new extremes
-          if ((ii == 1 || ii == 2) && (jj == 1 || jj == 2) && (kk == 1 || kk == 2) && xw(i - 1, ii) != 0.0_r && yw(j - 1, jj) != 0.0_r) {
+          if ((ii == 1 || ii == 2) && (jj == 1 || jj == 2) && (kk == 1 || kk == 2) && xw(i - 1, ii) != Real(0) && yw(j - 1, jj) != Real(0)) {
             lo = any ? Kokkos::fmin(lo, v) : v;
             hi = any ? Kokkos::fmax(hi, v) : v;
             any = true;
