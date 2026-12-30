@@ -28,7 +28,16 @@ with tempfile.TemporaryDirectory() as d:
     for m in range(8):
         o = rng.permutation(10); P = [(best[i][0] + s * 500, best[i][1], 1000.) for i in o for s in (-1, 1)]; q = np.array(P); tt = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1)) / 57])
         names.append(f"{d}/p{m}.json"); json.dump(dict(track=np.c_[np.zeros(len(tt)), q].tolist()), open(names[-1], "w"))
-    f.score(d + "/a", names)
+    s, P = f.score(d + "/a", names); assert s[2][1] > 1.15 and P[1] < .01
     A = [json.load(open(n))["track"] for n in names]; s = [F.sample(*f.even(*np.array(a).T)) for a in A]; ws = np.concatenate([a[0][a[1] >= f.QCMIN] for a in s])
     assert np.quantile(ws, .95) > 1.15 * D["legs"][1]
+    # a pilot who finds clouds but does not choose among them, equally often in cloud at 700 and 2000 m: no effect may show
+    r = []
+    for m in range(60):
+        n, k = [], []
+        w0, q0 = [], []
+        for lev, cnt in ((17, 400), (49, 400)):
+            j, i = np.nonzero(qc[lev] >= f.QCMIN); a = rng.integers(0, len(i), cnt); w0.append(w[lev, j[a], i[a]]); q0.append(qc[lev, j[a], i[a]]); k += [lev] * cnt
+        h = F.matched(np.zeros(len(k), int), np.array(k)); r.append(np.quantile(np.concatenate(w0), f.QS) / f.quant(h[0], f.W))
+    assert np.all(np.abs(np.mean(r, 0) - 1) < .02), np.mean(r, 0)
 print("all checks passed")

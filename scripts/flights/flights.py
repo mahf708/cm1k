@@ -10,11 +10,15 @@ Definitions
   in cloud     qc >= QCMIN at the model point nearest to the plane. No interpolation: it would shave the extremes of the track but not of the field.
   sample       every STEP m of flown distance, not every second: a pilot who slows down in a strong cloud must not count it twice.
   full field   all points in cloud between ZLO and ZHI at the times flown, each weighted by its volume.
-  same heights the field again, each level weighted by the distance flown there. Full field -> same heights is the effect of the choice of height;
-               same heights -> track is the effect of the choice of clouds. For fixed tracks the second one is chance alone.
+  same heights the points in cloud at each level and time flown, weighted by the distance the track spent IN CLOUD there: what a pilot who finds clouds, but does
+               not tell strong from weak, would meet. Full field -> same heights is the effect of the choice of height, same heights -> track that of clouds.
   percentiles  of the samples of a set of flights together. One flight meets few clouds, so its own 99th percentile is mostly its strongest cloud.
+  chance       the tracks moved sideways by random amounts, with the same shapes, heights and times: they meet clouds nobody aimed at. The main test: how often
+               does a moved set show a choice of clouds as strong as the real one? Moved tracks spend less time in cloud, so their spread is, if anything, too wide.
+               It also shows how far a small set reads low by itself.
   uncertainty  bootstrap over whole flights. Samples of one flight are not independent; nor, strictly, are flights through the same clouds, so this
-               is the uncertainty for this cloud field, not for RICO.
+               is the uncertainty for this cloud field, not for RICO. On a made-up field a 95% range held the truth in 58-73% of cases with 3 flights, 82-86%
+               with 6, 86-88% with 10, 90-91% with 20.
 Positions are in the model's moving grid (umove, vmove), periodic in x and y. Units: m, s, m/s, g/kg.
 """
 import argparse, glob, json, os
@@ -95,9 +99,9 @@ class Field:
         return (s.hw[sel] * g).sum((0, 1)), (s.hq[sel] * g).sum((0, 1))
 
     def matched(s, n, k):
-        """The same for the levels and times flown, by distance."""
-        m = np.zeros(s.hw.shape[:2]); np.add.at(m, (n, k), 1.0)
-        return np.einsum("tk,tkb->b", m, s.hw), np.einsum("tk,tkb->b", m, s.hq)
+        """The same for the levels and times of the samples given (those in cloud), each level's histogram counted as one."""
+        m = np.zeros(s.hw.shape[:2]); np.add.at(m, (n, k), 1.0); m /= np.maximum(s.hw.sum(2), 1); a, b = np.nonzero(m)
+        return m[a, b] @ s.hw[a, b], m[a, b] @ s.hq[a, b]
 
 
 # ---- tracks
@@ -165,24 +169,34 @@ def plan(f, seed=1, sets=2000):
     print(f"longer of two passes / any pass   {line(g(big) / g(one[0]))}   (length {ln[big].mean() / ln[one[0]].mean():.2f} times)")
 
 
-def score(d, files, boots=4000, seed=2):
-    F, rng = Field(d), np.random.default_rng(seed); ws, qs, hw, hq, ts = [], [], [], [], []
+def score(d, files, boots=4000, moves=1000, seed=2):
+    F, rng = Field(d), np.random.default_rng(seed); T, S, short = [], [], 0
+    def fly(t, x, y, z):
+        w, q, n, k = F.sample(t, x, y, z); c = q >= QCMIN; return (w[c], q[c], *F.matched(n[c], k[c])), c, n
     for f in files:
         j = json.load(open(f)); a = np.array(j["track"], float); t, x, y, z = even(a[:, 0], a[:, 1], a[:, 2], a[:, 3])
         if t[0] < F.t[0] - 30 or t[-1] > F.t[-1] + 30: raise SystemExit(f"{f}: flown at {t[0]:.0f} to {t[-1]:.0f} s, outside the field's times")
-        w, q, n, k = F.sample(t, x, y, z); c = q >= QCMIN; h = F.matched(n, k)
-        ws.append(w[c]); qs.append(q[c]); hw.append(h[0]); hq.append(h[1]); ts.append(n)
-        print(f"{os.path.basename(f)}: {a[-1, 0] - a[0, 0]:.0f} s, {len(t) * STEP / 1000:.1f} km, {c.sum() * STEP / 1000:.2f} km in cloud, {len(passes(c)[0])} passes, median height {np.median(z):.0f} m")
-    hw, hq = np.array(hw), np.array(hq); every = np.arange(len(files)); a, b = F.full(np.concatenate(ts)); full = np.concatenate([quant(a, W), quant(b, Q)])
-    def stat(l): m = np.concatenate([quant(hw[l].sum(0), W), quant(hq[l].sum(0), Q)]); p = pooled(ws, qs, l); return p, m, p / m, m / full, p / full
-    s = stat(every); print(" " * 34 + "  ".join(f"{n:>7}" for n in NAMES))
+        in_layer = (z >= ZLO) & (z <= ZHI); p = [v[in_layer] for v in (t, x, y, z)]; s, c, n = fly(*p); T.append(p); S.append((s, n))
+        print(f"{os.path.basename(f)}: {len(t) * STEP / 1000:.1f} km, {in_layer.mean():.0%} of it in the layer, {c.sum() * STEP / 1000:.2f} km in cloud, {len(passes(c)[0])} passes, median height {np.median(z):.0f} m")
+    times = np.bincount(np.concatenate([n for _, n in S]), minlength=len(F.t)); g = (F.dz * F.layer)  # the layer at the times flown, by distance
+    full = np.concatenate([quant(np.einsum("t,k,tkb->b", times, g, F.hw), W), quant(np.einsum("t,k,tkb->b", times, g, F.hq), Q)])
+    def stat(l):
+        p = pooled([s[0] for s in l], [s[1] for s in l], range(len(l))); m = np.concatenate([quant(sum(s[2] for s in l), W), quant(sum(s[3] for s in l), Q)]); return p, m, p / m, m / full, p / full
+    S = [s for s, _ in S]; s = stat(S); print(" " * 34 + "  ".join(f"{n:>7}" for n in NAMES))
     for n, v in zip(("tracks", "field at the same heights"), s): print(f"{n:34}{line(v)}")
     print(f"{'full field':34}{line(full)}")
-    B = [stat(rng.choice(every, len(every))) for _ in range(boots)] if len(files) > 2 else None
+    B = [stat([S[i] for i in rng.integers(0, len(S), len(S))]) for _ in range(boots)] if len(S) > 2 else None
     for n, i in (("choice of clouds", 2), ("choice of heights", 3), ("both", 4)):
         print(f"{n:34}{line(s[i])}")
         if B: lo, hi = np.nanquantile([b[i] for b in B], (.025, .975), 0); print(f"{'  95%, from':34}{line(lo)}\n{'  to':34}{line(hi)}")
-    if len(files) < 6: print("fewer than 6 flights: the bootstrap range is too narrow")
+    M = []; dry = 0
+    for _ in range(moves):
+        l = [fly(t, x + rng.uniform(0, F.box[0]), y + rng.uniform(0, F.box[1]), z)[0] for t, x, y, z in T]; dry += not any(len(a[0]) for a in l)
+        if any(len(a[0]) for a in l): M.append(stat(l)[2])
+    lo, mid, hi = np.nanquantile(M, (.025, .5, .975), 0); print(f"{'moved tracks, choice of clouds':34}{line(mid)}   ({len(M)} sets, {dry} met no cloud)\n{'  95%, from':34}{line(lo)}\n{'  to':34}{line(hi)}")
+    P = (1 + (np.array(M) >= s[2]).sum(0)) / (1 + len(M)); print(f"{'share as strong as the real one':34}{'  '.join(f'{x:7.3f}' for x in P)}")
+    if len(files) < 20: print("fewer than 20 flights: the bootstrap ranges are too narrow; trust the moved tracks")
+    return s, P
 
 
 if __name__ == "__main__":
