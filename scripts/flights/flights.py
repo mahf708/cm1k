@@ -2,7 +2,7 @@
 """Flight tracks through cm1k cloud fields: what do they say about the extremes of updraft speed and cloud water?
 
 flights.py pack OUT FILE...            3-d snapshots or restarts of one run (netCDF) -> OUT/frame_*.npy, OUT/levels.npz, OUT/meta.json
-flights.py fixed OUT -n 500 -o F.npz   straight, level legs from random places in random directions, fixed before the clouds are seen
+flights.py fixed OUT -n 500 -o F.npz   straight, level legs from random places in random directions, at a random time, fixed before the clouds are seen
 flights.py score OUT TRACK.json...     recorded tracks (piloted or not) against the full field
 flights.py plan F.npz                  how far off a set of N flights is by chance, and the smallest bias it can show
 
@@ -110,11 +110,11 @@ def even(t, x, y, z):
 
 def fixed_track(rng, F, minutes, speed, heights=HEIGHTS):
     """One flight: a level leg at each height, in random order, each from a random place in a random direction. Climbs are not flown."""
-    T = min(minutes * 60, F.t[-1] - F.t[0] + 1e-9) if len(F.t) > 1 else minutes * 60
+    T = min(minutes * 60, F.t[-1] - F.t[0]); t0 = F.t[0] + rng.uniform(0, F.t[-1] - F.t[0] - T)  # clouds stand still if there is one time only
     n = int(minutes * 60 * speed / STEP / len(heights)); out = []
     for a, h in enumerate(rng.permutation(heights)):
         p, d, r = rng.uniform(0, 1, 2) * F.box, rng.uniform(0, 2 * np.pi), (np.arange(n) + 0.5) * STEP
-        out.append([F.t[0] + (a * n * STEP + r) / speed * (T / (minutes * 60) if len(F.t) > 1 else 0), p[0] + r * np.sin(d), p[1] + r * np.cos(d), np.full(n, h)])
+        out.append([t0 + (a * n * STEP + r) / speed * T / (minutes * 60), p[0] + r * np.sin(d), p[1] + r * np.cos(d), np.full(n, h)])
     return np.concatenate(out, 1)
 
 
